@@ -4030,6 +4030,8 @@ paths:
   /platform/provider-adapters:
     get:
       summary: List platform Provider adapter registration, health, runtime error budget and observed page compatibility
+      # Daily collection UI consumes this existing endpoint; refresh is read-only.
+      # Quota/coverage/backup/release/topology/capacity frontend retirement removes no API.
       description: Requires provider:configure. Runtime error budget is the persisted consecutive runtime failure count against each Provider circuit_failure_threshold; recovery is eligible only when a real ready health check is newer than the open circuit. Compatibility rows aggregate retained DOM or HTML evidence by parser version and content SHA-256, capped at eight latest pairs per Provider. No credentials, cookies, raw payloads, URLs or organization data are returned.
       security: [{ HttpOnlySession: [] }]
       responses:

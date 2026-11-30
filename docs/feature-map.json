@@ -4526,12 +4526,7 @@
       "liveGateCredentialBoundary": "Fixed BaoTa SSH execution; Redis credentials remain in the server restricted environment file.",
       "purposes": ["cache", "queue", "rate", "sse"],
       "keyScope": "scoutops:v1:<purpose>:org:<organization_id>:ws:<workspace_id>:...",
-      "ttlPolicy": {
-        "cache": 300,
-        "queue": 86400,
-        "rate": 60,
-        "sse": 86400
-      },
+      "ttlPolicy": { "cache": 300, "queue": 86400, "rate": 60, "sse": 86400 },
       "runtimeEndpoint": "/api/v1/platform/operations/redis",
       "status": "verified",
       "statusDetail": "module_verified"
@@ -7946,12 +7941,7 @@
       "loading": "profile is loaded and rendered first from the valid account session even without organization context; authorization, sessions, notifications and assets settle independently in the background with explicit partial-failure feedback, and tenant-owned sections remain unavailable until a real organization and workspace are selected",
       "status": "implemented"
     },
-    {
-      "path": "/home",
-      "view": "HomeDashboard",
-      "domain": "work",
-      "status": "implemented"
-    },
+    { "path": "/home", "view": "HomeDashboard", "domain": "work", "status": "implemented" },
     {
       "path": "/work",
       "view": "Redirect",
@@ -8226,14 +8216,14 @@
     },
     {
       "path": "/platform-admin/collection/overview",
-      "view": "CollectionOperationsConsole",
+      "view": "CollectionSourceCenter",
       "domain": "collection-operations",
       "status": "verified",
-      "statusDetail": "M06-03_module_verified"
+      "statusDetail": "source-first_operator_actions_existing_APIs"
     },
     {
       "path": "/platform-admin/collection/browser-runtime",
-      "view": "CollectionRuntimeCenter",
+      "view": "CollectionVerificationCenter",
       "domain": "playwright-crawler-runtime",
       "status": "verified",
       "statusDetail": "M03-04_module_verified"
@@ -8267,13 +8257,6 @@
       "statusDetail": "M06-02_module_verified"
     },
     {
-      "path": "/platform-admin/commercial",
-      "view": "CommercialOperationsCenter",
-      "domain": "commercial-operations",
-      "status": "verified",
-      "statusDetail": "M06-06_quota_pagination_effective_adjustment_and_url_state_verified"
-    },
-    {
       "path": "/platform-admin/security",
       "view": "SecurityOperationsCenter",
       "domain": "security-operations",
@@ -8300,34 +8283,6 @@
       "domain": "platform-operational-logs",
       "status": "verified",
       "statusDetail": "M06-02_logs_live_mysql_api_worker_crawler_permission_failure_timeout_url_filter_export_idempotency_and_responsive_verification_completed"
-    },
-    {
-      "path": "/platform-admin/api-coverage",
-      "view": "ApiCoverageDashboard",
-      "domain": "platform-api-coverage",
-      "status": "verified",
-      "statusDetail": "schema3_method_path_operation_evidence_manifest_and_live_report_join_verified"
-    },
-    {
-      "path": "/platform-admin/operations",
-      "view": "BackupRecoveryCenter",
-      "domain": "backup-recovery",
-      "status": "verified",
-      "statusDetail": "M07-04_module_verified"
-    },
-    {
-      "path": "/platform-admin/releases",
-      "view": "ReleaseRolloutCenter",
-      "domain": "release-operations",
-      "status": "verified",
-      "statusDetail": "M07-05_module_verified_bounded_single_flight_refresh"
-    },
-    {
-      "path": "/platform-admin/topology",
-      "view": "RuntimeTopologyCenter",
-      "domain": "runtime-topology",
-      "status": "verified",
-      "statusDetail": "M08-01_topology_live_mysql_redis_api_worker_crawler_permission_refresh_timeout_failure_queue_truth_and_responsive_verification_completed"
     },
     {
       "path": "/platform-admin/redis",
@@ -8357,13 +8312,6 @@
       "domain": "crawler-single-host-scheduler",
       "status": "verified",
       "statusDetail": "M08-05_refresh_chain_verified"
-    },
-    {
-      "path": "/platform-admin/capacity",
-      "view": "CapacityBoundaryCenter",
-      "domain": "capacity-boundary",
-      "status": "verified",
-      "statusDetail": "M08-06_live_refresh_and_drill_chain_verified"
     }
   ],
   "apiGroups": [
@@ -10041,10 +9989,7 @@
       "apps/web/src/components/PlatformUserDetailDialog.vue",
       "scripts/baota-amazon-cookie-release.py"
     ],
-    "pageRoutes": [
-      "/platform-admin/users",
-      "/platform-admin/admins"
-    ],
+    "pageRoutes": ["/platform-admin/users", "/platform-admin/admins"],
     "apiRoutes": [
       "GET /api/v1/platform/accounts",
       "POST /api/v1/platform/accounts/users/{userId}/status"
@@ -10054,10 +9999,27 @@
       "tests/integration/platform-account-directory-cleanup.test.mjs",
       "tests/unit/test_baota_amazon_cookie_release.py"
     ],
-    "docs": [
-      "docs/platform-account-cleanup.md",
-      "docs/openapi.yaml"
-    ],
+    "docs": ["docs/platform-account-cleanup.md", "docs/openapi.yaml"],
     "contract": "User-authorized disable, not hard-delete: preserve owner, historical ownership and audit; preserve both named runtime identities unchanged and hide them from everyday people lists. Default directory shows active human accounts; disabled/all history remains explicit and exact system-email search remains available. UI-only all is omitted from API status. Pending/locked disable action must not activate the account. Existing audited status API revokes sessions; no schema/env/dependency/backend/Python/concurrency/circuit changes. Four extra web files permitted only by static-only release, never Node installer."
+  },
+  "platformCollectionOperatorCenter20261130": {
+    "sourceFiles": [
+      "config/route-catalog.json",
+      "apps/web/src/components/CollectionNavigation.vue",
+      "apps/web/src/components/CollectionSourceCenter.vue",
+      "apps/web/src/components/CollectionVerificationCenter.vue",
+      "apps/web/src/components/CollectionRuntimeSurface.vue",
+      "apps/web/src/components/ProviderRuntimeSurface.vue",
+      "apps/web/src/components/CollectionTaskCenter.vue",
+      "apps/web/src/components/CredentialAssetCenter.vue",
+      "apps/web/src/source-1688-operator-action.ts"
+    ],
+    "testFiles": [
+      "tests/integration/collection-operator-center.test.mjs",
+      "tests/unit/platform-collection-operator-routes.test.mjs",
+      "tests/unit/test_baota_amazon_cookie_release.py"
+    ],
+    "docs": ["docs/platform-collection-operator-center.md", "docs/openapi.yaml"],
+    "contract": "Four daily source/task-progress/Cookie/manual-verification entries reuse existing APIs and permissions. Retire only quota, API coverage, backup, release, topology and capacity frontend routes; retain backend quota/history/audit. Shared-node 1688 Cookie remains in Xingxing, Amazon save and explicit binding remain separate. No automatic recovery, replay, restart or database change."
   }
 }

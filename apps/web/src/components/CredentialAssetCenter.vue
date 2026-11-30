@@ -24,6 +24,7 @@ import {
 import UiStatePanel from "./UiStatePanel.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import AmazonCookieSessionControl from "./AmazonCookieSessionControl.vue";
+import { source1688ConsoleUrl } from "../source-1688-operator-action";
 import ResponsiveDataView from "./ResponsiveDataView.vue";
 import "../credential-assets.css";
 import "../credential-login.css";
@@ -70,7 +71,7 @@ interface Provider {
   target_url: string;
   access_mode: string;
 }
-const props = defineProps<{ apiBaseUrl: string }>(),
+const props = defineProps<{ apiBaseUrl: string; simplified?: boolean }>(),
   fieldIdPrefix = useId(),
   nativeFieldErrors = reactive<Record<string, string>>({}),
   request = createApiClient(props.apiBaseUrl),
@@ -167,6 +168,16 @@ function updateNativeFieldError(field: string, event: Event) {
   if (control.validity.valid) delete nativeFieldErrors[field];
   else nativeFieldErrors[field] = control.validationMessage || "请检查此字段。";
 }
+const visibleAssets = computed(() =>
+  props.simplified
+    ? assets.value.filter(
+        (a) =>
+          a.provider_id === providers.value.find((p) => p.code === "amazon_product")?.id &&
+          a.kind === "cookie_bundle" &&
+          a.status === "active",
+      )
+    : assets.value,
+);
 const failure = (s: number): State =>
     s === 401
       ? "expired"
@@ -965,6 +976,23 @@ function closeRevoke() {
   revokeTarget.value = null;
   message.value = "";
 }
+function openRequestedLogin() {
+  const params = new URLSearchParams(location.search);
+  if (params.get("mode") !== "login" || credentialWriteOperation.value || editor.value) return;
+  const providerId = params.get("provider_id"),
+    providerCode = params.get("provider_code");
+  const provider = providers.value.find(
+    (item) =>
+      (!providerId || item.id === providerId) && (!providerCode || item.code === providerCode),
+  );
+  if (!provider || (!providerId && !providerCode)) {
+    refreshNoticeTone.value = "danger";
+    refreshNotice.value =
+      "没有找到指定的采集来源，请返回采集来源页面重新选择；不会切换到其他来源。";
+    return;
+  }
+  openLogin(provider);
+}
 onMounted(async () => {
   const existingWrite = credentialWriteOperation.value;
   if (existingWrite?.settlement && existingWrite.settlement.outcome !== "failure") {
@@ -976,16 +1004,7 @@ onMounted(async () => {
   writeUiReady = true;
   await reconcileCredentialWrite();
   if (credentialWriteOperation.value) return;
-  const params = new URLSearchParams(location.search);
-  if (params.get("mode") === "login") {
-    const providerId = params.get("provider_id"),
-      providerCode = params.get("provider_code");
-    openLogin(
-      providers.value.find(
-        (item) => item.id === providerId || (providerCode !== null && item.code === providerCode),
-      ),
-    );
-  }
+  openRequestedLogin();
 });
 function suspendPage() {
   if (!pageActive) return;
@@ -1016,17 +1035,22 @@ onActivated(() => {
     void reconcileCredentialWrite();
     return;
   }
-  if (!resumeRead) return;
+  if (!resumeRead) {
+    if (pageVisit > 0) openRequestedLogin();
+    return;
+  }
   resumeRead = false;
-  void load();
+  void load().then(() => {
+    if (pageActive) openRequestedLogin();
+  });
 });
 </script>
 <template>
   <section class="credential-center" :aria-busy="refreshing">
     <header>
       <div>
-        <p>平台安全资料库</p>
-        <h2>凭证与浏览器档案</h2>
+        <p v-if="!simplified">平台安全资料库</p>
+        <h2>{{ simplified ? "Cookie 与登录" : "凭证与浏览器档案" }}</h2>
       </div>
       <div class="credential-header-actions">
         <div class="credential-refresh-meta">
@@ -1035,7 +1059,7 @@ onActivated(() => {
             {{ refreshing ? "刷新中…" : "刷新数据" }}
           </button>
         </div>
-        <div class="credential-primary-actions">
+        <div v-if="!simplified" class="credential-primary-actions">
           <a
             class="helper-download"
             href="/browser-helper/scoutops-browser-helper.zip"
@@ -1075,7 +1099,7 @@ onActivated(() => {
       @primary="load"
     />
     <section v-else>
-      <div class="credential-metrics">
+      <div v-if="!simplified" class="credential-metrics">
         <article>
           <small>可用加密资料</small
           ><strong>{{ assets.filter((x) => x.status === "active").length }}</strong
@@ -1089,6 +1113,17 @@ onActivated(() => {
           <small>明文回显</small><strong>0</strong><span>页面无法读取原始密码或登录状态</span>
         </article>
       </div>
+      <article v-if="simplified" class="credential-empty" aria-label="1688 Cookie 与验证">
+        <h3>1688 Cookie 与人工验证</h3>
+        <p>
+          当前 1688 实际采集使用星星共享节点。请在那里更新 Cookie 或手动验证，本页的 Amazon Cookie
+          不会影响 1688。
+        </p>
+        <a :href="source1688ConsoleUrl" target="_blank" rel="noopener noreferrer"
+          >打开 1688 Cookie 维护与人工验证 ↗</a
+        >
+        <p>进入后选择“节点 → 对应采集节点的 Cookie 按钮”。</p>
+      </article>
       <button
         v-if="providers.some((p) => p.code === 'amazon_product')"
         type="button"
@@ -1103,7 +1138,14 @@ onActivated(() => {
         :busy="writeBusy"
         @changed="load"
       />
-      <section v-if="!assets.length" class="credential-empty">
+      <section v-if="simplified && !visibleAssets.length" class="credential-empty">
+        <h3>Amazon 尚未保存登录 Cookie</h3>
+        <p>
+          点击“配置 Amazon 登录 Cookie”导入；保存回执只代表已保存，还需要在上方“Amazon
+          采集会话”中选择并确认绑定。
+        </p>
+      </section>
+      <section v-if="!simplified && !assets.length" class="credential-empty">
         <h3>还没有平台凭证资产</h3>
         <p>
           如果来源需要网页登录，点击“配置网页登录”并导入已登录的浏览器档案；普通接口密钥或账号资料也可以单独加密保存。
@@ -1111,7 +1153,7 @@ onActivated(() => {
         <button type="button" :disabled="writeBusy" @click="openAsset">创建第一个凭证</button>
       </section>
       <div v-else class="credential-grid">
-        <article v-for="asset in assets" :key="asset.id" :data-status="asset.status">
+        <article v-for="asset in visibleAssets" :key="asset.id" :data-status="asset.status">
           <header>
             <span aria-hidden="true">{{ asset.kind === "browser_profile" ? "▣" : "⌘" }}</span>
             <div>
@@ -1121,17 +1163,17 @@ onActivated(() => {
             <b>{{ statusText(asset.status) }}</b>
           </header>
           <dl>
-            <div>
+            <div v-if="!simplified">
               <dt>指纹</dt>
               <dd>
                 <code>{{ asset.fingerprint }}</code>
               </dd>
             </div>
-            <div>
+            <div v-if="!simplified">
               <dt>密钥版本</dt>
               <dd>{{ asset.key_version }}</dd>
             </div>
-            <div>
+            <div v-if="!simplified">
               <dt>资产版本</dt>
               <dd>v{{ asset.version }}</dd>
             </div>
@@ -1162,7 +1204,7 @@ onActivated(() => {
               :disabled="writeBusy || asset.status === 'revoked'"
               @click="openRotate(asset)"
             >
-              更新资料</button
+              {{ simplified ? "更新 Amazon Cookie" : "更新资料" }}</button
             ><button
               type="button"
               class="danger"
@@ -1174,7 +1216,7 @@ onActivated(() => {
           </footer>
         </article>
       </div>
-      <section class="profile-list">
+      <section v-if="!simplified" class="profile-list">
         <header>
           <div>
             <p>网页采集运行设置</p>
@@ -1192,7 +1234,7 @@ onActivated(() => {
         </article>
         <p v-if="!profiles.length">暂无浏览器档案。</p>
       </section>
-      <section class="credential-compatibility">
+      <section v-if="!simplified" class="credential-compatibility">
         <header>
           <div>
             <p>登录采集准入</p>

@@ -24,6 +24,17 @@ class CookieReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unrelated_runtime_change"):
             C["validate_changes"](names + ["apps/worker/src/index.ts"], frontend_only=True)
 
+    def test_collection_operator_scope_is_static_only(self):
+        names = ['apps/web/src/components/CollectionNavigation.vue', 'apps/web/src/components/CollectionSourceCenter.vue', 'apps/web/src/components/CollectionVerificationCenter.vue', 'apps/web/src/components/CollectionRuntimeSurface.vue', 'apps/web/src/components/ProviderRuntimeSurface.vue', 'apps/web/src/components/CollectionTaskCenter.vue', 'apps/web/src/components/PlatformManagementCenter.vue', 'apps/web/src/components/PlatformStatusCenterView.vue', 'apps/web/src/components/navigation-surface-registry.ts', 'apps/web/src/navigation-shell-route-state.ts', 'apps/web/src/source-1688-operator-action.ts', 'apps/web/src/route-catalog.generated.json', 'config/route-catalog.json']
+        C["validate_changes"](names, frontend_only=True)
+        for name in names:
+            with self.subTest(name=name), self.assertRaisesRegex(RuntimeError, "unrelated_runtime_change"):
+                C["validate_changes"]([name])
+        for forbidden in ["apps/api/src/provider-adapter-routes.ts", "apps/worker/src/index.ts",
+                          "apps/crawler/scoutops_crawler/main.py", "config/route-catalog-other.json"]:
+            with self.subTest(name=forbidden), self.assertRaisesRegex(RuntimeError, "unrelated_runtime_change"):
+                C["validate_changes"](names + [forbidden], frontend_only=True)
+
     def test_exact_scope_and_source_recipe(self):
         self.assertEqual(len(C["BASE_HASHES"]), 10)
         self.assertEqual(sum(v is None for v in C["BASE_HASHES"].values()), 2)

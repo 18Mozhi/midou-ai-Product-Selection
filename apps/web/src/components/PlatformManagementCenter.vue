@@ -19,7 +19,6 @@ import {
 } from "../realtime-client-metrics";
 import { useAuditedReason } from "../use-audited-reason";
 const AuditedReasonDialog = defineAsyncComponent(() => import("./AuditedReasonDialog.vue"));
-const ApiCoverageDashboard = defineAsyncComponent(() => import("./ApiCoverageDashboard.vue"));
 const PlatformContentCenter = defineAsyncComponent(() => import("./PlatformContentCenter.vue"));
 const PlatformContentReviewDialog = defineAsyncComponent(
   () => import("./PlatformContentReviewDialog.vue"),
@@ -530,7 +529,6 @@ onUnmounted(() => {
         @review="beginReview"
         @email-action="manageEmail"
       />
-      <ApiCoverageDashboard v-if="domain === 'api-coverage'" :data="data" />
       <PlatformStatusCenterView
         v-if="domain === 'status'"
         :data="data"

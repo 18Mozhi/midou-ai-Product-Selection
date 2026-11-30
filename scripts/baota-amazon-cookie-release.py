@@ -29,7 +29,20 @@ def validate_changes(names, frontend_only=False):
         exact |= {"apps/web/src/platform-user-directory.ts",
                   "apps/web/src/components/PlatformAccountCenter.vue",
                   "apps/web/src/components/PlatformAccountDirectoryFilters.vue",
-                  "apps/web/src/components/PlatformUserDetailDialog.vue"}
+                  "apps/web/src/components/PlatformUserDetailDialog.vue",
+                  "apps/web/src/components/CollectionNavigation.vue",
+                  "apps/web/src/components/CollectionSourceCenter.vue",
+                  "apps/web/src/components/CollectionVerificationCenter.vue",
+                  "apps/web/src/components/CollectionRuntimeSurface.vue",
+                  "apps/web/src/components/ProviderRuntimeSurface.vue",
+                  "apps/web/src/components/CollectionTaskCenter.vue",
+                  "apps/web/src/components/PlatformManagementCenter.vue",
+                  "apps/web/src/components/PlatformStatusCenterView.vue",
+                  "apps/web/src/components/navigation-surface-registry.ts",
+                  "apps/web/src/navigation-shell-route-state.ts",
+                  "apps/web/src/source-1688-operator-action.ts",
+                  "apps/web/src/route-catalog.generated.json",
+                  "config/route-catalog.json"}
     if any(n not in exact and not n.startswith(("docs/", "tests/")) for n in names):
         raise RuntimeError("account_release_cookie_unrelated_runtime_change")
 

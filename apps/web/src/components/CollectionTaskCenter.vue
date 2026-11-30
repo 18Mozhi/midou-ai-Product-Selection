@@ -72,7 +72,7 @@ interface Detail {
   dead_letter: Record<string, unknown> | null;
 }
 
-const props = defineProps<{ apiBaseUrl: string }>();
+const props = defineProps<{ apiBaseUrl: string; simplified?: boolean }>();
 const request = createApiClient(props.apiBaseUrl);
 const route = useRoute(),
   router = useRouter(),
@@ -186,34 +186,59 @@ const time = (value: string) =>
   }).format(new Date(value));
 const cell = (value: unknown) =>
   value == null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
+const simpleTaskLabels: Record<string, string> = {
+  draft: "尚未开始",
+  scheduled: "等待开始",
+  queued: "排队中",
+  leased: "已领取，等待执行",
+  running: "正在采集",
+  parsing: "正在解析结果",
+  validating: "正在检查结果",
+  persisted: "正在保存结果",
+  retry_scheduled: "等待下次尝试",
+  blocked_login: "需要更新 Cookie",
+  blocked_captcha: "需要人工验证",
+  blocked_robots: "来源限制访问",
+  rate_limited: "来源限流，等待中",
+  succeeded: "已完成",
+  succeeded_empty: "已完成，未发现新结果",
+  completed_with_warnings: "部分完成，需要查看",
+  failed_terminal: "失败，已停止",
+  dead_letter: "失败，等待人工处理",
+  cancelled: "已取消",
+  manually_replayed: "已手动安排重试",
+  automatically_replayed: "登录更新后已安排重试",
+};
 const label = (value: string | null) =>
-  value
-    ? ({
-        scheduled: "待调度",
-        queued: "已排队",
-        leased: "已租约",
-        running: "执行中",
-        parsing: "解析中",
-        validating: "校验中",
-        persisted: "已持久化",
-        retry_scheduled: "等待重试",
-        blocked_login: "登录受阻",
-        blocked_captcha: "验证码受阻",
-        blocked_robots: "网站规则限制",
-        rate_limited: "限流等待",
-        succeeded: "成功",
-        succeeded_empty: "无可用结果",
-        completed_with_warnings: "部分完成",
-        failed_terminal: "终止失败",
-        dead_letter: "死信",
-        manually_replayed: "已人工重放",
-        automatically_replayed: "凭证续期后已自动重放",
-        cancelled: "未开跑，已取消",
-        complete: "完整",
-        partial: "部分",
-        insufficient: "不足",
-      }[value] ?? value)
-    : "待计算";
+  props.simplified && value && simpleTaskLabels[value]
+    ? simpleTaskLabels[value]
+    : value
+      ? ({
+          scheduled: "待调度",
+          queued: "已排队",
+          leased: "已租约",
+          running: "执行中",
+          parsing: "解析中",
+          validating: "校验中",
+          persisted: "已持久化",
+          retry_scheduled: "等待重试",
+          blocked_login: "登录受阻",
+          blocked_captcha: "验证码受阻",
+          blocked_robots: "网站规则限制",
+          rate_limited: "限流等待",
+          succeeded: "成功",
+          succeeded_empty: "无可用结果",
+          completed_with_warnings: "部分完成",
+          failed_terminal: "终止失败",
+          dead_letter: "死信",
+          manually_replayed: "已人工重放",
+          automatically_replayed: "凭证续期后已自动重放",
+          cancelled: "未开跑，已取消",
+          complete: "完整",
+          partial: "部分",
+          insufficient: "不足",
+        }[value] ?? value)
+      : "待计算";
 const subqueryRetryText = (task: Task, retryable: boolean) => {
   if (!retryable) return "该错误不自动重试";
   if (!["retry_scheduled", "rate_limited"].includes(task.status)) return "尚未安排下次重试";
@@ -258,9 +283,12 @@ const recoveryAction = computed(() => {
   if (["blocked_login", "blocked_captcha"].includes(task.status))
     return {
       kind: "link" as const,
-      to: "/platform-admin/credentials",
-      label: "检查网页登录",
-      description: "更新或验证受控浏览器档案后，再回到任务查看恢复结果。",
+      to:
+        task.status === "blocked_captcha"
+          ? "/platform-admin/collection/browser-runtime"
+          : "/platform-admin/collection/overview",
+      label: task.status === "blocked_captcha" ? "处理验证码" : "更新来源 Cookie",
+      description: "先选择受阻的采集来源，处理登录或验证码，再检查任务；不会自动重放。",
     };
   if (task.status === "blocked_robots" || task.last_error_code === "source_changed")
     return {
@@ -597,14 +625,16 @@ onActivated(() => {
   >
     <PlatformPageHeader
       class="collection-task-title"
-      title="采集任务监控"
+      :title="simplified ? '采集任务与进度' : '采集任务监控'"
       :heading-level="1"
       title-id="collection-task-title"
     >
       <button type="button" :disabled="listLoading" @click="load({ preserve: true })">
         {{ listLoading ? "正在刷新…" : "刷新任务" }}
       </button>
-      <RouterLink to="/platform-admin/collection/browser-runtime">浏览器运行时</RouterLink>
+      <RouterLink to="/platform-admin/collection/browser-runtime">{{
+        simplified ? "处理验证码" : "浏览器运行时"
+      }}</RouterLink>
     </PlatformPageHeader>
     <UiStatePanel
       v-if="state !== 'ready' && state !== 'empty'"
@@ -620,7 +650,7 @@ onActivated(() => {
           重新读取
         </button>
       </div>
-      <div class="collection-task-metrics">
+      <div v-if="!simplified" class="collection-task-metrics">
         <article>
           <small>处理中</small><strong>{{ metrics.active }}</strong
           ><span>排队、执行与重试</span>
@@ -644,17 +674,41 @@ onActivated(() => {
             <h3>任务队列</h3>
             <span aria-live="polite">{{
               notice ||
-              `共 ${total} 个任务 · 当前显示 ${pageStart}–${pageEnd}；覆盖不足不会自动给出推荐结论。`
+              `共 ${total} 个任务 · 当前显示 ${pageStart}–${pageEnd}${simplified ? "；点击任务可查看各来源进度。" : "；覆盖不足不会自动给出推荐结论。"}`
             }}</span>
           </div>
           <div class="collection-task-filters">
             <input
               v-model="query"
               aria-label="筛选当前页采集任务"
-              placeholder="筛选当前页：任务 ID / 组织 ID / 工作区 ID / 错误码"
+              :placeholder="
+                simplified
+                  ? '输入任务编号或错误关键词'
+                  : '筛选当前页：任务 ID / 组织 ID / 工作区 ID / 错误码'
+              "
             /><select v-model="status" aria-label="采集任务状态" @change="changeStatus">
               <option value="all">全部状态</option>
-              <optgroup label="准备与执行">
+              <optgroup v-if="simplified" label="常用状态">
+                <option
+                  v-for="value in [
+                    'queued',
+                    'running',
+                    'blocked_login',
+                    'blocked_captcha',
+                    'succeeded',
+                    'succeeded_empty',
+                    'completed_with_warnings',
+                    'failed_terminal',
+                    'dead_letter',
+                    'cancelled',
+                  ]"
+                  :key="value"
+                  :value="value"
+                >
+                  {{ label(value) }}
+                </option>
+              </optgroup>
+              <optgroup v-if="!simplified" label="准备与执行">
                 <option value="draft">草稿</option>
                 <option value="scheduled">待调度</option>
                 <option value="queued">已排队</option>
@@ -664,14 +718,14 @@ onActivated(() => {
                 <option value="validating">校验中</option>
                 <option value="persisted">已持久化</option>
               </optgroup>
-              <optgroup label="等待与受阻">
+              <optgroup v-if="!simplified" label="等待与受阻">
                 <option value="retry_scheduled">等待重试</option>
                 <option value="rate_limited">限流等待</option>
                 <option value="blocked_login">登录受阻</option>
                 <option value="blocked_captcha">验证码受阻</option>
                 <option value="blocked_robots">网站规则限制</option>
               </optgroup>
-              <optgroup label="完成与终止">
+              <optgroup v-if="!simplified" label="完成与终止">
                 <option value="succeeded">成功</option>
                 <option value="succeeded_empty">无可用结果</option>
                 <option value="completed_with_warnings">部分完成</option>
@@ -684,8 +738,31 @@ onActivated(() => {
             </select>
           </div>
         </header>
+        <div
+          v-if="simplified && state === 'ready'"
+          class="collection-simple-mobile"
+          aria-label="采集任务队列"
+        >
+          <p v-if="!filtered.length">当前筛选没有任务记录。</p>
+          <button
+            v-for="item in filtered"
+            :key="item.id"
+            type="button"
+            aria-haspopup="dialog"
+            @click="openTask(item.id, { updateUrl: true })"
+          >
+            <strong>采集任务 {{ item.id.slice(0, 8) }} · {{ label(item.status) }}</strong>
+            <span
+              >{{ item.successful_subquery_count }} 成功 · {{ item.failed_subquery_count }} 失败 ·
+              {{ item.blocked_subquery_count }} 受阻</span
+            >
+            <span>已采集 {{ item.available_result_count }} 条 · {{ time(item.updated_at) }}</span>
+            <span>查看各来源进度</span>
+          </button>
+        </div>
         <ResponsiveDataView
           v-if="state === 'ready'"
+          :class="{ 'collection-simple-desktop': simplified }"
           :rows="filtered"
           :row-key="(item) => item.id"
           title="采集任务队列"
@@ -696,10 +773,10 @@ onActivated(() => {
               <thead>
                 <tr>
                   <th>任务</th>
-                  <th>范围</th>
-                  <th>状态 / 覆盖</th>
-                  <th>子查询</th>
-                  <th>证据</th>
+                  <th v-if="!simplified">范围</th>
+                  <th>{{ simplified ? "当前进度" : "状态 / 覆盖" }}</th>
+                  <th>{{ simplified ? "子任务结果" : "子查询" }}</th>
+                  <th>{{ simplified ? "已采集结果" : "证据" }}</th>
                   <th>更新时间</th>
                   <th></th>
                 </tr>
@@ -707,13 +784,17 @@ onActivated(() => {
               <tbody>
                 <tr v-for="item in filtered" :key="item.id">
                   <td>
-                    <strong>采集任务</strong
-                    ><small>{{ item.priority }} · 第 {{ item.attempt_count }} 次</small>
+                    <strong>{{
+                      simplified ? `采集任务 ${item.id.slice(0, 8)}` : "采集任务"
+                    }}</strong
+                    ><small v-if="!simplified"
+                      >{{ item.priority }} · 第 {{ item.attempt_count }} 次</small
+                    >
                   </td>
-                  <td><span>已绑定组织与工作区</span></td>
+                  <td v-if="!simplified"><span>任务归属已记录</span></td>
                   <td>
                     <b :data-status="item.status">{{ label(item.status) }}</b
-                    ><small>{{ label(item.coverage_status) }}</small>
+                    ><small v-if="!simplified">{{ label(item.coverage_status) }}</small>
                   </td>
                   <td>
                     {{ item.successful_subquery_count }} 成功<small
@@ -722,18 +803,19 @@ onActivated(() => {
                     >
                   </td>
                   <td>
-                    {{ item.available_result_count }} 条<small>{{
+                    {{ item.available_result_count }} 条<small v-if="!simplified">{{
                       item.missing_fields.length
                         ? `缺 ${item.missing_fields.join("、")}`
                         : "字段完整"
                     }}</small>
                   </td>
                   <td>
-                    {{ time(item.updated_at) }}<small>{{ item.last_error_code || "无错误" }}</small>
+                    {{ time(item.updated_at)
+                    }}<small v-if="!simplified">{{ item.last_error_code || "无错误" }}</small>
                   </td>
                   <td>
                     <button type="button" @click="openTask(item.id, { updateUrl: true })">
-                      查看
+                      {{ simplified ? "查看各来源进度" : "查看" }}
                     </button>
                   </td>
                 </tr>
@@ -904,13 +986,13 @@ onActivated(() => {
               <article>
                 <small>状态</small><strong>{{ label(detail.task.status) }}</strong>
               </article>
-              <article>
+              <article v-if="!simplified">
                 <small>覆盖</small><strong>{{ label(detail.task.coverage_status) }}</strong>
               </article>
-              <article>
+              <article v-if="!simplified">
                 <small>尝试</small><strong>{{ detail.attempts.length }}</strong>
               </article>
-              <article>
+              <article v-if="!simplified">
                 <small>事件</small><strong>{{ detail.events.length }}</strong>
               </article>
             </div>
@@ -924,7 +1006,7 @@ onActivated(() => {
               <RouterLink v-else :to="recoveryAction.to">{{ recoveryAction.label }}</RouterLink>
             </section>
             <section>
-              <h4>子查询覆盖</h4>
+              <h4>{{ simplified ? "各来源采集进度" : "子查询覆盖" }}</h4>
               <article v-for="item in detail.subqueries" :key="item.id" class="collection-subquery">
                 <div>
                   <strong>{{ item.provider_name }}</strong
@@ -934,12 +1016,21 @@ onActivated(() => {
                 ><span class="collection-subquery-result"
                   >结果 {{ item.available_result_count }} 条 ·
                   {{ subqueryDurationText(item.started_at, item.finished_at) }} ·
-                  {{ item.error_code || "无错误" }}</span
-                ><small class="collection-subquery-missing">{{
-                  item.missing_fields.length
-                    ? `缺失 ${item.missing_fields.join("、")}`
-                    : "无缺失字段"
-                }}</small
+                  {{
+                    simplified
+                      ? item.error_code
+                        ? "需要处理，请查看上方提示"
+                        : "未报告错误"
+                      : item.error_code || "无错误"
+                  }}</span
+                ><small
+                  v-if="!simplified || item.missing_fields.length"
+                  class="collection-subquery-missing"
+                  >{{
+                    item.missing_fields.length
+                      ? `缺失 ${item.missing_fields.join("、")}`
+                      : "无缺失字段"
+                  }}</small
                 ><small v-if="item.result_kind" class="collection-subquery-kind">{{
                   resultKindText(item.result_kind)
                 }}</small>
@@ -955,53 +1046,58 @@ onActivated(() => {
                 }}</small>
               </article>
             </section>
-            <section class="collection-detail-history">
-              <h4>执行尝试</h4>
-              <div v-if="!detail.attempts.length" class="collection-detail-empty">
-                尚无执行尝试。
-              </div>
-              <article v-for="(item, index) in detail.attempts" :key="cell(item.id) || index">
-                <strong
-                  >第 {{ cell(item.attempt_number) || index + 1 }} 次 ·
-                  {{ label(cell(item.status)) }}</strong
-                ><span
-                  >执行器 {{ cell(item.worker_id || item.lease_owner) }} · 开始
-                  {{ cell(item.started_at) }} · 完成 {{ cell(item.finished_at) }}</span
-                ><small>{{ cell(item.error_code || "无错误") }}</small>
-              </article>
-            </section>
-            <section class="collection-detail-history">
-              <h4>状态事件</h4>
-              <div v-if="!detail.events.length" class="collection-detail-empty">尚无状态事件。</div>
-              <article v-for="(item, index) in detail.events" :key="cell(item.id) || index">
-                <strong
-                  >{{ cell(item.event_type) }} · {{ label(cell(item.from_status)) }} →
-                  {{ label(cell(item.to_status)) }}</strong
-                ><span
-                  >{{ cell(item.actor_type) }} · {{ cell(item.actor_id) }} ·
-                  {{ cell(item.occurred_at) }}</span
-                >
-              </article>
-            </section>
-            <section class="collection-detail-history">
-              <h4>死信记录</h4>
-              <div v-if="!detail.dead_letter" class="collection-detail-empty">
-                该任务没有死信记录。
-              </div>
-              <article v-else>
-                <strong>{{
-                  cell(detail.dead_letter.error_code || detail.dead_letter.status)
-                }}</strong
-                ><span
-                  >进入死信：{{
-                    cell(detail.dead_letter.created_at || detail.dead_letter.updated_at)
-                  }}</span
-                ><small>状态：{{ label(cell(detail.dead_letter.status)) }}</small
-                ><small v-if="detail.dead_letter.replay_reason"
-                  >重放原因：{{ cell(detail.dead_letter.replay_reason) }}</small
-                >
-              </article>
-            </section>
+            <details :open="!simplified" class="collection-technical-details">
+              <summary>执行历史（排查时展开）</summary>
+              <section class="collection-detail-history">
+                <h4>执行尝试</h4>
+                <div v-if="!detail.attempts.length" class="collection-detail-empty">
+                  尚无执行尝试。
+                </div>
+                <article v-for="(item, index) in detail.attempts" :key="cell(item.id) || index">
+                  <strong
+                    >第 {{ cell(item.attempt_number) || index + 1 }} 次 ·
+                    {{ label(cell(item.status)) }}</strong
+                  ><span
+                    >执行器 {{ cell(item.worker_id || item.lease_owner) }} · 开始
+                    {{ cell(item.started_at) }} · 完成 {{ cell(item.finished_at) }}</span
+                  ><small>{{ cell(item.error_code || "无错误") }}</small>
+                </article>
+              </section>
+              <section class="collection-detail-history">
+                <h4>状态事件</h4>
+                <div v-if="!detail.events.length" class="collection-detail-empty">
+                  尚无状态事件。
+                </div>
+                <article v-for="(item, index) in detail.events" :key="cell(item.id) || index">
+                  <strong
+                    >{{ cell(item.event_type) }} · {{ label(cell(item.from_status)) }} →
+                    {{ label(cell(item.to_status)) }}</strong
+                  ><span
+                    >{{ cell(item.actor_type) }} · {{ cell(item.actor_id) }} ·
+                    {{ cell(item.occurred_at) }}</span
+                  >
+                </article>
+              </section>
+              <section class="collection-detail-history">
+                <h4>死信记录</h4>
+                <div v-if="!detail.dead_letter" class="collection-detail-empty">
+                  该任务没有死信记录。
+                </div>
+                <article v-else>
+                  <strong>{{
+                    cell(detail.dead_letter.error_code || detail.dead_letter.status)
+                  }}</strong
+                  ><span
+                    >进入死信：{{
+                      cell(detail.dead_letter.created_at || detail.dead_letter.updated_at)
+                    }}</span
+                  ><small>状态：{{ label(cell(detail.dead_letter.status)) }}</small
+                  ><small v-if="detail.dead_letter.replay_reason"
+                    >重放原因：{{ cell(detail.dead_letter.replay_reason) }}</small
+                  >
+                </article>
+              </section>
+            </details>
             <details class="collection-technical-details">
               <summary>技术标识与关联信息</summary>
               <dl>
@@ -1080,3 +1176,31 @@ onActivated(() => {
     />
   </section>
 </template>
+
+<style scoped>
+.collection-simple-mobile {
+  display: none;
+}
+@media (max-width: 760px) {
+  .collection-simple-desktop {
+    display: none;
+  }
+  .collection-simple-mobile {
+    display: grid;
+    gap: 12px;
+  }
+  .collection-simple-mobile > button {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 16px;
+    border: 1px solid var(--so-border, #dce3eb);
+    border-radius: 12px;
+    text-align: left;
+    color: var(--so-text);
+    background: var(--so-panel-soft);
+    overflow-wrap: anywhere;
+  }
+}
+</style>

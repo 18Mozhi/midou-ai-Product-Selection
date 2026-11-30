@@ -954,8 +954,7 @@
         "domain": "platform",
         "status": "implemented",
         "statusDetail": "provider_registry_live_mysql_api_worker_crawler_truthful_admission_search_filter_sort_pagination_create_version_idempotency_concurrency_permission_offline_refresh_and_responsive_verification_completed"
-      },
-      "navigation": { "label": "来源设置", "icon": "layers", "group": "采集与数据" }
+      }
     },
     {
       "path": "/platform-admin/providers/adapters",
@@ -995,8 +994,7 @@
         "domain": "platform",
         "status": "verified",
         "statusDetail": "provider_sources_live_mysql_api_worker_crawler_catalog_search_filter_sort_pagination_url_state_refresh_timeout_configuration_smoke_version_rollback_compatibility_permission_idempotency_and_responsive_verification_completed"
-      },
-      "navigation": { "label": "热点来源", "icon": "trend", "group": "采集与数据" }
+      }
     },
     {
       "path": "/platform-admin/providers/sources/1688-acceptance",
@@ -1021,8 +1019,8 @@
     {
       "path": "/platform-admin/credentials",
       "name": "platform-credentials",
-      "title": "凭证与档案",
-      "breadcrumb": ["平台后台", "热点与采集", "凭证与档案"],
+      "title": "Cookie 与登录",
+      "breadcrumb": ["平台后台", "采集管理", "Cookie 与登录"],
       "shell": "platform_admin",
       "view": null,
       "capabilities": ["platform:superadmin"],
@@ -1041,8 +1039,8 @@
     {
       "path": "/platform-admin/collection",
       "name": "platform-collection-tasks",
-      "title": "采集任务",
-      "breadcrumb": ["平台后台", "热点与采集", "采集任务"],
+      "title": "采集任务与进度",
+      "breadcrumb": ["平台后台", "采集管理", "任务与进度"],
       "shell": "platform_admin",
       "view": null,
       "capabilities": ["platform:operate", "platform:superadmin"],
@@ -1061,8 +1059,8 @@
     {
       "path": "/platform-admin/collection/overview",
       "name": "platform-collection-overview",
-      "title": "采集总览",
-      "breadcrumb": ["平台后台", "热点与采集", "采集总览"],
+      "title": "采集来源",
+      "breadcrumb": ["平台后台", "采集管理", "采集来源"],
       "shell": "platform_admin",
       "view": null,
       "capabilities": ["platform:operate", "platform:superadmin"],
@@ -1072,18 +1070,18 @@
       "acceptance": "protected",
       "featureMap": {
         "path": "/platform-admin/collection/overview",
-        "view": "CollectionOperationsConsole",
+        "view": "CollectionSourceCenter",
         "domain": "collection-operations",
         "status": "verified",
-        "statusDetail": "M06-03_module_verified"
+        "statusDetail": "source-first_operator_actions_existing_APIs"
       },
       "navigation": { "label": "采集管理", "icon": "settings-gear", "group": "采集与数据" }
     },
     {
       "path": "/platform-admin/collection/browser-runtime",
       "name": "platform-browser-runtime",
-      "title": "网页登录采集",
-      "breadcrumb": ["平台后台", "热点与采集", "网页登录采集"],
+      "title": "人工验证",
+      "breadcrumb": ["平台后台", "采集管理", "人工验证"],
       "shell": "platform_admin",
       "view": null,
       "capabilities": ["platform:operate", "platform:superadmin"],
@@ -1093,7 +1091,7 @@
       "acceptance": "protected",
       "featureMap": {
         "path": "/platform-admin/collection/browser-runtime",
-        "view": "CollectionRuntimeCenter",
+        "view": "CollectionVerificationCenter",
         "domain": "playwright-crawler-runtime",
         "status": "verified",
         "statusDetail": "M03-04_module_verified"
@@ -1184,27 +1182,6 @@
       "navigation": { "label": "通知运营", "icon": "bell", "group": "业务运营" }
     },
     {
-      "path": "/platform-admin/commercial",
-      "name": "platform-commercial",
-      "title": "配额管理",
-      "breadcrumb": ["平台后台", "运营中心", "配额管理"],
-      "shell": "platform_admin",
-      "view": null,
-      "capabilities": ["platform:operate", "platform:superadmin"],
-      "notFound": false,
-      "surface": "commercial-operations-center",
-      "cachePolicy": "preserve",
-      "acceptance": "protected",
-      "featureMap": {
-        "path": "/platform-admin/commercial",
-        "view": "CommercialOperationsCenter",
-        "domain": "commercial-operations",
-        "status": "verified",
-        "statusDetail": "M06-06_quota_pagination_effective_adjustment_and_url_state_verified"
-      },
-      "navigation": { "label": "配额管理", "icon": "chart", "group": "业务运营" }
-    },
-    {
       "path": "/platform-admin/security",
       "name": "platform-security",
       "title": "安全中心",
@@ -1288,86 +1265,6 @@
       }
     },
     {
-      "path": "/platform-admin/api-coverage",
-      "name": "platform-api-coverage",
-      "title": "接口覆盖证据",
-      "breadcrumb": ["平台后台", "系统运维", "接口覆盖证据"],
-      "shell": "platform_admin",
-      "view": null,
-      "capabilities": ["platform:superadmin"],
-      "notFound": false,
-      "surface": "platform-management-center",
-      "cachePolicy": "preserve",
-      "acceptance": "protected",
-      "featureMap": {
-        "path": "/platform-admin/api-coverage",
-        "view": "ApiCoverageDashboard",
-        "domain": "platform-api-coverage",
-        "status": "verified",
-        "statusDetail": "schema3_method_path_operation_evidence_manifest_and_live_report_join_verified"
-      }
-    },
-    {
-      "path": "/platform-admin/operations",
-      "name": "platform-operations",
-      "title": "备份与恢复",
-      "breadcrumb": ["平台后台", "系统运维", "备份与恢复"],
-      "shell": "platform_admin",
-      "view": null,
-      "capabilities": ["platform:operate", "platform:superadmin"],
-      "notFound": false,
-      "surface": "backup-recovery-center",
-      "cachePolicy": "preserve",
-      "acceptance": "protected",
-      "featureMap": {
-        "path": "/platform-admin/operations",
-        "view": "BackupRecoveryCenter",
-        "domain": "backup-recovery",
-        "status": "verified",
-        "statusDetail": "M07-04_module_verified"
-      }
-    },
-    {
-      "path": "/platform-admin/releases",
-      "name": "platform-releases",
-      "title": "发布管理",
-      "breadcrumb": ["平台后台", "系统运维", "发布管理"],
-      "shell": "platform_admin",
-      "view": null,
-      "capabilities": ["platform:operate", "platform:superadmin"],
-      "notFound": false,
-      "surface": "release-rollout-center",
-      "cachePolicy": "preserve",
-      "acceptance": "protected",
-      "featureMap": {
-        "path": "/platform-admin/releases",
-        "view": "ReleaseRolloutCenter",
-        "domain": "release-operations",
-        "status": "verified",
-        "statusDetail": "M07-05_module_verified_bounded_single_flight_refresh"
-      }
-    },
-    {
-      "path": "/platform-admin/topology",
-      "name": "platform-topology",
-      "title": "服务拓扑",
-      "breadcrumb": ["平台后台", "系统运维", "服务拓扑"],
-      "shell": "platform_admin",
-      "view": null,
-      "capabilities": ["platform:operate", "platform:superadmin"],
-      "notFound": false,
-      "surface": "runtime-topology-center",
-      "cachePolicy": "preserve",
-      "acceptance": "protected",
-      "featureMap": {
-        "path": "/platform-admin/topology",
-        "view": "RuntimeTopologyCenter",
-        "domain": "runtime-topology",
-        "status": "verified",
-        "statusDetail": "M08-01_topology_live_mysql_redis_api_worker_crawler_permission_refresh_timeout_failure_queue_truth_and_responsive_verification_completed"
-      }
-    },
-    {
       "path": "/platform-admin/redis",
       "name": "platform-redis",
       "title": "Redis 运行",
@@ -1446,26 +1343,6 @@
         "domain": "crawler-single-host-scheduler",
         "status": "verified",
         "statusDetail": "M08-05_refresh_chain_verified"
-      }
-    },
-    {
-      "path": "/platform-admin/capacity",
-      "name": "platform-capacity",
-      "title": "容量边界",
-      "breadcrumb": ["平台后台", "系统运维", "容量边界"],
-      "shell": "platform_admin",
-      "view": null,
-      "capabilities": ["platform:operate", "platform:superadmin"],
-      "notFound": false,
-      "surface": "capacity-boundary-center",
-      "cachePolicy": "preserve",
-      "acceptance": "protected",
-      "featureMap": {
-        "path": "/platform-admin/capacity",
-        "view": "CapacityBoundaryCenter",
-        "domain": "capacity-boundary",
-        "status": "verified",
-        "statusDetail": "M08-06_live_refresh_and_drill_chain_verified"
       }
     },
     {

@@ -1,43 +1,33 @@
 <script setup lang="ts">
 import { defineAsyncComponent } from "vue";
+import CollectionNavigation from "./CollectionNavigation.vue";
 
-const CollectionOperationsConsole = defineAsyncComponent(
-  () => import("./CollectionOperationsConsole.vue"),
+const CollectionSourceCenter = defineAsyncComponent(() => import("./CollectionSourceCenter.vue"));
+const CollectionVerificationCenter = defineAsyncComponent(
+  () => import("./CollectionVerificationCenter.vue"),
 );
-const CollectionRuntimeCenter = defineAsyncComponent(() => import("./CollectionRuntimeCenter.vue"));
 const CollectionTaskCenter = defineAsyncComponent(() => import("./CollectionTaskCenter.vue"));
 
-defineProps<{ apiBaseUrl: string; routePath: string; accountRehearsal?: boolean }>();
+defineProps<{
+  apiBaseUrl: string;
+  routePath: string;
+  accountRehearsal?: boolean;
+  capabilities?: string[];
+}>();
 </script>
 
 <template>
   <section class="provider-runtime-surface">
-    <nav class="provider-runtime-tabs" aria-label="采集控制台视图">
-      <RouterLink
-        to="/platform-admin/collection/overview"
-        :aria-current="routePath === '/platform-admin/collection/overview' ? 'page' : undefined"
-        >采集总览</RouterLink
-      ><RouterLink
-        to="/platform-admin/collection"
-        :aria-current="routePath === '/platform-admin/collection' ? 'page' : undefined"
-        >任务详情</RouterLink
-      ><RouterLink
-        to="/platform-admin/collection/browser-runtime"
-        :aria-current="
-          routePath === '/platform-admin/collection/browser-runtime' ? 'page' : undefined
-        "
-        >网页登录采集（高级）</RouterLink
-      >
-    </nav>
-    <CollectionOperationsConsole
+    <CollectionNavigation :route-path="routePath" :capabilities="capabilities" />
+    <CollectionSourceCenter
       v-if="routePath === '/platform-admin/collection/overview'"
       :api-base-url="apiBaseUrl"
-      :account-rehearsal="accountRehearsal"
+      :capabilities="capabilities"
     />
-    <CollectionRuntimeCenter
+    <CollectionVerificationCenter
       v-else-if="routePath === '/platform-admin/collection/browser-runtime'"
       :api-base-url="apiBaseUrl"
     />
-    <CollectionTaskCenter v-else :api-base-url="apiBaseUrl" />
+    <CollectionTaskCenter v-else :api-base-url="apiBaseUrl" simplified />
   </section>
 </template>

@@ -173,7 +173,12 @@ export function surfaceProps(input: {
     case "provider-runtime-surface":
       return { ...common, routePath: input.path, capabilities: input.capabilities };
     case "collection-runtime-surface":
-      return { ...common, routePath: input.path, accountRehearsal: input.accountRehearsal };
+      return {
+        ...common,
+        routePath: input.path,
+        accountRehearsal: input.accountRehearsal,
+        capabilities: input.capabilities,
+      };
     default:
       return common;
   }

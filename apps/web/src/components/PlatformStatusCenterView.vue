@@ -26,7 +26,6 @@ defineProps<{
             <h3>依赖关系与最新观测</h3>
             <span>状态来自最新运行观测；5 分钟外的观测标记为已过期。</span>
           </div>
-          <RouterLink to="/platform-admin/topology">查看实时拓扑</RouterLink>
         </header>
         <div class="platform-topology-lanes">
           <section v-for="lane in topologyLanes" :key="lane.code">
@@ -34,12 +33,13 @@ defineProps<{
               <span>{{ lane.name }}</span
               ><small>{{ lane.description }}</small>
             </h4>
-            <RouterLink
+            <component
+              :is="node.href === '/platform-admin/topology' ? 'div' : 'RouterLink'"
               v-for="node in lane.nodes"
               :key="node.code"
               class="platform-topology-node"
               :data-state="node.status"
-              :to="node.href"
+              :to="node.href === '/platform-admin/topology' ? undefined : node.href"
             >
               <span class="platform-topology-node__title"
                 ><b>{{ node.name }}</b
@@ -56,7 +56,7 @@ defineProps<{
                   <dd>{{ node.impact }}</dd>
                 </div>
               </dl>
-            </RouterLink>
+            </component>
           </section>
         </div>
       </section>
@@ -72,7 +72,9 @@ defineProps<{
         >
           <div>
             <b>{{ node.name }}当前{{ stateName(node.status) }}</b
-            ><RouterLink :to="node.href">进入处理</RouterLink>
+            ><RouterLink v-if="node.href !== '/platform-admin/topology'" :to="node.href"
+              >进入处理</RouterLink
+            >
           </div>
           <p>
             如异常持续，优先核查{{ node.impact
@@ -137,7 +139,7 @@ defineProps<{
             <span>{{ stateName(item.status) }}</span
             ><strong>{{ item.total }}</strong>
           </div>
-          <RouterLink to="/platform-admin/collection/overview">查看任务详情</RouterLink>
+          <RouterLink to="/platform-admin/collection">查看任务与进度</RouterLink>
         </section>
         <section>
           <h3>来源状态</h3>
@@ -146,7 +148,7 @@ defineProps<{
             <span>{{ stateName(item.status) }}</span
             ><strong>{{ item.total }}</strong>
           </div>
-          <RouterLink to="/platform-admin/providers/sources">管理来源配置</RouterLink>
+          <RouterLink to="/platform-admin/collection/overview">查看采集来源</RouterLink>
         </section>
       </div>
     </template>

@@ -13,14 +13,10 @@ const componentModules: Record<string, () => Promise<{ default: Component }>> = 
   "./PlatformManagementCenter.vue": () => import("./PlatformManagementCenter.vue"),
   "./PlatformLogCenter.vue": () => import("./PlatformLogCenter.vue"),
   "./PlatformGovernanceCenter.vue": () => import("./PlatformGovernanceCenter.vue"),
-  "./BackupRecoveryCenter.vue": () => import("./BackupRecoveryCenter.vue"),
-  "./ReleaseRolloutCenter.vue": () => import("./ReleaseRolloutCenter.vue"),
-  "./RuntimeTopologyCenter.vue": () => import("./RuntimeTopologyCenter.vue"),
   "./RedisResilienceCenter.vue": () => import("./RedisResilienceCenter.vue"),
   "./MySqlResilienceCenter.vue": () => import("./MySqlResilienceCenter.vue"),
   "./FileResilienceCenter.vue": () => import("./FileResilienceCenter.vue"),
   "./CrawlerSchedulerCenter.vue": () => import("./CrawlerSchedulerCenter.vue"),
-  "./CapacityBoundaryCenter.vue": () => import("./CapacityBoundaryCenter.vue"),
   "./TrendDashboard.vue": () => import("./TrendDashboard.vue"),
   "./ScoreRuleConsole.vue": () => import("./ScoreRuleConsole.vue"),
   "./OpportunityWorkspace.vue": () => import("./OpportunityWorkspace.vue"),
@@ -31,7 +27,6 @@ const componentModules: Record<string, () => Promise<{ default: Component }>> = 
   "./PlatformDataCenter.vue": () => import("./PlatformDataCenter.vue"),
   "./SecurityOperationsCenter.vue": () => import("./SecurityOperationsCenter.vue"),
   "./OpenPlatformCenter.vue": () => import("./OpenPlatformCenter.vue"),
-  "./CommercialOperationsCenter.vue": () => import("./CommercialOperationsCenter.vue"),
 };
 
 const lazy = (name: string) => {
@@ -53,14 +48,10 @@ export const surfaceComponents: Record<string, Component> = {
   "platform-management-center": lazy("PlatformManagementCenter"),
   "platform-log-center": lazy("PlatformLogCenter"),
   "platform-governance-center": lazy("PlatformGovernanceCenter"),
-  "backup-recovery-center": lazy("BackupRecoveryCenter"),
-  "release-rollout-center": lazy("ReleaseRolloutCenter"),
-  "runtime-topology-center": lazy("RuntimeTopologyCenter"),
   "redis-resilience-center": lazy("RedisResilienceCenter"),
   "mysql-resilience-center": lazy("MySqlResilienceCenter"),
   "file-resilience-center": lazy("FileResilienceCenter"),
   "crawler-scheduler-center": lazy("CrawlerSchedulerCenter"),
-  "capacity-boundary-center": lazy("CapacityBoundaryCenter"),
   "trend-dashboard": lazy("TrendDashboard"),
   "score-rule-console": lazy("ScoreRuleConsole"),
   "opportunity-workspace": lazy("OpportunityWorkspace"),
@@ -71,5 +62,4 @@ export const surfaceComponents: Record<string, Component> = {
   "platform-data-center": lazy("PlatformDataCenter"),
   "security-operations-center": lazy("SecurityOperationsCenter"),
   "open-platform-center": lazy("OpenPlatformCenter"),
-  "commercial-operations-center": lazy("CommercialOperationsCenter"),
 };
