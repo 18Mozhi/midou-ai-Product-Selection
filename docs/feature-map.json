@@ -10400,5 +10400,17 @@
     "docs/collection-task-compatibility-runner.md"
   ],
   "contract": "Local internal fixed70-statement compatibility runner,verify default,no external SQL or runtime/CLI registration.Requires original source/schema pin,real stopped-writer coordinator and existing lock/native25/disabled drained intake;fresh original metadata and TRIGGER visibility,all metadata transitions compiled before DDL,original before/after DB/file hashes.Exclusive0600 JSONL append/fsync/readback logs started/verified;executeMigrationStatement retries disabled;every step exact live metadata readback.No auto replay partial/completed runs,no DDL rollback claim,no automatic purge.Candidatev6 false/empty and production untouched.RealMySQL5.7/catalog normalization/permission/lock/capacity and Node-only coordinator acceptance still pending;no Python/1688/AI/concurrency/source recovery/dead-letter replay."
+},
+  "taskCleanupNodeOnlyWriterBoundary20261201": {
+  "sourceFiles": [
+    "scripts/baota-account-cutover-control.py"
+  ],
+  "testFiles": [
+    "tests/unit/test_baota_account_cutover_control.py"
+  ],
+  "docs": [
+    "docs/runbooks/task-cleanup-node-only-boundary.md"
+  ],
+  "contract": "Readonly fixed-node samples show disabled intake/waiting/leases zero,20440 retained tasks,idle same Python,whole11-module LF hashes matching and11 visibleDB sessions attributed Node/API7+Worker4,Python/unattributed0.Not a stopped-writer or release proof.Local pure fresh4-zero/owned-pause/source/Python-process/descendant/spool/DB-attribution guard supports internal callback-gated quiesce_node_only/activate_node_only:only Node panel stop/start,Python PID unchanged,explicit resume callback and original health/scope checks,no auto restart/recovery/replay.Old dual-writer coordinator unchanged,CLI inspect-only.Real collector/coordinator/Node-only install/start and MySQL/same-version approvals remain pending;no production mutation,Python/1688/AI/concurrency change."
 }
 }
