@@ -1230,6 +1230,20 @@
       "column_type": "char(36)",
       "is_nullable": "YES",
       "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_subqueries",
+      "column_name": "ordinal",
+      "column_type": "smallint(5) unsigned",
+      "is_nullable": "NO",
+      "collation_name": null
+    },
+    {
+      "table_name": "collection_subqueries",
+      "column_name": "target_json",
+      "column_type": "json",
+      "is_nullable": "NO",
+      "collation_name": null
     }
   ],
   "triggers": [],

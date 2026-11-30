@@ -42,3 +42,17 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 尚未解决的完成判定血缘：`packages/database/src/selection-completion-policy.ts` 使用原子查询 `target_json` 中的 `projection_type`、`opportunity_id`、`main_asin` 及原事件 task_id。仅留任务编号不能替代这条业务证明；后续须沿真实字段合同保全必要业务血缘，不能因删除任务而把原完成商品隐藏，也不能把缺失证明视为通过。目前候选仍拒绝正式执行。
 
 本轮仅本地提交读取兼容，不发布。后续正式安装 API 读取模块需一致打包并由宝塔加载新 Node 包，另过门禁；不要求重启 Python 或 1688 节点。没有新增配置、接口路由、依赖或并发调整。
+
+## 竞品详情与每条证据关联的查询血缘
+
+仅本地实现 `MySqlCompetitorRepository` 的账号原生读取兼容，未发布。旧结构仍走原路径；新结构需原始证据两个历史编号及证据关联表的四个完整字段，部分字段或类型不符直接拒绝。
+
+原始证据可被不同任务去重复用。原始采集任务 T1 的查询目标不一定是后来关联任务 T2 的业务目标，因此不能把所有业务查询目标绑定到原始证据上。候选只在现有 `collection_task_evidence_links` 逐关联增加 `historical_subquery_target_json`（原 `collection_subqueries.target_json`，JSON 格式不改）和 `historical_subquery_ordinal`（原 ordinal）。不复制任务状态、租约、尝试次数、事件队列或商品正文，不创建任务历史副本，不向 API 返回该内部快照。
+
+候选在解除活动外键前先复制目标与序号、逐项二进制/空值安全比对；已有写入路径由该表的有界触发器从原配对 task/subquery/provider 派生，不能由浏览器伪造。清理后保留旧快照；清理前原查询若仍存在但与快照不一致，读取拒绝历史回落。两条 post_backfill_lineage_assertions 同时检查原始采集与后续关联的账号/来源/历史链/归属，不能把合法去重复用误判为同一个采集任务。
+
+依照 MySQL 5.7 的外键动作不触发触发器约束，快照必须在清理前完成，不能依赖删除时捕获。[官方限制](https://dev.mysql.com/doc/mysql-reslimits-excerpt/5.7/en/stored-program-restrictions.html)。本轮只编译候选并以本地内存夹具执行读取谓词，未在 MySQL 执行 DDL 或触发器。
+
+竞品详情仍核对快照 source_ref 的原 task/normalized ID、对应关联、原竞品 ID、原 ASIN、原 projection_type、Amazon URL、账号与独立 history_chain。原始证据和后续关联分别验证各自的留存归属；来源停用不抹去历史事实，也不会显示来源已启用。仍未改造共享选品完成门禁、找货、选品链及解析样本；证据去重/持久化和后续投影的生产者/消费者还须一起验证，候选继续保持 production_executable=false。
+
+本地验证：`node --test tests/unit/competitor-query-lineage.test.mjs tests/unit/collection-task-provenance-plan.test.mjs`。复用当前本地 Node22 内置 SQLite 的内存谓词夹具，不新增依赖、生产服务、配置或 Node20 运行要求；MySQL 字符集转换/函数在合成 ASCII/JSON 夹具中适配，不将其称作 MySQL 5.7 语法、锁或正式保全验收。API 字段/路由不变，后续加载新 Node 包仍须另过正式协调门禁，本轮不重启 Python 或 1688。

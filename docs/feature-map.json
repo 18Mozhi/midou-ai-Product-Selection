@@ -10155,5 +10155,23 @@
       "docs/openapi.yaml"
     ],
     "contract": "Local-only data-quality evidence list/detail/file-owner/download-grant/download audit compatibility for the paired historical task/subquery fields. Exact original IDs, retained sealed task/subquery/evidence owners, account/provider consistency and normalized history_chain; live conflicting parents cannot use historical fallback. Old schema unchanged, partial metadata fails closed, no shape cache. Existing file bytes/SHA/path/account signing and two audits retained. Offline candidate now requires zero post-backfill ownership/provider/parent mismatches and preserved ownership indexes. SQLite in-memory predicate fixtures on existing local Node22 are not MySQL DDL/locks or production acceptance; production Node20/dependencies/env/API routes/concurrency unchanged. Other business readers and full preservation/purge remain unfinished."
+  },
+  "competitorQueryProvenanceRead20261130": {
+    "sourceFiles": [
+      "apps/api/src/competitor-task-lineage.ts",
+      "apps/api/src/mysql-competitor-repository.ts",
+      "scripts/lib/collection-task-provenance-plan.mjs"
+    ],
+    "testFiles": [
+      "tests/unit/competitor-query-lineage.test.mjs",
+      "tests/helpers/competitor-query-lineage-fixture.mjs",
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/unit/competitor-discovery-policy.test.mjs",
+      "tests/unit/competitor-opportunity-identity.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Local-only native competitor detail/public-signal continuity using exact per-evidence-link original query JSON/ordinal, not the deduplicated raw capture request. Full six-column layout required; paired IDs/account/provider/history-chain/sealed-owner and unchanged original detail identity predicates remain mandatory. Live conflicting queries cannot fall through. Paused provider preserves history without reporting enabled. Candidate adds no task execution archive, deletion or API exposure;full shared completion/sourcing/journey/parser and producer/dedupe preservation gates remain pending. Existing legacy projection fixture contracts updated to current scoped INSERT SELECT/owner/intake/event relation without weakening ASIN/cardinality checks. No production schema,publication,restart,dependency,env or concurrency changes."
   }
 }

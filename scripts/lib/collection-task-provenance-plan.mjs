@@ -147,6 +147,26 @@ export function buildTaskProvenancePlan(schema) {
     "task_lineage_execution_graph_drift",
   );
   const tables = [...new Set(retainedTaskLinks.map(([table]) => table))];
+  for (const [name, type] of [
+    ["target_json", "json"],
+    ["ordinal", "smallint(5) unsigned"],
+  ]) {
+    const c = schema.columns.filter(
+      (c) => c.table_name === "collection_subqueries" && c.column_name === name,
+    );
+    reject(
+      c.length !== 1 || c[0].column_type !== type || c[0].is_nullable !== "NO",
+      "task_lineage_query_source_shape_drift",
+    );
+  }
+  reject(
+    schema.columns.some(
+      (c) =>
+        c.table_name === "collection_task_evidence_links" &&
+        ["historical_subquery_target_json", "historical_subquery_ordinal"].includes(c.column_name),
+    ),
+    "task_lineage_query_snapshot_already_prepared_or_partial",
+  );
   reject(
     schema.triggers.some((t) => tables.includes(t.table_name)),
     "task_lineage_existing_trigger_requires_review",
@@ -160,6 +180,7 @@ export function buildTaskProvenancePlan(schema) {
     assertions = [],
     links = [];
   for (const table of tables) {
+    const querySnapshot = table === "collection_task_evidence_links";
     const fields = retainedTaskLinks.filter(([t]) => t === table);
     const columns = fields.map(([, column, parent, constraint]) => {
       const matches = schema.columns.filter(
@@ -194,6 +215,14 @@ export function buildTaskProvenancePlan(schema) {
     forward.push(
       `ALTER TABLE ${quote(table)} ${columns
         .map(({ column, type }) => `ADD COLUMN ${quote(history(column))} ${type} NULL`)
+        .concat(
+          querySnapshot
+            ? [
+                "ADD COLUMN historical_subquery_target_json JSON NULL",
+                "ADD COLUMN historical_subquery_ordinal SMALLINT UNSIGNED NULL",
+              ]
+            : [],
+        )
         .join(", ")};`,
     );
     // Stopped writers are still required by the release coordinator. Triggers keep
@@ -203,6 +232,10 @@ export function buildTaskProvenancePlan(schema) {
         .map(({ column }) => `${quote(history(column))}=${quote(column)}`)
         .join(", ")};`,
     );
+    if (querySnapshot)
+      forward.push(`UPDATE collection_task_evidence_links e JOIN collection_subqueries q
+      ON q.id=e.collection_subquery_id AND q.task_id=e.collection_task_id AND q.provider_id=e.provider_id
+      SET e.historical_subquery_target_json=q.target_json,e.historical_subquery_ordinal=q.ordinal;`);
     for (const { column } of columns)
       assertions.push(
         `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${quote(column)} <=> ${quote(history(column))});`,
@@ -218,6 +251,17 @@ export function buildTaskProvenancePlan(schema) {
     );
     for (const event of ["INSERT", "UPDATE"]) {
       const name = "so_task_lineage_" + (event === "INSERT" ? "bi_" : "bu_") + table;
+      const lookup = `SET NEW.historical_subquery_target_json=(SELECT q.target_json FROM collection_subqueries q WHERE q.id=NEW.collection_subquery_id AND q.task_id=NEW.collection_task_id AND q.provider_id=NEW.provider_id);
+        SET NEW.historical_subquery_ordinal=(SELECT q.ordinal FROM collection_subqueries q WHERE q.id=NEW.collection_subquery_id AND q.task_id=NEW.collection_task_id AND q.provider_id=NEW.provider_id);
+        IF NEW.historical_subquery_target_json IS NULL OR NEW.historical_subquery_ordinal IS NULL THEN
+          SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='evidence_query_lineage_parent_invalid'; END IF;`;
+      const snapshot = !querySnapshot
+        ? ""
+        : event === "INSERT"
+          ? lookup
+          : `IF NEW.collection_task_id IS NOT NULL AND NEW.collection_subquery_id IS NOT NULL THEN ${lookup}
+         ELSE SET NEW.historical_subquery_target_json=OLD.historical_subquery_target_json;
+         SET NEW.historical_subquery_ordinal=OLD.historical_subquery_ordinal; END IF;`;
       forward.push(
         `CREATE TRIGGER ${quote(name)} BEFORE ${event} ON ${quote(table)} FOR EACH ROW BEGIN ${columns
           .map(({ column }) =>
@@ -225,7 +269,7 @@ export function buildTaskProvenancePlan(schema) {
               ? `SET NEW.${quote(history(column))}=NEW.${quote(column)};`
               : `SET NEW.${quote(history(column))}=IF(NEW.${quote(column)} IS NULL,OLD.${quote(history(column))},NEW.${quote(column)});`,
           )
-          .join(" ")} END;`,
+          .join(" ")} ${snapshot} END;`,
       );
       reverse.push(`DROP TRIGGER ${quote(name)};`);
     }
@@ -238,6 +282,14 @@ export function buildTaskProvenancePlan(schema) {
           `ADD CONSTRAINT ${quote(constraint)} FOREIGN KEY (${quote(column)}) REFERENCES ${quote(parent)} (${quote("id")}) ON DELETE ${fk.delete_rule}`,
           `DROP COLUMN ${quote(history(column))}`,
         ])
+        .concat(
+          querySnapshot
+            ? [
+                "DROP COLUMN historical_subquery_target_json",
+                "DROP COLUMN historical_subquery_ordinal",
+              ]
+            : [],
+        )
         .join(", ")};`,
     );
   }
@@ -245,11 +297,18 @@ export function buildTaskProvenancePlan(schema) {
     ({ table, column, historical_column }) =>
       `SELECT COUNT(*) detached FROM ${quote(table)} WHERE ${quote(column)} IS NULL AND ${quote(historical_column)} IS NOT NULL;`,
   );
+  const querySnapshotGuard = `SELECT COUNT(*) mismatches FROM collection_task_evidence_links e LEFT JOIN collection_subqueries q
+    ON q.id=e.collection_subquery_id AND q.task_id=e.collection_task_id AND q.provider_id=e.provider_id
+    WHERE q.id IS NULL OR NOT (CAST(e.historical_subquery_target_json AS BINARY) <=> CAST(q.target_json AS BINARY))
+      OR NOT (e.historical_subquery_ordinal <=> q.ordinal);`;
+  assertions.push(querySnapshotGuard);
+  rollbackGuards.push(querySnapshotGuard.replace("COUNT(*) mismatches", "COUNT(*) detached"));
   return {
     kind: "scoutops_task_lineage_candidate_v1",
     production_executable: false,
     blocked_by: [
       "provenance-aware readers not yet installed and verified",
+      "remaining shared completion gates, evidence dedupe/persistence and projection producer-consumer paths not yet verified",
       "separate production migration/purge authorization and stopped-writer coordinator gate",
       "live schema/trigger/ownership recheck and complete preservation fingerprints",
     ],
@@ -292,8 +351,38 @@ export function buildTaskProvenancePlan(schema) {
              )
              .join("\n")}
            WHERE et.id=e.collection_task_id AND et.account_id=e.account_id);`,
+      `SELECT COUNT(*) mismatches FROM collection_task_evidence_links l
+       WHERE NOT EXISTS (SELECT 1 FROM collection_tasks lt
+         JOIN collection_subqueries lq ON lq.id=l.collection_subquery_id AND lq.task_id=lt.id AND lq.provider_id=l.provider_id
+         JOIN normalized_records n ON n.id=l.normalized_record_id AND n.raw_evidence_id=l.raw_evidence_id AND n.provider_id=l.provider_id
+         JOIN raw_evidence e ON e.id=n.raw_evidence_id AND e.provider_id=n.provider_id AND e.account_id=n.account_id AND e.history_chain=n.history_chain
+         JOIN account_ownership_cutover cut ON cut.slot='current' AND cut.contract_version=25
+         ${[
+           ["collection_task_evidence_links", "l.id", "lo"],
+           ["normalized_records", "n.id", "no_"],
+           ["raw_evidence", "e.id", "eo"],
+           ["collection_tasks", "lt.id", "to_"],
+           ["collection_subqueries", "lq.id", "qo"],
+         ]
+           .map(
+             ([
+               table,
+               id,
+               alias,
+             ]) => `JOIN account_owned_records ${alias} ON ${alias}.source_table='${table}' AND ${alias}.source_id=${id} AND ${alias}.account_id=e.account_id
+             AND (${alias}.reason='exclusive_owner' OR (${alias}.reason IN ('shared','unassigned') AND e.account_id=cut.primary_account_id))`,
+           )
+           .join("\n")}
+         WHERE lt.id=l.collection_task_id AND lt.account_id=e.account_id);`,
     ],
     retained_ownership_indexes: ["raw_evidence", "collection_tasks", "collection_subqueries"],
+    query_provenance_snapshot: {
+      table: "collection_task_evidence_links",
+      target_field: "historical_subquery_target_json",
+      ordinal_field: "historical_subquery_ordinal",
+      source:
+        "exact original collection_subqueries.target_json and ordinal; no lease/status/attempt/queue/body duplication; internal provenance only",
+    },
     pre_purge_inverse: {
       requires_all_detached_counts_zero: rollbackGuards,
       statements: reverse,

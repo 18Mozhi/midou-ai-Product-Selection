@@ -8315,7 +8315,7 @@ components:
                 detail_collected:
                   type: boolean
                   readOnly: true
-                  description: Server-verified scoped Amazon detail-page task provenance; search-page snapshots do not qualify.
+                  description: Server-verified scoped Amazon detail-page task provenance; search-page snapshots do not qualify. After approved task cleanup, exact retained per-link query provenance can preserve this historical fact; it does not imply current source enablement or scoring participation.
                 source_enabled:
                   type: boolean
                   readOnly: true

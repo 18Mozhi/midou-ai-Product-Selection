@@ -24,7 +24,7 @@ test("candidate covers every retained live FK, including the second browser-job 
     "collection_tasks",
     "collection_subqueries",
   ]);
-  assert.equal(p.post_backfill_lineage_assertions.length, 1);
+  assert.equal(p.post_backfill_lineage_assertions.length, 2);
   const proof = p.post_backfill_lineage_assertions[0];
   for (const contract of [
     "eq.task_id=et.id",
@@ -44,6 +44,18 @@ test("candidate covers every retained live FK, including the second browser-job 
     ),
   );
   const sql = p.forward_statements.join("\n");
+  assert.equal(p.query_provenance_snapshot.table, "collection_task_evidence_links");
+  assert.match(
+    sql,
+    /SET e.historical_subquery_target_json=q.target_json,e.historical_subquery_ordinal=q.ordinal/,
+  );
+  assert.match(
+    sql,
+    /q.id=NEW.collection_subquery_id AND q.task_id=NEW.collection_task_id AND q.provider_id=NEW.provider_id/,
+  );
+  assert.match(sql, /SET NEW.historical_subquery_target_json=OLD.historical_subquery_target_json/);
+  assert.match(p.backfill_assertions.at(-1), /CAST\(e.historical_subquery_target_json AS BINARY\)/);
+  assert.match(p.post_backfill_lineage_assertions[1], /e.history_chain=n.history_chain/);
   assert.doesNotMatch(
     sql,
     /DELETE\s+FROM|TRUNCATE|FOREIGN_KEY_CHECKS|DROP\s+TABLE|REPLACE\s+INTO|INSERT\s+INTO/i,
@@ -71,7 +83,7 @@ test("candidate covers every retained live FK, including the second browser-job 
 test("pre-purge inverse restores original nullability/delete rules, but never reconstructs deleted tasks", () => {
   const p = buildTaskProvenancePlan(schema),
     inverse = p.pre_purge_inverse;
-  assert.equal(inverse.requires_all_detached_counts_zero.length, 17);
+  assert.equal(inverse.requires_all_detached_counts_zero.length, 18);
   assert.ok(inverse.after_purge.startsWith("refuse:"));
   const sql = inverse.statements.join("\n");
   assert.match(
@@ -84,6 +96,23 @@ test("pre-purge inverse restores original nullability/delete rules, but never re
   assert.doesNotMatch(sql, /INSERT|UPDATE|DELETE FROM|CREATE TABLE/i);
 });
 for (const [name, mutate, code] of [
+  [
+    "missing original query JSON",
+    (s) =>
+      (s.columns = s.columns.filter(
+        (c) => !(c.table_name === "collection_subqueries" && c.column_name === "target_json"),
+      )),
+    "query_source_shape_drift",
+  ],
+  [
+    "partial link query snapshot",
+    (s) =>
+      s.columns.push({
+        table_name: "collection_task_evidence_links",
+        column_name: "historical_subquery_target_json",
+      }),
+    "query_snapshot_already_prepared",
+  ],
   ["missing column effects", (s) => delete s.column_effects, "metadata_incomplete"],
   [
     "automatic timestamp",
