@@ -189,14 +189,19 @@ class BaoTaRelease:
 
     def _panel(self, action, final_drain=None):
         namespace = self.parts["control"]
-        sha = self.build_sha if action == "activate" else self.previous if action in {
+        sha = self.build_sha if action in {"activate", "activate_node_only"} else self.previous if action in {
             "resume_baseline", "stop_failed_runtime"
         } else None
         source = namespace["writer_control_source"](action, sha,
                                                     self.baseline if action == "resume_baseline" else None)
         std = io.StringIO()
+        boundary = getattr(self, "task_cleanup_boundary", None)
+        if action in {"quiesce_node_only", "activate_node_only"} and boundary is None:
+            raise RuntimeError("task_cleanup_boundary_adapter_required")
         with contextlib.redirect_stdout(std):
-            exec(source, {"verify_final_drain": final_drain})
+            exec(source, {"verify_final_drain": final_drain,
+                          "verify_node_only_boundary": boundary.quiesce if boundary else None,
+                          "verify_node_only_resume_boundary": boundary.activate if boundary else None})
         result = next((line.split("=", 1)[1] for line in reversed(std.getvalue().splitlines())
                        if line.startswith("SCOUTOPS_RESULT=")), None)
         if not result:
@@ -260,6 +265,17 @@ class BaoTaRelease:
             self.upload, self.build_sha, self.plan, self.archive_sha,
             self.parts["package"]["verify_account_archive"],
         )
+
+    def prepare_task_cleanup_boundary(self, approved_python_hashes, python_identity):
+        # Candidate is already verified by stage(); bind the collector to that
+        # immutable manifest rather than accepting an arbitrary probe path.
+        manifest = json.loads((self.stage_path / "manifest.json").read_text(encoding="utf-8"))
+        sha = manifest.get("files", {}).get("backend/scripts/task-cleanup-node-only-probe.mjs", "")
+        if manifest.get("build_sha") != self.build_sha or not re.fullmatch(r"[a-f0-9]{64}", sha):
+            raise RuntimeError("task_cleanup_boundary_candidate_unbound")
+        adapter = self.parts["task_boundary"]["NodeOnlyTaskCleanupBoundary"]
+        self.task_cleanup_boundary = adapter(self.build_sha, self.claim_drain, self.parts["control"],
+                                             approved_python_hashes, python_identity, sha)
 
     def prepare_dependencies_and_routes(self):
         self.parts["install"]["prepare_runtime_dependencies"](self.stage_path, self.build_sha, self.previous)

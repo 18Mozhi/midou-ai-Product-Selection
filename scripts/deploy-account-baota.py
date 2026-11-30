@@ -23,6 +23,7 @@ SOURCES = {
     "control": "baota-account-cutover-control.py",
     "drain": "baota-account-claim-drain.py",
     "coordinator": "baota-account-release-coordinator.py",
+    "task_boundary": "baota-task-cleanup-boundary.py",
 }
 
 
@@ -49,7 +50,7 @@ try:
 except Exception as exc:
     import re
     reason=str(exc)
-    result={"status":False,"phase":steps.phase,"reason":reason if re.fullmatch(r"account_[A-Za-z0-9_]+",reason) else type(exc).__name__}
+    result={"status":False,"phase":steps.phase,"reason":reason if re.fullmatch(r"(?:account_|task_cleanup_)[A-Za-z0-9_]+",reason) else type(exc).__name__}
 print("SCOUTOPS_RESULT="+json.dumps(result),flush=True)
 '''
 
