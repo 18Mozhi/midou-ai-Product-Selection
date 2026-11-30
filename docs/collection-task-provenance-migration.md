@@ -56,3 +56,17 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 竞品详情仍核对快照 source_ref 的原 task/normalized ID、对应关联、原竞品 ID、原 ASIN、原 projection_type、Amazon URL、账号与独立 history_chain。原始证据和后续关联分别验证各自的留存归属；来源停用不抹去历史事实，也不会显示来源已启用。仍未改造共享选品完成门禁、找货、选品链及解析样本；证据去重/持久化和后续投影的生产者/消费者还须一起验证，候选继续保持 production_executable=false。
 
 本地验证：`node --test tests/unit/competitor-query-lineage.test.mjs tests/unit/collection-task-provenance-plan.test.mjs`。复用当前本地 Node22 内置 SQLite 的内存谓词夹具，不新增依赖、生产服务、配置或 Node20 运行要求；MySQL 字符集转换/函数在合成 ASCII/JSON 夹具中适配，不将其称作 MySQL 5.7 语法、锁或正式保全验收。API 字段/路由不变，后续加载新 Node 包仍须另过正式协调门禁，本轮不重启 Python 或 1688。
+
+## 选品共享判定与来源时间线（本地，未发布）
+
+`historical-business-reads.ts` 仅在启动只读元数据确认完整六字段且 API 处于 retired 原生账号模式时启用；旧结构不变，部分结构失败关闭。它是仓储局部适配，不修改共享连接池、写入语句或任务接口。prepared execute、普通 query 和只读快照连接均保留原参数绑定。没有新增环境变量、API 字段/路由、依赖或数据库执行。
+
+固定业务证明别名按每条证据关联的原 task/subquery/target/ordinal 读取，仍核对留存账号归属、原始采集和后来关联分别对应的父项、来源及 normalized/raw 独立 history_chain。活动父项存在但冲突时拒绝历史回落。原分类事件的 task/subquery、main ASIN、候选原标题、substitute 引文、模型/输入指纹、最新同任务事件和更新的同主品事件否定逻辑保持不变；最少五个独立竞品的门槛不变。不能把这层适配当作其他业务读取链已经完成。
+
+选品时间线使用留存证据及封存归属继续显示来源、证据；活动任务真实存在才显示任务执行节点，删除后不伪造任务状态、时间或请求编号。实际尝试记录查询不改。
+
+本地验证执行实际共享五竞品 SQL、实际仓储时间线 SELECT 和六种目录视图的 prepared 语句；内存 SQLite 只适配 MySQL 字符集/JSON 函数的合成输入，不代表 MySQL 5.7 语法、锁、执行计划或正式保全验收。曾发现夹具将 COLLATE BINARY 当作 MySQL BINARY 前缀剥除的语法错误，已改为仅在夹具使用 NOCASE 排序名称，生产 SQL 未因此改变。
+
+仍须完成：找货/主品/选品链/解析样本以及生产者、去重、写入兼容和全量保全指纹；补齐历史关联查询索引、只读 EXPLAIN 与容量门禁后才可提出正式迁移。候选 v4 继续 production_executable=false，无永久删除语句。本轮不发布、不重启、不迁移、不改并发、不恢复来源或重放死信。后续 API 安装须同版本经协调发布并由宝塔加载 Node；Python/1688 不需更新。
+
+相邻选品策略测试的两个历史断言仍要求已不存在的 q_detail/l_primary 组织坐标，已改为断言现行的任务父项坐标、主品与 opportunity 坐标、原证据及 source_ref 任务绑定；实际共享策略源码没有改变，不能为迁就旧测试重新引入已退役字段。首次扩展回归 96 项中 2 项失败的原始输出保留，修正后重跑全部同范围检查。

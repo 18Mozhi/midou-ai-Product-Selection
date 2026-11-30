@@ -1,4 +1,5 @@
 import { createAuthRuntime } from "./bootstrap/create-auth-runtime.js";
+import { readInstalledQueryHistory } from "./historical-business-reads.js";
 import { CollectionIntakeService } from "./collection-intake-service.js";
 import { Source1688Operator, withSource1688Lock } from "./source-1688-operator.js";
 import { createProviderAdapterRuntime } from "./bootstrap/create-provider-adapter-runtime.js";
@@ -99,6 +100,12 @@ const accountApiMode = await resolveAccountApiMode(config, pool).catch(async (er
 });
 const accountReadRehearsal = accountApiMode !== "legacy";
 const crawlerWritesIsolated = accountApiMode === "rehearsal";
+const queryHistoryReads =
+  accountApiMode === "retired" &&
+  (await readInstalledQueryHistory(pool).catch(async (error) => {
+    await pool.end().catch(() => {});
+    throw error;
+  }));
 const redisClient = createRedisConnection(config);
 redisClient.on("error", () => {});
 const redisStore = new ScopedRedisStore(redisClient);
@@ -487,7 +494,7 @@ const app = buildApp({
   },
   opportunities: {
     accountReadRehearsal,
-    service: new OpportunityService(new MySqlOpportunityRepository(pool)),
+    service: new OpportunityService(new MySqlOpportunityRepository(pool, queryHistoryReads)),
     authorization,
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",

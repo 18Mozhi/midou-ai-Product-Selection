@@ -10173,5 +10173,21 @@
       "docs/collection-task-provenance-migration.md"
     ],
     "contract": "Local-only native competitor detail/public-signal continuity using exact per-evidence-link original query JSON/ordinal, not the deduplicated raw capture request. Full six-column layout required; paired IDs/account/provider/history-chain/sealed-owner and unchanged original detail identity predicates remain mandatory. Live conflicting queries cannot fall through. Paused provider preserves history without reporting enabled. Candidate adds no task execution archive, deletion or API exposure;full shared completion/sourcing/journey/parser and producer/dedupe preservation gates remain pending. Existing legacy projection fixture contracts updated to current scoped INSERT SELECT/owner/intake/event relation without weakening ASIN/cardinality checks. No production schema,publication,restart,dependency,env or concurrency changes."
+  },
+  "selectionQueryHistoryReads20261130": {
+    "status": "implemented_local_not_released",
+    "sourceFiles": [
+      "apps/api/src/historical-business-reads.ts",
+      "apps/api/src/mysql-opportunity-repository.ts",
+      "apps/api/src/server.ts"
+    ],
+    "testFiles": [
+      "tests/unit/historical-business-reads.test.mjs",
+      "tests/helpers/selection-history-query-fixture.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Native schema-derived per-link query history for existing selection proofs;retain five-independent-competitor minimum,exact classification task/query/mainASIN/title/fingerprints/latest receipt and account/provider/history-chain fences. Source/evidence timeline survives task removal without synthetic execution nodes. Old schema unchanged;partial schema fails closed;query/execute/transaction connection bindings retained;no producer/task-API rewriting. Local fixtures are not MySQL5.7 execution-plan/locking evidence. Sourcing/primary/journey/parser/producers/dedupe/index and preservation gates remain pending;candidate v4 non-executable;no publication,restart,DB writes,concurrency,source recovery or dead-letter replay."
   }
 }
