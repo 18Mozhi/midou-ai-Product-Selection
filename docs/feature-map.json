@@ -10259,5 +10259,19 @@
     "docs/collection-task-provenance-migration.md"
   ],
   "contract": "Internal native account-path evidence byte verification requires independently verified expected account; exact account/asset/content.bin path, original SHA/size/realpath/hardlink/change checks shared with unchanged legacy verifier. Synthetic candidate SET NULL cascade retains two independent browser assets and original IDs; not MySQL DDL/trigger/live data acceptance. Existing CLI isolation gates unchanged and not executed. No new API/download permission/config/runtime service/release/restart/database write;full retained ownership/reference fingerprint and formal gates still required."
+},
+  "browserEvidenceLineagePreservation20261130": {
+  "sourceFiles": [
+    "scripts/lib/browser-evidence-preservation.mjs",
+    "scripts/lib/collection-task-provenance-plan.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/browser-evidence-preservation.test.mjs",
+    "tests/unit/collection-task-provenance-plan.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Offline candidatev6 adds fourth whole-browser-reference mismatch assertion;exact live/history task-query-job pairing,provider,retained artifact/task/query/file account and reason,asset native owner/category/size/SHA.Independent native file schema precondition rejects absent/partial/invalid metadata;after-purge predicate rejects retained owner or surviving-parent conflicts.Original-field fingerprints and actual bytes remain separate mandatory gates;metadata/predicate tests are not live acceptance.Production executable false,deletion statements empty;no API/config/dependency/DB/restart/publication."
 }
 }

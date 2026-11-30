@@ -37,6 +37,16 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 ## 证据读取兼容的本地验证
 
+### 浏览器证据归属与引用门禁（候选 v6）
+
+原候选仅校验原始证据、逐任务证据关联和找货三组归属，未覆盖浏览器附件与文件。v6 在 `post_backfill_lineage_assertions` 追加第四项：原 task/subquery/job 三个活动编号必须与历史编号相同，原子查询和浏览器作业必须对应同任务、Provider；附件、任务、子查询和文件的留存归属必须同账号且归属理由有效，文件原生账号、类别、大小、SHA 必须对应。查询从全部浏览器附件计数，不通过 INNER JOIN 把异常附件静默过滤掉。
+
+`browser_evidence_preservation.required_readonly_preconditions` 要求另读实际 `file_assets` 元数据，缺表、非原生账号结构、混合旧组织字段、错误类型或可空账号均拒绝。既有只读外键快照没有该表元数据，不能视为已通过。`after_purge_assertion` 在活动关联解除后仍校验留存账本与任何尚存父项，父项冲突不能用历史回落掩盖。
+
+这两项都是必要条件，不能单独证明删除前后全部原字段未变；父项删除后原 Provider、历史作业编号等仍需清理前后完整指纹对应。实际文件字节须另外校验，不能用文件索引的 SHA 代替读取原文件。v6 仍为 `production_executable=false`、删除语句为空，未执行任何 DDL 或清理。
+
+本地验证：`node --test tests/unit/browser-evidence-preservation.test.mjs tests/unit/collection-task-provenance-plan.test.mjs`。在内存夹具执行实际计数谓词及元数据检查，只将 MySQL `<=>` 适配为 SQLite `IS`；不是 MySQL 5.7 行锁、触发器、正式归属或正式文件验收。无新接口、配置、依赖或重启要求。
+
 ### 浏览器证据文件的账号目录校验
 
 `scripts/verify-account-evidence-files.mjs` 新增内部导出 `checkNativeAccountEvidenceFile(root, assetRow, expectedAccountId, onChunk)`。`expectedAccountId` 必须由调用方从已核实的保留归属取得，不能直接信任资产输入；函数本身不签发下载授权，也不验证数据库归属账本。路径只接受该账号、该资产的固定 `accounts/<account>/evidence/<asset>/content.bin`，复用原有文件大小、SHA-256、普通文件、硬链接、真实路径及读取前后元数据检查。旧组织目录校验入口及旧 CLI 的隔离库边界不变；本次不启用该旧 CLI、不创建隔离目录或备份。

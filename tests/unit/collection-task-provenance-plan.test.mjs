@@ -67,7 +67,7 @@ test("candidate covers every retained live FK, including the second browser-job 
     "collection_tasks",
     "collection_subqueries",
   ]);
-  assert.equal(p.post_backfill_lineage_assertions.length, 3);
+  assert.equal(p.post_backfill_lineage_assertions.length, 4);
   const proof = p.post_backfill_lineage_assertions.find((sql) =>
     sql.includes("FROM raw_evidence e"),
   );
