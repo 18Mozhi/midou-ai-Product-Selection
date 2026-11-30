@@ -168,6 +168,11 @@ for (const flow of ["generic", "amazon-login", "other-login"]) {
       });
       await page.goto("http://127.0.0.1:" + server.address().port + "/");
       await page.getByText(/当前：.*项目匿名会话/).waitFor();
+      assert.equal(
+        await page.getByRole("table").getByText("Amazon 商品页面", { exact: true }).count(),
+        0,
+        "anonymous Amazon must not be advertised as login-admitted by the generic matrix",
+      );
       if (flow === "generic") {
         await page.getByRole("button", { name: "新建凭证资产", exact: true }).click();
         const dialog = page.getByRole("dialog", { name: "创建凭证资产" });

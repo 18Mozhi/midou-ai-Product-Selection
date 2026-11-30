@@ -183,6 +183,9 @@ const failure = (s: number): State =>
     ),
   ),
   loginProviders = computed(() =>
+    providers.value.filter((item) => item.access_mode === "authenticated_browser"),
+  ),
+  loginImportProviders = computed(() =>
     providers.value.filter(
       (item) => item.access_mode === "authenticated_browser" || item.code === "amazon_product",
     ),
@@ -1597,7 +1600,7 @@ onActivated(() => {
                   @change="resetLoginMaterialContext"
                 >
                   <option :value="null" disabled>请选择</option>
-                  <option v-for="item in loginProviders" :key="item.id" :value="item">
+                  <option v-for="item in loginImportProviders" :key="item.id" :value="item">
                     {{ item.name }}
                   </option>
                 </select></label
