@@ -47,8 +47,22 @@ const ownerValid = (alias: string) => `EXISTS (SELECT 1 FROM account_ownership_c
   WHERE retained_cut.slot='current' AND retained_cut.contract_version=25
   AND (${alias}.reason='exclusive_owner' OR (${alias}.reason IN ('shared','unassigned') AND ${alias}.account_id=retained_cut.primary_account_id)))`;
 export const historicalRawReadProof = (alias: string) => {
-  if (!/^[a-z][a-z0-9_]*$/.test(alias)) throw Error("historical_raw_alias_invalid");
-  return `EXISTS (SELECT 1 FROM raw_evidence e ${historicalEvidenceTaskJoins} WHERE e.id=${alias}.id AND e.account_id=${alias}.account_id)`;
+  if (
+    !/^[a-z][a-z0-9_]*$/.test(alias) ||
+    [
+      "lineage_raw",
+      "et",
+      "eq",
+      "cut",
+      "evidence_owner",
+      "task_owner",
+      "subquery_owner",
+      "sealed_task",
+    ].includes(alias)
+  )
+    throw Error("historical_raw_alias_invalid");
+  // The caller may itself use `e`; never shadow the correlated evidence alias.
+  return `EXISTS (SELECT 1 FROM raw_evidence lineage_raw ${historicalEvidenceTaskJoins.replace(/\be\./g, "lineage_raw.")} WHERE lineage_raw.id=${alias}.id AND lineage_raw.account_id=${alias}.account_id)`;
 };
 const queryContext = (alias: string) => `${alias}.historical_collection_task_id IS NOT NULL
   AND ${alias}.historical_collection_subquery_id IS NOT NULL AND ${alias}.historical_subquery_target_json IS NOT NULL

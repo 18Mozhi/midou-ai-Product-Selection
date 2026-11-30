@@ -12,6 +12,49 @@ import {
 const source = new URL("../fixtures/collection-task-provenance-schema.json", import.meta.url);
 const schema = JSON.parse(await readFile(source, "utf8"));
 const clone = () => structuredClone(schema);
+test("sourcing context uses original audit/image query and explicit index/producer gates", () => {
+  const p = buildTaskProvenancePlan(schema),
+    sql = p.forward_statements.join("\n");
+  for (const field of [
+    "historical_task_request_id",
+    "historical_task_trace_id",
+    "historical_image_subquery_id",
+    "historical_image_provider_id",
+    "historical_image_target_json",
+    "historical_image_ordinal",
+  ]) {
+    assert.ok(sql.includes("ADD COLUMN " + field));
+    assert.ok(sql.includes("SET NEW." + field + "=OLD." + field));
+    assert.ok(p.sourcing_query_context.fields.includes(field));
+  }
+  assert.match(sql, /SELECT st\.request_id FROM collection_tasks st/);
+  assert.match(sql, /ORDER BY sq\.ordinal LIMIT 1/);
+  assert.match(sql, /sq_owner\.source_id=sq\.id/);
+  assert.equal(p.index_requirements.length, 3);
+  assert.equal(p.index_preconditions.length, 3);
+  assert.ok(
+    p.index_preconditions.every(
+      (x) => x.expected_count === 0 && x.on_mismatch.startsWith("refuse"),
+    ),
+  );
+  assert.ok(p.pre_purge_inverse.statements[0].includes("DROP INDEX"));
+  assert.ok(p.blocked_by.some((x) => x.includes("producer ordering")));
+  assert.equal(p.production_executable, false);
+  const missing = clone();
+  missing.columns = missing.columns.filter(
+    (c) => !(c.table_name === "collection_tasks" && c.column_name === "trace_id"),
+  );
+  assert.throws(() => buildTaskProvenancePlan(missing), /sourcing_audit_source_shape_drift/);
+  const partial = clone();
+  partial.columns.push({
+    table_name: "sourcing_searches",
+    column_name: "historical_image_ordinal",
+  });
+  assert.throws(
+    () => buildTaskProvenancePlan(partial),
+    /sourcing_context_already_prepared_or_partial/,
+  );
+});
 
 test("candidate covers every retained live FK, including the second browser-job cascade", () => {
   const before = JSON.stringify(schema),
@@ -24,8 +67,10 @@ test("candidate covers every retained live FK, including the second browser-job 
     "collection_tasks",
     "collection_subqueries",
   ]);
-  assert.equal(p.post_backfill_lineage_assertions.length, 2);
-  const proof = p.post_backfill_lineage_assertions[0];
+  assert.equal(p.post_backfill_lineage_assertions.length, 3);
+  const proof = p.post_backfill_lineage_assertions.find((sql) =>
+    sql.includes("FROM raw_evidence e"),
+  );
   for (const contract of [
     "eq.task_id=et.id",
     "eq.provider_id=e.provider_id",
@@ -83,7 +128,7 @@ test("candidate covers every retained live FK, including the second browser-job 
 test("pre-purge inverse restores original nullability/delete rules, but never reconstructs deleted tasks", () => {
   const p = buildTaskProvenancePlan(schema),
     inverse = p.pre_purge_inverse;
-  assert.equal(inverse.requires_all_detached_counts_zero.length, 18);
+  assert.equal(inverse.requires_all_detached_counts_zero.length, 19);
   assert.ok(inverse.after_purge.startsWith("refuse:"));
   const sql = inverse.statements.join("\n");
   assert.match(

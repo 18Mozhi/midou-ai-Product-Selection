@@ -70,3 +70,21 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 仍须完成：找货/主品/选品链/解析样本以及生产者、去重、写入兼容和全量保全指纹；补齐历史关联查询索引、只读 EXPLAIN 与容量门禁后才可提出正式迁移。候选 v4 继续 production_executable=false，无永久删除语句。本轮不发布、不重启、不迁移、不改并发、不恢复来源或重放死信。后续 API 安装须同版本经协调发布并由宝塔加载 Node；Python/1688 不需更新。
 
 相邻选品策略测试的两个历史断言仍要求已不存在的 q_detail/l_primary 组织坐标，已改为断言现行的任务父项坐标、主品与 opportunity 坐标、原证据及 source_ref 任务绑定；实际共享策略源码没有改变，不能为迁就旧测试重新引入已退役字段。首次扩展回归 96 项中 2 项失败的原始输出保留，修正后重跑全部同范围检查。
+
+## 找货记录、图片与报价保全（本地候选 v5，未发布）
+
+实际找货列表、分页定位、详情及报价对比已接入原生账号历史任务证明。普通机会引用仍校验真实机会账号；旧导入的非 UUID 引用且没有候选时，仍须匹配原任务 request_id/trace_id，不把任意历史编号当成通过。活动任务存在但账号、原编号或审计坐标冲突时拒绝回落。详情保留原 task ID 作为溯源，活动任务删除后 collection_progress=null，不伪造进度。
+
+只留 task ID 不够：历史导入校验需要原任务审计坐标，空结果找货也可能有原图片查询。离线候选因此在 sourcing_searches 保留 historical_task_request_id / historical_task_trace_id（原 VARCHAR(128) ascii）及 historical_image_subquery_id / historical_image_provider_id / historical_image_target_json / historical_image_ordinal。图片目标 JSON 和序号沿用原始子查询格式；按原 ordinal 选取首条有原账号子查询归属、来源为1688_search且 image_url 为 HTTPS 的查询。不复制任务状态、尝试、租约、队列或商品正文。历史任务编号及这些快照仅由原父项派生，活动任务为空时保留旧值。后台 API 字段和原权限不变，没有新增用户设置。
+
+图片首先沿用原查询；缺失时仍使用经主品 ASIN、原始采集归属、Provider 与独立 history_chain 证明的原 Amazon 图片，不扩大既有 URL 范围。报价比较与业务写入父项校验兼容历史任务，不自动创建、重放或恢复采集；全部写入后续仍须完成真实生产者/消费者及事务回归门禁。
+
+启动只读检测要求共享查询快照完整、找货七个历史字段完整且类型/ASCII/可空约束正确。三项非前缀 BTREE 索引必须按列序精确回读：collection_task_evidence_links 的 idx_collection_evidence_historical_query（historical_collection_subquery_id,provider_id）和 idx_collection_evidence_historical_task（historical_collection_task_id,raw_evidence_id），以及 sourcing_searches 的 idx_sourcing_historical_task（historical_collection_task_id）。旧结构不启用历史路径；部分字段或索引漂移失败关闭。候选在任何 ADD INDEX 前要求精确索引名碰撞计数为零，不覆盖旧索引，逆变更先删除本候选索引。没有实际执行 DDL 或 EXPLAIN。
+
+候选 v5 仍 production_executable=false、deletion_statements=[]。新增源列元数据在本地夹具中依照原 0016e 迁移的 request/trace VARCHAR(128) ascii 补齐，尚未重新采样正式库这两列；旧只读正式元数据快照没有被篡改。正式放行前必须重新核对源列与索引元数据。还须核验各生产者在采集子查询归属落盘后才捕获图片，以及之后 target/归属变更时的刷新顺序；不能仅因本地读取通过就安装候选。选品链/解析样本、去重持久化、完整保全指纹及 MySQL5.7 执行计划/容量仍未通过。
+
+本地测试：node --test tests/unit/sourcing-task-lineage.test.mjs tests/unit/collection-task-provenance-plan.test.mjs；实际仓储 SELECT 在合成内存夹具中执行，SQLite 的字符集/JSON/数组参数适配不是 MySQL 行锁或正式验收。没有新依赖、环境变量、路由或 API 字段。后续若正式安装，须一致发布源码并仅通过宝塔加载 Node；本轮不发布、不重启、不迁移、不删除，不修改 Python/1688/并发/熔断。
+
+相关回归首次 202 项有 10 项历史失败；用原始仓储源码和同输入重放原有 188 项，失败名称完全相同。已修正相邻夹具的原生账号构造模式、旧 scope 列断言、采集账号切换与父归属探测、现行事件审计参数位置及静态脚本占位符断言；不改变 Worker 调度生产代码或放宽业务校验。新增 backfill 与保全断言在内存夹具执行，验证首条未归属图片查询不能抢占原图，后续目标或归属漂移会产生非零 mismatch。新增第3条找货/任务封存归属断言，前两条原证据/证据关联断言保持不变。
+
+报价确认的实际候选 SELECT 也增加 normalized/raw 独立历史链证明；本地测试在原操作记录读取边界主动中止，不写入任何报价，用于证明允许有效候选而拒绝跨链候选，不冒称完整真实报价写入验收。同时修复公共 raw 证明使用外层别名 e 时被内层同名遮蔽的问题：改为独立内部别名并拒绝内部保留别名，实际双证据负例在旧实现失败、修复后通过，不能借另一条有效证据放行当前无效证据。

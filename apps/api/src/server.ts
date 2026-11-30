@@ -1,5 +1,6 @@
 import { createAuthRuntime } from "./bootstrap/create-auth-runtime.js";
 import { readInstalledQueryHistory } from "./historical-business-reads.js";
+import { readInstalledSourcingHistory } from "./sourcing-task-lineage.js";
 import { CollectionIntakeService } from "./collection-intake-service.js";
 import { Source1688Operator, withSource1688Lock } from "./source-1688-operator.js";
 import { createProviderAdapterRuntime } from "./bootstrap/create-provider-adapter-runtime.js";
@@ -103,6 +104,12 @@ const crawlerWritesIsolated = accountApiMode === "rehearsal";
 const queryHistoryReads =
   accountApiMode === "retired" &&
   (await readInstalledQueryHistory(pool).catch(async (error) => {
+    await pool.end().catch(() => {});
+    throw error;
+  }));
+const sourcingHistoryReads =
+  accountApiMode === "retired" &&
+  (await readInstalledSourcingHistory(pool, queryHistoryReads).catch(async (error) => {
     await pool.end().catch(() => {});
     throw error;
   }));
@@ -551,7 +558,9 @@ const app = buildApp({
   },
   sourcing: {
     accountReadRehearsal,
-    service: new SourcingService(new MySqlSourcingRepository(pool, accountApiMode === "retired")),
+    service: new SourcingService(
+      new MySqlSourcingRepository(pool, accountApiMode === "retired", sourcingHistoryReads),
+    ),
     authorization,
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",

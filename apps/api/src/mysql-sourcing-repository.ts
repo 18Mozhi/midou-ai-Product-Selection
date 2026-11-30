@@ -20,34 +20,50 @@ import {
 } from "./sourcing-service.js";
 import { loadErpSourcingReference } from "./erp-sourcing-reference.js";
 import { rehearsalOwns, requireAccountReadRehearsal } from "./account-read-rehearsal.js";
+import { historicalRawReadProof } from "./historical-business-reads.js";
+import {
+  historicalSourcingTaskId,
+  historicalSourcingTaskProof,
+  historicalSourcingImageSql,
+  sourcingHistoryColumns,
+} from "./sourcing-task-lineage.js";
 const parse = <T>(v: unknown): T => (typeof v === "string" ? JSON.parse(v) : (v as T)),
   iso = (v: unknown) => (v instanceof Date ? v : new Date(String(v))).toISOString();
 const quoteParentJoin =
   "JOIN sourcing_candidates qc ON qc.id=q.candidate_id JOIN sourcing_searches qs ON qs.id=qc.search_id";
-const ownsQuoteEvidence = (account: "co.account_id" | "qo.account_id", native: boolean) =>
+const ownsQuoteEvidence = (
+  account: "co.account_id" | "qo.account_id",
+  native: boolean,
+  history = false,
+) =>
   `EXISTS (SELECT 1 FROM raw_evidence qe WHERE qe.id=q.evidence_id
     ${native ? `AND qe.account_id=${account}` : ""}
+    ${history ? `AND ${historicalRawReadProof("qe")}` : ""}
     AND ${rehearsalOwns("raw_evidence", "qe.id", account)})`;
 const ownsWritableQuoteSearch = (
   search: "s" | "qs",
   account: "co.account_id" | "qo.account_id",
   nativeTask: boolean,
+  history = false,
 ) =>
-  `EXISTS (SELECT 1 FROM collection_tasks quote_task WHERE quote_task.id=${search}.collection_task_id
+  (history
+    ? `(${historicalSourcingTaskProof(search, account)})`
+    : `EXISTS (SELECT 1 FROM collection_tasks quote_task WHERE quote_task.id=${search}.collection_task_id
     ${nativeTask ? `AND quote_task.account_id=${account}` : ""}
-    AND ${rehearsalOwns("collection_tasks", "quote_task.id", account)})
-   AND (${search}.input_type<>'opportunity'
+    AND ${rehearsalOwns("collection_tasks", "quote_task.id", account)})`) +
+  ` AND (${search}.input_type<>'opportunity'
      OR ${rehearsalOwns("opportunities", `CONVERT(${search}.input_ref USING ascii)`, account)})`;
-const ownsQuoteParents = (native: boolean, nativeTask: boolean) =>
+const ownsQuoteParents = (native: boolean, nativeTask: boolean, history = false) =>
   `${rehearsalOwns("sourcing_candidates", "qc.id", "qo.account_id")}
    AND ${rehearsalOwns("sourcing_searches", "qs.id", "qo.account_id")}
-   AND ${ownsWritableQuoteSearch("qs", "qo.account_id", nativeTask)}
+   AND ${ownsWritableQuoteSearch("qs", "qo.account_id", nativeTask, history)}
    AND ${rehearsalOwns("raw_evidence", "qc.raw_evidence_id", "qo.account_id")}
    AND EXISTS (SELECT 1 FROM normalized_records qn JOIN raw_evidence qr ON qr.id=qn.raw_evidence_id
      AND qr.provider_id=qn.provider_id
      WHERE qn.id=qc.normalized_record_id AND qn.raw_evidence_id=qc.raw_evidence_id
        AND qn.provider_id=qc.provider_id
        ${native ? "AND qn.account_id=qo.account_id AND qr.account_id=qo.account_id" : ""}
+       ${history ? `AND qn.history_chain=qr.history_chain AND ${historicalRawReadProof("qr")}` : ""}
        AND ${rehearsalOwns("normalized_records", "qn.id", "qo.account_id")})`;
 async function quoteEvidenceIsNative(db: Pick<PoolConnection, "query">) {
   const [columns] = await db.query<RowDataPacket[]>(
@@ -126,11 +142,31 @@ const sourcingPrimaryNative = sourcingPrimaryLegacy
   );
 if (/\b\w+\.(?:organization_id|workspace_id)\b/.test(sourcingPrimaryNative))
   throw new Error("sourcing_primary_image_scope_projection_invalid");
+const sourcingPrimaryHistorical = sourcingPrimaryNative
+  .replace(
+    "JOIN collection_tasks source_seed_task ON source_seed_task.id=source_seed.collection_task_id AND source_seed_task.account_id=n_primary.account_id ",
+    "",
+  )
+  .replace(
+    "JOIN collection_tasks source_current_task ON source_current_task.id=source_current.collection_task_id AND source_current_task.account_id=n_primary.account_id ",
+    "",
+  )
+  .replaceAll("source_seed_task.id", historicalSourcingTaskId("source_seed"))
+  .replaceAll("source_current_task.id", historicalSourcingTaskId("source_current"))
+  .replace(
+    "n_primary_current.account_id=n_primary.account_id",
+    "n_primary_current.account_id=n_primary.account_id AND n_primary_current.history_chain=n_primary.history_chain",
+  )
+  .replace(
+    "WHERE l_primary.opportunity_id=op.id",
+    `WHERE ${historicalRawReadProof("source_seed")} AND ${historicalRawReadProof("source_current")} AND source_seed.history_chain=n_primary.history_chain AND source_current.history_chain=n_primary_current.history_chain AND l_primary.opportunity_id=op.id`,
+  );
 
 const amazonEvidenceImageSql = (
   where: string,
   accountScoped = false,
   thumbnailPrimary?: "native" | "legacy",
+  history = false,
 ) =>
   "SELECT JSON_UNQUOTE(JSON_EXTRACT(n.payload_json,'$.image_url')) image_url " +
   "FROM opportunity_evidence_links l JOIN opportunities op ON op.id=l.opportunity_id JOIN normalized_records n ON n.raw_evidence_id=l.raw_evidence_id " +
@@ -141,9 +177,18 @@ const amazonEvidenceImageSql = (
   "JOIN providers p ON p.id=n.provider_id AND p.code='amazon_product' " +
   "WHERE " +
   where +
+  (history
+    ? ` AND EXISTS (SELECT 1 FROM raw_evidence retained_image_raw WHERE retained_image_raw.id=n.raw_evidence_id
+    AND retained_image_raw.provider_id=n.provider_id AND retained_image_raw.account_id=n.account_id
+    AND retained_image_raw.history_chain=n.history_chain AND ${historicalRawReadProof("retained_image_raw")}) `
+    : "") +
   (thumbnailPrimary
     ? " AND op.lifecycle_status<>'deleted' AND BINARY UPPER(JSON_UNQUOTE(JSON_EXTRACT(n.payload_json,'$.asin')))=BINARY " +
-      (thumbnailPrimary === "native" ? sourcingPrimaryNative : sourcingPrimaryLegacy) +
+      (thumbnailPrimary === "native"
+        ? history
+          ? sourcingPrimaryHistorical
+          : sourcingPrimaryNative
+        : sourcingPrimaryLegacy) +
       " AND JSON_UNQUOTE(JSON_EXTRACT(n.payload_json,'$.image_url')) REGEXP '^https://(m[.]media-amazon[.]com|images-na[.]ssl-images-amazon[.]com)/' "
     : " AND JSON_UNQUOTE(JSON_EXTRACT(n.payload_json,'$.image_url')) LIKE 'https://%' ") +
   "ORDER BY n.created_at DESC,n.id DESC LIMIT 1";
@@ -151,17 +196,21 @@ const searchImageSql = (
   opportunityId: "o.id" | "s.image_opportunity_id",
   account?: "so.account_id" | "s.account_owner",
   native = false,
+  history = false,
 ) =>
   "CASE WHEN s.input_type='opportunity' THEN COALESCE(" +
-  "(SELECT JSON_UNQUOTE(JSON_EXTRACT(image_query.target_json,'$.image_url')) FROM collection_subqueries image_query " +
-  "JOIN providers image_provider ON image_provider.id=image_query.provider_id AND image_provider.code='1688_search' " +
-  "JOIN collection_tasks image_task ON image_task.id=image_query.task_id " +
-  "WHERE image_query.task_id=s.collection_task_id " +
-  (account
-    ? `AND ${rehearsalOwns("collection_tasks", "image_task.id", account)} AND ${rehearsalOwns("collection_subqueries", "image_query.id", account)} ${native ? `AND image_task.account_id=${account} ` : ""}`
-    : "AND image_task.organization_id=s.organization_id AND image_task.workspace_id=s.workspace_id ") +
-  "AND JSON_UNQUOTE(JSON_EXTRACT(image_query.target_json,'$.image_url')) LIKE 'https://%' " +
-  "ORDER BY image_query.ordinal LIMIT 1),(" +
+  (history && account
+    ? historicalSourcingImageSql("s", account)
+    : "(SELECT JSON_UNQUOTE(JSON_EXTRACT(image_query.target_json,'$.image_url')) FROM collection_subqueries image_query " +
+      "JOIN providers image_provider ON image_provider.id=image_query.provider_id AND image_provider.code='1688_search' " +
+      "JOIN collection_tasks image_task ON image_task.id=image_query.task_id " +
+      "WHERE image_query.task_id=s.collection_task_id " +
+      (account
+        ? `AND ${rehearsalOwns("collection_tasks", "image_task.id", account)} AND ${rehearsalOwns("collection_subqueries", "image_query.id", account)} ${native ? `AND image_task.account_id=${account} ` : ""}`
+        : "AND image_task.organization_id=s.organization_id AND image_task.workspace_id=s.workspace_id ") +
+      "AND JSON_UNQUOTE(JSON_EXTRACT(image_query.target_json,'$.image_url')) LIKE 'https://%' " +
+      "ORDER BY image_query.ordinal LIMIT 1)") +
+  ",(" +
   amazonEvidenceImageSql(
     `l.opportunity_id=${opportunityId}` +
       (account
@@ -176,6 +225,7 @@ const searchImageSql = (
         : " AND op.organization_id=s.organization_id AND op.workspace_id=s.workspace_id"),
     Boolean(account),
     native ? "native" : "legacy",
+    history,
   ) +
   ")) END image_url";
 const ownedSearchSource =
@@ -186,7 +236,7 @@ const ownedCandidateCount = `(SELECT COUNT(*) FROM sourcing_candidates sc_count 
   AND ${rehearsalOwns("sourcing_candidates", "sc_count.id", "so.account_id")}
   AND ${rehearsalOwns("raw_evidence", "sc_count.raw_evidence_id", "so.account_id")})`;
 const opportunityIdPattern = "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$";
-const ownedSourcingSource = (search: "s" | "target", native: boolean) =>
+const ownedSourcingSource = (search: "s" | "target", native: boolean, history = false) =>
   `(${search}.input_type<>'opportunity'
     OR (${rehearsalOwns("opportunities", `CONVERT(${search}.input_ref USING ascii)`, "so.account_id")}
         ${
@@ -197,20 +247,27 @@ const ownedSourcingSource = (search: "s" | "target", native: boolean) =>
             : ""
         })
     OR (${search}.input_ref NOT REGEXP '${opportunityIdPattern}'
-      AND EXISTS (SELECT 1 FROM collection_tasks history_task
+      AND ${
+        history
+          ? `BINARY ${search}.historical_task_request_id=BINARY ${search}.request_id
+        AND BINARY ${search}.historical_task_trace_id=BINARY ${search}.trace_id`
+          : `EXISTS (SELECT 1 FROM collection_tasks history_task
         WHERE history_task.id=${search}.collection_task_id
           AND BINARY history_task.request_id=BINARY ${search}.request_id
-          AND BINARY history_task.trace_id=BINARY ${search}.trace_id)
+          AND BINARY history_task.trace_id=BINARY ${search}.trace_id)`
+      }
       AND NOT EXISTS (SELECT 1 FROM sourcing_candidates history_candidate WHERE history_candidate.search_id=${search}.id)))`;
-const ownedSearchTask = (search: "s" | "target", native: boolean) =>
-  rehearsalOwns("collection_tasks", `${search}.collection_task_id`, "so.account_id") +
-  (native
-    ? ` AND EXISTS (SELECT 1 FROM collection_tasks original_task
+const ownedSearchTask = (search: "s" | "target", native: boolean, history = false) =>
+  history
+    ? `(${historicalSourcingTaskProof(search, "so.account_id")})`
+    : rehearsalOwns("collection_tasks", `${search}.collection_task_id`, "so.account_id") +
+      (native
+        ? ` AND EXISTS (SELECT 1 FROM collection_tasks original_task
     WHERE original_task.id=${search}.collection_task_id AND original_task.account_id=so.account_id)`
-    : "");
-const ownedSearchScope = (native: boolean) =>
-  `so.account_id=? AND s.deleted_at IS NULL AND ${ownedSearchTask("s", native)}
-    AND ${ownedSourcingSource("s", native)}`;
+        : "");
+const ownedSearchScope = (native: boolean, history = false) =>
+  `so.account_id=? AND s.deleted_at IS NULL AND ${ownedSearchTask("s", native, history)}
+    AND ${ownedSourcingSource("s", native, history)}`;
 const ownedOpportunityJoin = (native: boolean) =>
   " LEFT JOIN opportunities o ON s.input_type='opportunity' " +
   "AND s.input_ref=CONVERT(o.id USING utf8mb4) COLLATE utf8mb4_unicode_ci AND o.lifecycle_status<>'deleted' " +
@@ -219,12 +276,24 @@ export class MySqlSourcingRepository implements SourcingRepository {
   constructor(
     private readonly pool: Pool,
     private readonly nativeAccountScope = false,
-  ) {}
+    private readonly sourcingHistory = false,
+  ) {
+    if (sourcingHistory && !nativeAccountScope)
+      throw Error("sourcing_history_requires_native_scope");
+  }
+  private searchFields() {
+    return this.sourcingHistory
+      ? ownedSearchFields +
+          Object.keys(sourcingHistoryColumns)
+            .map((k) => `,s.${k}`)
+            .join("")
+      : ownedSearchFields;
+  }
   async list(i: SourcingReadScope) {
     if ("accountId" in i) {
       await requireAccountReadRehearsal(this.pool);
       const [rows] = await this.pool.query<RowDataPacket[]>(
-        `SELECT ${ownedSearchFields},${ownedCandidateCount} owned_candidate_count,${searchImageSql("o.id", "so.account_id", this.nativeAccountScope)},COALESCE(o.name,s.input_ref) display_name${ownedSearchSource}${ownedOpportunityJoin(this.nativeAccountScope)}WHERE ${ownedSearchScope(this.nativeAccountScope)} ORDER BY s.created_at DESC,s.id DESC`,
+        `SELECT ${this.searchFields()},${ownedCandidateCount} owned_candidate_count,${searchImageSql("o.id", "so.account_id", this.nativeAccountScope, this.sourcingHistory)},COALESCE(o.name,s.input_ref) display_name${ownedSearchSource}${ownedOpportunityJoin(this.nativeAccountScope)}WHERE ${ownedSearchScope(this.nativeAccountScope, this.sourcingHistory)} ORDER BY s.created_at DESC,s.id DESC`,
         [i.accountId],
       );
       return rows.map((row) => this.search(row));
@@ -259,7 +328,7 @@ export class MySqlSourcingRepository implements SourcingRepository {
         "ON s.input_type='opportunity' AND s.input_ref=o.lookup_ref AND o.organization_id=s.organization_id " +
         "AND o.workspace_id=s.workspace_id AND o.lifecycle_status<>'deleted' ";
     const scope = account
-      ? ownedSearchScope(this.nativeAccountScope)
+      ? ownedSearchScope(this.nativeAccountScope, this.sourcingHistory)
       : "s.organization_id=? AND s.workspace_id=? AND s.deleted_at IS NULL";
     const pattern =
       "%" + i.query.toLowerCase().replace(/[=%_]/g, (value: string) => "=" + value) + "%";
@@ -301,7 +370,7 @@ export class MySqlSourcingRepository implements SourcingRepository {
           join +
           "JOIN sourcing_searches target ON target.id=? " +
           (account
-            ? `AND target.deleted_at IS NULL AND ${rehearsalOwns("sourcing_searches", "target.id", "so.account_id")} AND ${ownedSearchTask("target", this.nativeAccountScope)} AND ${ownedSourcingSource("target", this.nativeAccountScope)} `
+            ? `AND target.deleted_at IS NULL AND ${rehearsalOwns("sourcing_searches", "target.id", "so.account_id")} AND ${ownedSearchTask("target", this.nativeAccountScope, this.sourcingHistory)} AND ${ownedSourcingSource("target", this.nativeAccountScope, this.sourcingHistory)} `
             : "AND target.organization_id=s.organization_id AND target.workspace_id=s.workspace_id AND target.deleted_at IS NULL ") +
           "WHERE " +
           filter +
@@ -320,8 +389,9 @@ export class MySqlSourcingRepository implements SourcingRepository {
               "s.image_opportunity_id",
               account ? "s.account_owner" : undefined,
               this.nativeAccountScope,
+              this.sourcingHistory,
             ) +
-            ` FROM (SELECT ${account ? ownedSearchFields : "s.*"},o.id image_opportunity_id,` +
+            ` FROM (SELECT ${account ? this.searchFields() : "s.*"},o.id image_opportunity_id,` +
             (account
               ? `so.account_id account_owner,${ownedCandidateCount} owned_candidate_count,`
               : "") +
@@ -355,7 +425,7 @@ export class MySqlSourcingRepository implements SourcingRepository {
     if (account) await requireAccountReadRehearsal(this.pool);
     const [searches] = account
       ? await this.pool.query<RowDataPacket[]>(
-          `SELECT ${ownedSearchFields},${ownedCandidateCount} owned_candidate_count,${searchImageSql("o.id", "so.account_id", this.nativeAccountScope)},COALESCE(o.name,s.input_ref) display_name${ownedSearchSource}${ownedOpportunityJoin(this.nativeAccountScope)}WHERE s.id=? AND ${ownedSearchScope(this.nativeAccountScope)}`,
+          `SELECT ${this.searchFields()},${ownedCandidateCount} owned_candidate_count,${searchImageSql("o.id", "so.account_id", this.nativeAccountScope, this.sourcingHistory)},COALESCE(o.name,s.input_ref) display_name${ownedSearchSource}${ownedOpportunityJoin(this.nativeAccountScope)}WHERE s.id=? AND ${ownedSearchScope(this.nativeAccountScope, this.sourcingHistory)}`,
           [i.searchId, i.accountId],
         )
       : await this.pool.query<RowDataPacket[]>(
@@ -375,7 +445,7 @@ export class MySqlSourcingRepository implements SourcingRepository {
     const legacyScopeFilter = account ? "" : " AND cs.organization_id=? AND cs.workspace_id=?";
     const quoteOwner = account
       ? `AND ${rehearsalOwns("supplier_quotes", "q.id", "co.account_id")}
-         AND ${ownsQuoteEvidence("co.account_id", nativeEvidence)}
+         AND ${ownsQuoteEvidence("co.account_id", nativeEvidence, this.sourcingHistory)}
          ${
            nativeEvidence
              ? `AND EXISTS (SELECT 1 FROM normalized_records qn
@@ -391,7 +461,18 @@ export class MySqlSourcingRepository implements SourcingRepository {
       : "";
     const candidateOwner = account
       ? ` AND co.account_id=? AND ${rehearsalOwns("sourcing_searches", "cs.id", "co.account_id")}
-         AND ${rehearsalOwns("raw_evidence", "c.raw_evidence_id", "co.account_id")}`
+         AND ${rehearsalOwns("raw_evidence", "c.raw_evidence_id", "co.account_id")}
+         ${
+           this.sourcingHistory
+             ? `AND EXISTS (SELECT 1 FROM normalized_records retained_candidate
+           JOIN raw_evidence retained_candidate_raw ON retained_candidate_raw.id=retained_candidate.raw_evidence_id
+             AND retained_candidate_raw.provider_id=retained_candidate.provider_id AND retained_candidate_raw.history_chain=retained_candidate.history_chain
+           WHERE retained_candidate.id=c.normalized_record_id AND retained_candidate.raw_evidence_id=c.raw_evidence_id
+             AND retained_candidate.provider_id=c.provider_id AND retained_candidate.account_id=co.account_id AND retained_candidate_raw.account_id=co.account_id
+             AND ${rehearsalOwns("normalized_records", "retained_candidate.id", "co.account_id")}
+             AND ${historicalRawReadProof("retained_candidate_raw")} )`
+             : ""
+         }`
       : "";
     const subqueryOwner = account
       ? ` AND ${rehearsalOwns("collection_subqueries", "s.id", "towner.account_id")}`
@@ -421,21 +502,23 @@ export class MySqlSourcingRepository implements SourcingRepository {
             "c.id",
           [i.searchId, ...scopeValues],
         ),
-        this.pool.query<RowDataPacket[]>(
-          "SELECT t.status,t.available_at,t.successful_subquery_count,t.failed_subquery_count," +
-            `t.blocked_subquery_count,(SELECT COUNT(*) FROM collection_subqueries s WHERE s.task_id=t.id${subqueryOwner}) total_subqueries,` +
-            `(SELECT COUNT(*) FROM collection_subqueries s WHERE s.task_id=t.id AND s.status IN ('pending','running')${subqueryOwner}) active_subqueries ` +
-            "FROM collection_tasks t " +
-            (account
-              ? "JOIN account_owned_records towner ON towner.source_table='collection_tasks' AND towner.source_id=t.id "
-              : "") +
-            "WHERE t.id=?" +
-            (account
-              ? " AND towner.account_id=?"
-              : " AND t.organization_id=? AND t.workspace_id=?") +
-            " LIMIT 1",
-          [String(searches[0].collection_task_id), ...scopeValues],
-        ),
+        this.sourcingHistory && searches[0].collection_task_id == null
+          ? Promise.resolve([[]] as RowDataPacket[][])
+          : this.pool.query<RowDataPacket[]>(
+              "SELECT t.status,t.available_at,t.successful_subquery_count,t.failed_subquery_count," +
+                `t.blocked_subquery_count,(SELECT COUNT(*) FROM collection_subqueries s WHERE s.task_id=t.id${subqueryOwner}) total_subqueries,` +
+                `(SELECT COUNT(*) FROM collection_subqueries s WHERE s.task_id=t.id AND s.status IN ('pending','running')${subqueryOwner}) active_subqueries ` +
+                "FROM collection_tasks t " +
+                (account
+                  ? "JOIN account_owned_records towner ON towner.source_table='collection_tasks' AND towner.source_id=t.id "
+                  : "") +
+                "WHERE t.id=?" +
+                (account
+                  ? " AND towner.account_id=?"
+                  : " AND t.organization_id=? AND t.workspace_id=?") +
+                " LIMIT 1",
+              [String(searches[0].collection_task_id), ...scopeValues],
+            ),
       ]),
       erpReference =
         searches[0].input_type === "opportunity" &&
@@ -449,7 +532,10 @@ export class MySqlSourcingRepository implements SourcingRepository {
           : null;
     return {
       ...this.search(searches[0]),
-      collection_task_id: String(searches[0].collection_task_id),
+      collection_task_id: String(
+        searches[0].collection_task_id ??
+          (this.sourcingHistory ? searches[0].historical_collection_task_id : null),
+      ),
       collection_progress: progressRows[0]
         ? {
             status: String(progressRows[0].status),
@@ -486,8 +572,8 @@ export class MySqlSourcingRepository implements SourcingRepository {
           account
             ? `SELECT q.* FROM supplier_quotes q ${quoteParentJoin}
                JOIN account_owned_records qo ON qo.source_table='supplier_quotes' AND qo.source_id=q.id
-               WHERE qo.account_id=? AND q.id IN (?) AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence)}
-               AND ${ownsQuoteParents(nativeEvidence, nativeTask)}`
+               WHERE qo.account_id=? AND q.id IN (?) AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence, this.sourcingHistory)}
+               AND ${ownsQuoteParents(nativeEvidence, nativeTask, this.sourcingHistory)}`
             : `SELECT q.* FROM supplier_quotes q ${quoteParentJoin}
                WHERE qs.organization_id=? AND qs.workspace_id=? AND q.id IN (?)`,
           account ? [i.accountId, ids] : [i.organizationId, i.workspaceId, ids],
@@ -716,10 +802,10 @@ export class MySqlSourcingRepository implements SourcingRepository {
                AND n.provider_id=c.provider_id
              WHERE c.id=? AND co.account_id=?
                AND ${rehearsalOwns("sourcing_searches", "s.id", "co.account_id")}
-               AND ${ownsWritableQuoteSearch("s", "co.account_id", nativeTask)}
+               AND ${ownsWritableQuoteSearch("s", "co.account_id", nativeTask, this.sourcingHistory)}
                AND ${rehearsalOwns("normalized_records", "n.id", "co.account_id")}
                AND ${rehearsalOwns("raw_evidence", "c.raw_evidence_id", "co.account_id")}
-               ${nativeEvidence ? "AND n.account_id=co.account_id AND EXISTS (SELECT 1 FROM raw_evidence re WHERE re.id=c.raw_evidence_id AND re.provider_id=c.provider_id AND re.account_id=co.account_id)" : ""}
+               ${nativeEvidence ? `AND n.account_id=co.account_id AND EXISTS (SELECT 1 FROM raw_evidence re WHERE re.id=c.raw_evidence_id AND re.provider_id=c.provider_id AND re.account_id=co.account_id ${this.sourcingHistory ? `AND re.history_chain=n.history_chain AND ${historicalRawReadProof("re")}` : ""})` : ""}
              FOR UPDATE`
           : "SELECT c.* FROM sourcing_candidates c JOIN sourcing_searches s ON s.id=c.search_id WHERE c.id=? AND s.organization_id=? AND s.workspace_id=? FOR UPDATE",
         accountMode
@@ -734,6 +820,7 @@ export class MySqlSourcingRepository implements SourcingRepository {
           "SELECT e.id FROM raw_evidence e JOIN account_owned_records eo ON eo.source_table='raw_evidence' " +
             "AND eo.source_id=e.id WHERE e.id=? AND eo.account_id=?" +
             (nativeEvidence ? " AND e.account_id=eo.account_id" : "") +
+            (this.sourcingHistory ? ` AND ${historicalRawReadProof("e")}` : "") +
             " FOR UPDATE",
           [i.value.evidence_id, i.actorId],
         );
@@ -749,7 +836,7 @@ export class MySqlSourcingRepository implements SourcingRepository {
             `SELECT q.id FROM supplier_quotes q ${quoteParentJoin} JOIN account_owned_records qo
                ON qo.source_table='supplier_quotes' AND qo.source_id=q.id
              WHERE q.id=? AND q.candidate_id=?
-               AND qo.account_id=? AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence)} FOR UPDATE`,
+               AND qo.account_id=? AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence, this.sourcingHistory)} FOR UPDATE`,
             [previous.id, r.id, i.actorId],
           );
           if (!quote) throw new SourcingServiceError("sourcing_quote_not_found", 404, "刷新报价。");
@@ -874,8 +961,8 @@ export class MySqlSourcingRepository implements SourcingRepository {
           ? `SELECT q.id,q.is_current,qo.reason ownership_reason
              FROM supplier_quotes q ${quoteParentJoin} JOIN account_owned_records qo
                ON qo.source_table='supplier_quotes' AND qo.source_id=q.id
-             WHERE qo.account_id=? AND q.id IN (?) AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence)}
-               AND qs.deleted_at IS NULL AND ${ownsQuoteParents(nativeEvidence, nativeTask)} ORDER BY q.id FOR UPDATE`
+             WHERE qo.account_id=? AND q.id IN (?) AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence, this.sourcingHistory)}
+               AND qs.deleted_at IS NULL AND ${ownsQuoteParents(nativeEvidence, nativeTask, this.sourcingHistory)} ORDER BY q.id FOR UPDATE`
           : `SELECT q.id FROM supplier_quotes q ${quoteParentJoin}
              WHERE qs.organization_id=? AND qs.workspace_id=? AND q.is_current=1 AND q.id IN (?)`,
         accountMode
@@ -987,8 +1074,8 @@ export class MySqlSourcingRepository implements SourcingRepository {
           ? `SELECT q.moq,q.is_current,qo.reason ownership_reason
              FROM supplier_quotes q ${quoteParentJoin} JOIN account_owned_records qo
                ON qo.source_table='supplier_quotes' AND qo.source_id=q.id
-             WHERE q.id=? AND qo.account_id=? AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence)}
-               AND qs.deleted_at IS NULL AND ${ownsQuoteParents(nativeEvidence, nativeTask)} FOR UPDATE`
+             WHERE q.id=? AND qo.account_id=? AND ${ownsQuoteEvidence("qo.account_id", nativeEvidence, this.sourcingHistory)}
+               AND qs.deleted_at IS NULL AND ${ownsQuoteParents(nativeEvidence, nativeTask, this.sourcingHistory)} FOR UPDATE`
           : `SELECT q.moq FROM supplier_quotes q ${quoteParentJoin}
              WHERE q.id=? AND qs.organization_id=? AND qs.workspace_id=? AND q.is_current=1`,
         accountMode

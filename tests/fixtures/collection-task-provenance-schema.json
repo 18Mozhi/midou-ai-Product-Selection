@@ -1244,6 +1244,20 @@
       "column_type": "json",
       "is_nullable": "NO",
       "collation_name": null
+    },
+    {
+      "table_name": "collection_tasks",
+      "column_name": "request_id",
+      "column_type": "varchar(128)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_tasks",
+      "column_name": "trace_id",
+      "column_type": "varchar(128)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
     }
   ],
   "triggers": [],

@@ -10189,5 +10189,31 @@
       "docs/collection-task-provenance-migration.md"
     ],
     "contract": "Native schema-derived per-link query history for existing selection proofs;retain five-independent-competitor minimum,exact classification task/query/mainASIN/title/fingerprints/latest receipt and account/provider/history-chain fences. Source/evidence timeline survives task removal without synthetic execution nodes. Old schema unchanged;partial schema fails closed;query/execute/transaction connection bindings retained;no producer/task-API rewriting. Local fixtures are not MySQL5.7 execution-plan/locking evidence. Sourcing/primary/journey/parser/producers/dedupe/index and preservation gates remain pending;candidate v4 non-executable;no publication,restart,DB writes,concurrency,source recovery or dead-letter replay."
+  },
+  "sourcingTaskHistoryRead20261130": {
+    "status": "implemented_local_candidate_not_released",
+    "sourceFiles": [
+      "apps/api/src/sourcing-task-lineage.ts",
+      "apps/api/src/mysql-sourcing-repository.ts",
+      "apps/api/src/server.ts",
+      "scripts/lib/sourcing-task-context-plan.mjs",
+      "scripts/lib/collection-task-provenance-plan.mjs",
+      "apps/api/src/historical-business-reads.ts"
+    ],
+    "testFiles": [
+      "tests/unit/sourcing-task-lineage.test.mjs",
+      "tests/helpers/sourcing-history-query-fixture.mjs",
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/fixtures/collection-task-provenance-schema.json",
+      "tests/m04-06/account-sourcing-read-rehearsal.test.mjs",
+      "tests/m04-06/sourcing.test.mjs",
+      "tests/unit/sourcing-price-description.test.mjs",
+      "tests/unit/sourcing-circuit-retry.test.mjs",
+      "tests/unit/historical-business-reads.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Preserve native sourcing list/page/detail/image/quote reads using original task request/trace and first original owned1688 image query target/ordinal;account/provider/independent history-chain and live conflict fences remain. No synthetic task progress after deletion. Exact7column and3ordered nonprefix BTREE capability;old schema unchanged,partial schema fails closed. Offline candidatev5 adds minimal original provenance and explicit index-name absence/readback gates;no DB execution. Producer ordering,target refresh,journey/parser,dedupe/preservation and MySQL EXPLAIN/capacity gates remain pending;production_executable=false;no release,restart,queue replay,concurrency or source recovery."
   }
 }

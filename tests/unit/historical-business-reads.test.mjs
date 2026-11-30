@@ -46,14 +46,57 @@ const helper = await build({
   format: "esm",
   packages: "external",
   logLevel: "silent",
+  plugins: [
+    {
+      name: "owned-history-proof-source",
+      setup(b) {
+        b.onLoad({ filter: /historical-business-reads\.ts$/ }, async ({ path }) => ({
+          contents: await readFile(process.env.SCOUTOPS_OWNED_HISTORY_READS || path, "utf8"),
+          loader: "ts",
+          resolveDir: dirname(path),
+        }));
+      },
+    },
+  ],
 });
 const {
   lowerHistoricalBusinessRead: lower,
   historicalBusinessReadDb: wrap,
   readInstalledQueryHistory,
+  historicalRawReadProof,
 } = await import(
   "data:text/javascript;base64," + Buffer.from(helper.outputFiles[0].text).toString("base64")
 );
+test("raw proof cannot shadow outer e and accept another evidence row", async () => {
+  const f = competitorQueryFixture(),
+    bad = id(995);
+  try {
+    const original = f.sql.prepare("SELECT * FROM raw_evidence WHERE id=?").get(ids.evidence);
+    f.insert("raw_evidence", {
+      ...original,
+      id: bad,
+      collection_task_id: null,
+      collection_subquery_id: null,
+      historical_collection_task_id: id(996),
+      historical_collection_subquery_id: id(997),
+    });
+    f.insert("account_owned_records", {
+      source_table: "raw_evidence",
+      source_id: bad,
+      account_id: ids.account,
+      reason: "exclusive_owner",
+    });
+    const [[row]] = await f.db.query(
+      `SELECT ${historicalRawReadProof("e")} ready FROM raw_evidence e WHERE e.id=?`,
+      [bad],
+    );
+    assert.equal(row.ready, 0);
+    assert.throws(() => historicalRawReadProof("lineage_raw"), /alias_invalid/);
+    assert.throws(() => historicalRawReadProof("et"), /alias_invalid/);
+  } finally {
+    f.close();
+  }
+});
 const detail = () =>
   bindNativeOwner(
     "SELECT " +

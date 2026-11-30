@@ -1,4 +1,9 @@
 import { createHash } from "node:crypto";
+import {
+  sourcingContextColumns,
+  sourcingContextPlan,
+  taskHistoryIndexes,
+} from "./sourcing-task-context-plan.mjs";
 
 // Confirmed production FK graph, not a pattern-based table deletion rule.
 export const taskExecutionTables = Object.freeze([
@@ -147,6 +152,7 @@ export function buildTaskProvenancePlan(schema) {
     "task_lineage_execution_graph_drift",
   );
   const tables = [...new Set(retainedTaskLinks.map(([table]) => table))];
+  const sourcingContext = sourcingContextPlan(schema);
   for (const [name, type] of [
     ["target_json", "json"],
     ["ordinal", "smallint(5) unsigned"],
@@ -223,6 +229,7 @@ export function buildTaskProvenancePlan(schema) {
               ]
             : [],
         )
+        .concat(table === "sourcing_searches" ? sourcingContext.add : [])
         .join(", ")};`,
     );
     // Stopped writers are still required by the release coordinator. Triggers keep
@@ -236,6 +243,10 @@ export function buildTaskProvenancePlan(schema) {
       forward.push(`UPDATE collection_task_evidence_links e JOIN collection_subqueries q
       ON q.id=e.collection_subquery_id AND q.task_id=e.collection_task_id AND q.provider_id=e.provider_id
       SET e.historical_subquery_target_json=q.target_json,e.historical_subquery_ordinal=q.ordinal;`);
+    if (table === "sourcing_searches") {
+      forward.push(sourcingContext.backfill);
+      assertions.push(sourcingContext.assertion);
+    }
     for (const { column } of columns)
       assertions.push(
         `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${quote(column)} <=> ${quote(history(column))});`,
@@ -269,7 +280,9 @@ export function buildTaskProvenancePlan(schema) {
               ? `SET NEW.${quote(history(column))}=NEW.${quote(column)};`
               : `SET NEW.${quote(history(column))}=IF(NEW.${quote(column)} IS NULL,OLD.${quote(history(column))},NEW.${quote(column)});`,
           )
-          .join(" ")} ${snapshot} END;`,
+          .join(
+            " ",
+          )} ${snapshot} ${table === "sourcing_searches" ? sourcingContext.snapshot(event) : ""} END;`,
       );
       reverse.push(`DROP TRIGGER ${quote(name)};`);
     }
@@ -290,6 +303,7 @@ export function buildTaskProvenancePlan(schema) {
               ]
             : [],
         )
+        .concat(table === "sourcing_searches" ? sourcingContext.drop : [])
         .join(", ")};`,
     );
   }
@@ -303,6 +317,16 @@ export function buildTaskProvenancePlan(schema) {
       OR NOT (e.historical_subquery_ordinal <=> q.ordinal);`;
   assertions.push(querySnapshotGuard);
   rollbackGuards.push(querySnapshotGuard.replace("COUNT(*) mismatches", "COUNT(*) detached"));
+  rollbackGuards.push(
+    sourcingContext.assertion.replace("COUNT(*) mismatches", "COUNT(*) detached"),
+  );
+  for (const index of taskHistoryIndexes) {
+    forward.push(
+      `ALTER TABLE ${quote(index.table)} ADD INDEX ${quote(index.name)} (${index.columns.map(quote).join(",")});`,
+    );
+    // Drop indexes before any inverse tries to remove their columns.
+    reverse.unshift(`ALTER TABLE ${quote(index.table)} DROP INDEX ${quote(index.name)};`);
+  }
   return {
     kind: "scoutops_task_lineage_candidate_v1",
     production_executable: false,
@@ -311,6 +335,8 @@ export function buildTaskProvenancePlan(schema) {
       "remaining shared completion gates, evidence dedupe/persistence and projection producer-consumer paths not yet verified",
       "separate production migration/purge authorization and stopped-writer coordinator gate",
       "live schema/trigger/ownership recheck and complete preservation fingerprints",
+      "sourcing producer ordering: original subquery ownership must exist before context capture; all producers and subsequent target changes not yet verified",
+      "required index-name absence, exact installed index readback and MySQL5.7 EXPLAIN/capacity evidence not yet verified",
     ],
     schema_sha256: createHash("sha256")
       .update(
@@ -326,6 +352,20 @@ export function buildTaskProvenancePlan(schema) {
     retained_tables: tables,
     links,
     forward_statements: forward,
+    index_requirements: taskHistoryIndexes,
+    index_preconditions: taskHistoryIndexes.map((index) => ({
+      expected_count: 0,
+      query: `SELECT COUNT(*) collisions FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='${index.table}' AND INDEX_NAME='${index.name}';`,
+      on_mismatch: "refuse before DDL; never drop or replace an existing index",
+    })),
+    sourcing_query_context: {
+      table: "sourcing_searches",
+      fields: Object.keys(sourcingContextColumns),
+      source:
+        "original task request_id/trace_id and first owned 1688 image subquery by original ordinal; no execution status/body/queue copies",
+      producer_gate:
+        "capture only after original subquery ownership; future ownership/target ordering must be verified before publication",
+    },
     backfill_assertions: assertions,
     post_backfill_lineage_assertions: [
       `SELECT COUNT(*) mismatches FROM raw_evidence e
@@ -374,6 +414,7 @@ export function buildTaskProvenancePlan(schema) {
            )
            .join("\n")}
          WHERE lt.id=l.collection_task_id AND lt.account_id=e.account_id);`,
+      sourcingContext.ownershipAssertion,
     ],
     retained_ownership_indexes: ["raw_evidence", "collection_tasks", "collection_subqueries"],
     query_provenance_snapshot: {

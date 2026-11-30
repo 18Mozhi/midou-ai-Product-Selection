@@ -49,29 +49,32 @@ test("quote reads reject a partially migrated evidence schema before hydrating s
 
 test("owned legacy search history reads its original task but never resolves an ERP opportunity from text", async () => {
   const input = "historical collection input";
-  const repo = new MySqlSourcingRepository({
-    async query(sql) {
-      if (sql.includes("FROM information_schema.COLUMNS"))
-        return [
-          ["raw_evidence", "normalized_records"].map((table_name) => ({
-            table_name,
-            column_name: "account_id",
-          })),
-        ];
-      if (sql.includes("FROM account_ownership_cutover")) return [[{ slot: "current" }]];
-      if (sql.startsWith("SELECT s.*,") || sql.startsWith("SELECT s.id,s.input_type")) {
-        assert.doesNotMatch(sql, /organization_id|workspace_id/);
-        assert.match(sql, /s.input_ref NOT REGEXP/);
-        assert.match(sql, /BINARY history_task.request_id=BINARY s.request_id/);
-        assert.match(sql, /BINARY history_task.trace_id=BINARY s.trace_id/);
-        assert.match(sql, /NOT EXISTS \(SELECT 1 FROM sourcing_candidates history_candidate/);
-        return [[{ ...search, input_ref: input, display_name: input, owned_candidate_count: 0 }]];
-      }
-      if (sql.includes("FROM sourcing_candidates c JOIN")) return [[]];
-      if (sql.includes("FROM collection_tasks t JOIN")) return [[]];
-      assert.fail("unexpected history query");
+  const repo = new MySqlSourcingRepository(
+    {
+      async query(sql) {
+        if (sql.includes("FROM information_schema.COLUMNS"))
+          return [
+            ["raw_evidence", "normalized_records"].map((table_name) => ({
+              table_name,
+              column_name: "account_id",
+            })),
+          ];
+        if (sql.includes("FROM account_ownership_cutover")) return [[{ slot: "current" }]];
+        if (sql.startsWith("SELECT s.*,") || sql.startsWith("SELECT s.id,s.input_type")) {
+          assert.doesNotMatch(sql, /organization_id|workspace_id/);
+          assert.match(sql, /s.input_ref NOT REGEXP/);
+          assert.match(sql, /BINARY history_task.request_id=BINARY s.request_id/);
+          assert.match(sql, /BINARY history_task.trace_id=BINARY s.trace_id/);
+          assert.match(sql, /NOT EXISTS \(SELECT 1 FROM sourcing_candidates history_candidate/);
+          return [[{ ...search, input_ref: input, display_name: input, owned_candidate_count: 0 }]];
+        }
+        if (sql.includes("FROM sourcing_candidates c JOIN")) return [[]];
+        if (sql.includes("FROM collection_tasks t JOIN")) return [[]];
+        assert.fail("unexpected history query");
+      },
     },
-  });
+    true,
+  );
   const result = await repo.detail({ accountId: "alice", searchId: id });
   assert.equal(result.input_ref, input);
   assert.equal(result.collection_task_id, "task");
@@ -200,7 +203,7 @@ test("account sourcing applies ownership to paging, detail, evidence and saved q
       accountReadRehearsal: true,
       secureCookie: false,
       webOrigin: "http://127.0.0.1:5173",
-      service: new SourcingService(new MySqlSourcingRepository(pool)),
+      service: new SourcingService(new MySqlSourcingRepository(pool, true)),
       auth: {
         async authenticate(id) {
           return { user: { id, email_verified_at: date }, session: { id: "s" } };
