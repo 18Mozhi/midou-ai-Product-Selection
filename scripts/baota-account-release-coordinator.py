@@ -139,6 +139,26 @@ def coordinate_installed_runtime_recovery(steps, interrupted, old_plan):
             "migration_receipts": proof["receipt"]["applied"], "migration_statements_run": 0}
 
 
+def coordinate_task_cleanup_node_runtime(steps, pristine_schema, schema_sha, changes, release_sha):
+    """Post-compatibility Node runtime phase, NOT a migration/purge grant.
+
+    Caller must already have staged/bound the approved candidate and boundary.
+    Failure keeps own pause/Node stopped; never auto-start an older module mix.
+    """
+    if getattr(steps, "task_cleanup_boundary", None) is None:
+        raise RuntimeError("task_cleanup_runtime_boundary_required")
+    steps.claim_drain.pause()
+    steps._panel("quiesce_node_only")
+    with steps.task_cleanup_database_session(pristine_schema, schema_sha) as database:
+        database.verify_retained()  # Actual installed compatibility + preservation.
+        installed = steps.install_task_cleanup_node_only(database, changes, steps.staged_manifest_sha)
+        identity = steps.complete_task_cleanup_node_identity(database, installed, release_sha)
+        database.verify_retained()  # Full table/file readback before releasing DB lock.
+    steps.activate_task_cleanup_node_only()
+    return {"status": True, "phase": "node_runtime_ready", "build_sha": steps.build_sha,
+            "release_sha256": identity["release_sha256"], "task_cleanup_complete": False}
+
+
 class CutoverProcess:
     def __init__(self, process, plan_sha):
         self.process = process
@@ -426,6 +446,7 @@ try {
 
     @contextlib.contextmanager
     def task_cleanup_database_session(self, pristine_schema, schema_sha):
+        self.task_cleanup_database_released = False
         boundary = getattr(self, "task_cleanup_boundary", None)
         if boundary is None or boundary.identity is None or not self.claim_drain.pause_attempted:
             raise RuntimeError("task_cleanup_session_owned_boundary_required")
@@ -471,6 +492,7 @@ try {
             session.receive("released", None)
             if process.wait(timeout=30):
                 raise RuntimeError("task_cleanup_session_exit_failed")
+            self.task_cleanup_database_released = True
         finally:
             if process is not None:
                 process.stdin.close()
@@ -484,6 +506,33 @@ try {
                 process.stdout.close()
             if modules_linked:
                 unlink_owned_modules()
+
+    def complete_task_cleanup_node_identity(self, database, installed, original_release_sha):
+        boundary = getattr(self, "task_cleanup_boundary", None)
+        if (boundary is None or boundary.identity is None or not self.claim_drain.pause_attempted or
+                getattr(database, "kind", None) != "task_cleanup_node_only" or
+                installed.get("status") != "node_modules_installed" or installed.get("build_sha") != self.build_sha):
+            raise RuntimeError("task_cleanup_identity_install_required")
+        self.task_cleanup_node_identity = self.parts["install"]["complete_task_cleanup_node_identity"](
+            self.stage_path, self.build_sha, self.staged_manifest_sha, original_release_sha,
+            lambda: database.task_cleanup_fence(boundary.identity),
+        )
+        return self.task_cleanup_node_identity
+
+    def activate_task_cleanup_node_only(self):
+        identity = getattr(self, "task_cleanup_node_identity", {})
+        if (identity.get("status") != "node_identity_installed" or identity.get("build_sha") != self.build_sha or
+                getattr(self, "task_cleanup_database_released", False) is not True or
+                self.parts["install"]["sha256_file"](ROOT / "config/release.env") != identity.get("release_sha256") or
+                self.parts["install"]["task_cleanup_node_inventory"](self.stage_path, self.build_sha,
+                    self.staged_manifest_sha) != identity.get("backend_inventory_sha256")):
+            raise RuntimeError("task_cleanup_activation_identity_unverified")
+        result = self._panel("activate_node_only")
+        if result.get("account_routes_verified") is not True:
+            raise RuntimeError("task_cleanup_activation_routes_unverified")
+        # _panel's real adapter already checks fresh Worker heartbeats, same
+        # Python and four-zero drain. Only then may this instance resume itself.
+        self.claim_drain.resume_owned()
 
     def reload_routes(self):
         previous = self.inc.read_bytes()

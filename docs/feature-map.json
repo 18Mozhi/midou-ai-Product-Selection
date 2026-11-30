@@ -10457,5 +10457,18 @@
       "docs/runbooks/task-cleanup-held-session.md"
     ],
     "contract": "Actual dedicated held-lock stdio session wired to existing coordinator and per-module installer;inline real process/file/lease/owner boundary on same DB connection,original production lock and121receipt/ownership checks,full retained readback after install.Default verify-only CLI cannot grant DDL/purge from loaded binding.Internal explicit audited policy connects existing compatibility/purge engines;no real migration/control/release executed.Node activation identity and complete formal orchestration/gates remain open."
+  },
+  "taskCleanupNodeActivationIdentity20261201": {
+    "sourceFiles": [
+      "scripts/baota-account-runtime-install.py",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_node_identity.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-node-activation-identity.md"
+    ],
+    "contract": "Read-only complete backend inventory must exactly equal frozen candidate manifest before restricted existing public Node release identity update;unknown config lines preserved byte-for-byte,exclusive metadata-only journal/no backup,own temporary new config only.Existing held-session and per-module install wired through actual post-compatibility Node runtime driver;final retained readback+released-session+full identity required before original Node-only activation/four-zero/own resume.No production execution and no migration/purge authorization;complete six-item acceptance remains open."
   }
 }

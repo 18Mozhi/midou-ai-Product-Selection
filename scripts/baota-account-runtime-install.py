@@ -15,6 +15,136 @@ MIGRATION = "0197_retire_tenancy_roots.up.sql"
 PYTHON = "/www/server/pyporject_evn/versions/3.12.13/bin/python3.12"
 
 
+def task_cleanup_node_inventory(stage, build_sha, manifest_sha):
+    """Read-only whole backend identity, not inference from release.env."""
+    if (not re.fullmatch(r"[a-f0-9]{40}", build_sha or "") or
+            stage != ROOT / "config" / ("account-release-" + build_sha) or
+            sha256_file(stage / "manifest.json") != manifest_sha):
+        raise RuntimeError("task_cleanup_identity_manifest_changed")
+    for directory in (ROOT, ROOT / "config", stage, ROOT / "backend"):
+        metadata = canonical_directory(directory)
+        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o022:
+            raise RuntimeError("task_cleanup_identity_untrusted_parent")
+    manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+    expected = {k[len("backend/"):]: v for k, v in manifest.get("files", {}).items()
+                if k.startswith("backend/")}
+    required = {"apps/backend/dist/server.js", "apps/worker/dist/index.js", "package-lock.json",
+                "scripts/collection-claim-maintenance.mjs"}
+    if manifest.get("build_sha") != build_sha or not required.issubset(expected):
+        raise RuntimeError("task_cleanup_identity_backend_manifest_invalid")
+    actual = {}
+    backend = ROOT / "backend"
+    def unreadable(_):
+        raise RuntimeError("task_cleanup_identity_backend_unreadable")
+    for base, directories, files in os.walk(backend, followlinks=False, onerror=unreadable):
+        base = pathlib.Path(base)
+        canonical_directory(base)
+        if base == backend and "node_modules" in directories:
+            canonical_directory(backend / "node_modules")
+            directories.remove("node_modules")
+        for name in directories:
+            canonical_directory(base / name)
+        for name in files:
+            file = base / name
+            if file.resolve(strict=True) != file or file.stat().st_nlink != 1:
+                raise RuntimeError("task_cleanup_identity_backend_file_unsafe")
+            actual[file.relative_to(backend).as_posix()] = sha256_file(file)
+    if actual != expected:
+        raise RuntimeError("task_cleanup_identity_backend_inventory_mismatch")
+    return hashlib.sha256(json.dumps(actual, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def complete_task_cleanup_node_identity(stage, build_sha, manifest_sha, original_release_sha, fence):
+    """Update existing public release identity only after complete Node readback.
+
+    No backup; a private exclusive temporary NEW config is atomically consumed.
+    Unknown original lines remain byte-identical and are never logged.
+    """
+    if not callable(fence) or not re.fullmatch(r"[a-f0-9]{64}", original_release_sha or ""):
+        raise RuntimeError("task_cleanup_identity_binding_invalid")
+    inventory_sha = task_cleanup_node_inventory(stage, build_sha, manifest_sha)
+    release = ROOT / "config/release.env"
+    if (sha256_file(release) != original_release_sha or release.stat().st_nlink != 1 or
+            release.stat().st_uid != os.geteuid()):
+        raise RuntimeError("task_cleanup_identity_original_changed")
+    manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+    if sha256_file(stage / "release.env") != manifest.get("files", {}).get("release.env"):
+        raise RuntimeError("task_cleanup_identity_candidate_release_changed")
+    def frozen_fields(path, expected):
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise RuntimeError("task_cleanup_identity_config_changed")
+        pairs = [line.split("=", 1) for line in data.decode("utf-8").splitlines() if "=" in line]
+        if len(dict(pairs)) != len(pairs):
+            raise RuntimeError("task_cleanup_identity_duplicate_fields")
+        return data, dict(pairs)
+    raw, current = frozen_fields(release, original_release_sha)
+    _, candidate = frozen_fields(stage / "release.env", manifest["files"]["release.env"])
+    keys = {"BUILD_SHA", "APP_VERSION", "RELEASE_SOURCE_LOCAL_SHA", "RELEASE_SOURCE_REMOTE_SHA",
+            "RELEASE_SOURCE_REMOTE_BRANCH", "RELEASE_SOURCE_REPOSITORY"}
+    if (set(candidate) != keys | {"ACCOUNT_SCOPE_MODE", "RELEASE_SOURCE_MIGRATION_VERSION"} or
+            not keys.issubset(current) or
+            any(candidate[k] != build_sha for k in ("BUILD_SHA", "RELEASE_SOURCE_LOCAL_SHA", "RELEASE_SOURCE_REMOTE_SHA")) or
+            candidate["RELEASE_SOURCE_REMOTE_BRANCH"] != "main" or
+            candidate["RELEASE_SOURCE_REPOSITORY"].lower() != "18mozhi/midou-ai-product-selection" or
+            not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?", candidate["APP_VERSION"]) or
+            not re.fullmatch(r"[a-f0-9]{40}", current["BUILD_SHA"]) or
+            current["BUILD_SHA"] == build_sha or
+            any(d.get("ACCOUNT_SCOPE_MODE") != "retired" or
+                d.get("RELEASE_SOURCE_MIGRATION_VERSION") != MIGRATION for d in (current, candidate))):
+        raise RuntimeError("task_cleanup_identity_release_contract_invalid")
+    updated = []
+    for line in raw.splitlines(keepends=True):
+        key = line.split(b"=", 1)[0].decode("utf-8")
+        if key in keys:
+            ending = b"\r\n" if line.endswith(b"\r\n") else b"\n" if line.endswith(b"\n") else b""
+            line = (key + "=" + candidate[key]).encode() + ending
+        updated.append(line)
+    target = b"".join(updated)
+    target_sha = hashlib.sha256(target).hexdigest()
+    journal = ROOT / "config" / ("task-node-identity-" + build_sha + ".jsonl")
+    incoming = ROOT / "config" / ("task-node-identity-" + build_sha + ".tmp")
+    created = False
+    with journal.open("x", encoding="utf-8") as log:
+        journal.chmod(0o600)
+        def record(phase):
+            log.write(json.dumps({"phase": phase, "build_sha": build_sha,
+                "before_build_sha": current["BUILD_SHA"], "before_sha256": original_release_sha,
+                "after_sha256": target_sha, "backend_inventory_sha256": inventory_sha}, sort_keys=True) + "\n")
+            log.flush(); os.fsync(log.fileno())
+        try:
+            record("prepared")
+            fence()
+            if sha256_file(release) != original_release_sha or hashlib.sha256(raw).hexdigest() != original_release_sha:
+                raise RuntimeError("task_cleanup_identity_original_changed")
+            if task_cleanup_node_inventory(stage, build_sha, manifest_sha) != inventory_sha:
+                raise RuntimeError("task_cleanup_identity_backend_changed")
+            with incoming.open("xb") as file:
+                created = True
+                incoming.chmod(0o600)
+                file.write(target); file.flush(); os.fsync(file.fileno())
+            owner = release.stat()
+            os.chown(incoming, owner.st_uid, owner.st_gid)
+            incoming.chmod(stat.S_IMODE(owner.st_mode))
+            fence()
+            if sha256_file(release) != original_release_sha:
+                raise RuntimeError("task_cleanup_identity_original_changed")
+            record("replace_intent")
+            incoming.replace(release)
+            created = False
+            if sha256_file(release) != target_sha:
+                raise RuntimeError("task_cleanup_identity_readback_failed")
+            fence()
+            if task_cleanup_node_inventory(stage, build_sha, manifest_sha) != inventory_sha:
+                raise RuntimeError("task_cleanup_identity_backend_changed")
+            record("identity_installed")
+        finally:
+            if created:
+                incoming.unlink()
+    return {"status": "node_identity_installed", "build_sha": build_sha,
+            "release_sha256": target_sha, "backend_inventory_sha256": inventory_sha}
+
+
 def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fence):
     """Internal Node overlay; no backup, dependency install, Python or restart.
 
