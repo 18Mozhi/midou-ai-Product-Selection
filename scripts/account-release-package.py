@@ -12,6 +12,7 @@ import tarfile
 
 ENTRYPOINTS = (
     "serve-account-production-evidence-suffix.mjs", "task-cleanup-node-only-probe.mjs",
+    "serve-task-cleanup-node-only.mjs",
     "serve-account-production-cutover.mjs", "run-playwright-crawler.mjs", "collection-claim-maintenance.mjs",
     "production-route-catalog.mjs", "verify-production-product.mjs",
     "verify-production-api-coverage.mjs", "verify-production-core-e2e.mjs",

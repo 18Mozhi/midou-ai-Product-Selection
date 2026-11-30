@@ -10442,5 +10442,20 @@
       "docs/runbooks/task-cleanup-node-only-install.md"
     ],
     "contract": "Internal existing-coordinator Node-only per-module overlay with manifest/build/current/target SHA bindings,canonical fixed paths,mount/dependency/config/Python/frontend protection,exclusive metadata journal and same-held-session fence before every replacement.No CLI,backup,automatic restart or partial replay.New modules require approved absence.No production execution.Node-only dedicated DB session,activation BUILD_SHA transition,formal gates and six-item acceptance remain pending."
+  },
+  "taskCleanupHeldSession20261201": {
+    "sourceFiles": [
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/baota-account-release-coordinator.py",
+      "scripts/account-release-package.py"
+    ],
+    "testFiles": [
+      "tests/unit/task-cleanup-node-only-session.test.mjs",
+      "tests/unit/test_baota_account_task_cleanup_session.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-held-session.md"
+    ],
+    "contract": "Actual dedicated held-lock stdio session wired to existing coordinator and per-module installer;inline real process/file/lease/owner boundary on same DB connection,original production lock and121receipt/ownership checks,full retained readback after install.Default verify-only CLI cannot grant DDL/purge from loaded binding.Internal explicit audited policy connects existing compatibility/purge engines;no real migration/control/release executed.Node activation identity and complete formal orchestration/gates remain open."
   }
 }

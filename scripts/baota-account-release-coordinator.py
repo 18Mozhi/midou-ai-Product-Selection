@@ -172,6 +172,28 @@ class CutoverProcess:
         self.receive("fenced", 10)
 
 
+class TaskCleanupProcess(CutoverProcess):
+    kind = "task_cleanup_node_only"
+
+    def __init__(self, process, identity):
+        super().__init__(process, None)
+        self.identity = json.loads(json.dumps(identity))
+
+    def task_cleanup_fence(self, identity):
+        if identity != self.identity:
+            raise RuntimeError("task_cleanup_session_parent_identity_changed")
+        self.command("assert_fence")
+        return self.receive("fenced", 30)
+
+    def verify_pristine(self):
+        self.command("verify_pristine")
+        return self.receive("pristine_verified", None)
+
+    def verify_retained(self):
+        self.command("verify_retained")
+        return self.receive("retained_verified", None)
+
+
 class BaoTaRelease:
     def __init__(self, args, parts):
         self.parts = parts
@@ -265,6 +287,7 @@ class BaoTaRelease:
             self.upload, self.build_sha, self.plan, self.archive_sha,
             self.parts["package"]["verify_account_archive"],
         )
+        self.staged_manifest_sha = self.parts["install"]["sha256_file"](self.stage_path / "manifest.json")
 
     def prepare_task_cleanup_boundary(self, approved_python_hashes, python_identity):
         # Candidate is already verified by stage(); bind the collector to that
@@ -400,6 +423,67 @@ try {
             self.stage_path, self.build_sha, changes, manifest_sha,
             lambda: database.task_cleanup_fence(boundary.identity),
         )
+
+    @contextlib.contextmanager
+    def task_cleanup_database_session(self, pristine_schema, schema_sha):
+        boundary = getattr(self, "task_cleanup_boundary", None)
+        if boundary is None or boundary.identity is None or not self.claim_drain.pause_attempted:
+            raise RuntimeError("task_cleanup_session_owned_boundary_required")
+        backend = self.stage_path / "backend"
+        entry = backend / "scripts/serve-task-cleanup-node-only.mjs"
+        if self.parts["install"]["sha256_file"](self.stage_path / "manifest.json") != getattr(self, "staged_manifest_sha", None):
+            raise RuntimeError("task_cleanup_session_manifest_changed")
+        manifest = json.loads((self.stage_path / "manifest.json").read_text(encoding="utf-8"))
+        expected = manifest.get("files", {}).get("backend/scripts/serve-task-cleanup-node-only.mjs")
+        if (manifest.get("build_sha") != self.build_sha or not isinstance(expected, str) or
+                self.parts["install"]["sha256_file"](entry) != expected):
+            raise RuntimeError("task_cleanup_session_candidate_unbound")
+        for name, digest in manifest["files"].items():
+            if name.startswith("backend/"):
+                file = self.stage_path / name
+                if file.resolve(strict=True) != file or self.parts["install"]["sha256_file"](file) != digest:
+                    raise RuntimeError("task_cleanup_session_backend_changed")
+        modules = backend / "node_modules"
+        if modules.exists() or modules.is_symlink():
+            raise RuntimeError("task_cleanup_session_dependency_collision")
+        modules.symlink_to(ROOT / "backend/node_modules", target_is_directory=True)
+        modules_linked = True
+        def unlink_owned_modules():
+            if not modules.is_symlink() or os.readlink(modules) != str(ROOT / "backend/node_modules"):
+                raise RuntimeError("task_cleanup_session_dependency_link_changed")
+            modules.unlink()
+        process = None
+        try:
+            process = subprocess.Popen([NODE, "--env-file=" + str(ROOT / "config/product_scout.env"),
+                str(entry), "--internal-verify-stdio"], cwd=str(backend), stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            binding = {"pristineSchema": pristine_schema, "expectedSchemaSha256": schema_sha,
+                "identity": boundary.identity, "pythonHashes": boundary.hashes,
+                "accountPlanSha": self.plan, "sealedRecords": self.sealed_records}
+            process.stdin.write((json.dumps(binding) + "\n").encode())
+            process.stdin.flush()
+            session = TaskCleanupProcess(process, boundary.identity)
+            session.receive("fenced", 30)
+            unlink_owned_modules()  # All static modules and mysql2 have loaded.
+            modules_linked = False
+            yield session
+            session.command("release")
+            session.receive("released", None)
+            if process.wait(timeout=30):
+                raise RuntimeError("task_cleanup_session_exit_failed")
+        finally:
+            if process is not None:
+                process.stdin.close()
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                process.stdout.close()
+            if modules_linked:
+                unlink_owned_modules()
 
     def reload_routes(self):
         previous = self.inc.read_bytes()
