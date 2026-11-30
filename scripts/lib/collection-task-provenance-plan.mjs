@@ -268,6 +268,32 @@ export function buildTaskProvenancePlan(schema) {
     links,
     forward_statements: forward,
     backfill_assertions: assertions,
+    post_backfill_lineage_assertions: [
+      `SELECT COUNT(*) mismatches FROM raw_evidence e
+       WHERE e.collection_task_id IS NULL OR e.collection_subquery_id IS NULL
+         OR NOT (e.collection_task_id <=> e.historical_collection_task_id)
+         OR NOT (e.collection_subquery_id <=> e.historical_collection_subquery_id)
+         OR NOT EXISTS (
+           SELECT 1 FROM collection_tasks et
+           JOIN collection_subqueries eq ON eq.task_id=et.id
+             AND eq.id=e.collection_subquery_id AND eq.provider_id=e.provider_id
+           JOIN account_ownership_cutover cut ON cut.slot='current' AND cut.contract_version=25
+           ${[
+             ["raw_evidence", "e.id", "eo"],
+             ["collection_tasks", "et.id", "to_"],
+             ["collection_subqueries", "eq.id", "qo"],
+           ]
+             .map(
+               ([table, id, alias]) => `JOIN account_owned_records ${alias}
+             ON ${alias}.source_table='${table}' AND ${alias}.source_id=${id}
+             AND ${alias}.account_id=e.account_id
+             AND (${alias}.reason='exclusive_owner' OR
+               (${alias}.reason IN ('shared','unassigned') AND e.account_id=cut.primary_account_id))`,
+             )
+             .join("\n")}
+           WHERE et.id=e.collection_task_id AND et.account_id=e.account_id);`,
+    ],
+    retained_ownership_indexes: ["raw_evidence", "collection_tasks", "collection_subqueries"],
     pre_purge_inverse: {
       requires_all_detached_counts_zero: rollbackGuards,
       statements: reverse,

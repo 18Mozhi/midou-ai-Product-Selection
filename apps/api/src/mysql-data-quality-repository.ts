@@ -1,5 +1,10 @@
 import { collectionTaskScope, fileAssetAccountStorage } from "@scoutops/database";
 import {
+  evidenceTaskHistoryReady,
+  evidenceHistoricalTaskId,
+  historicalEvidenceTaskJoins,
+} from "./evidence-task-lineage.js";
+import {
   appendEvidenceDataEvent,
   appendEvidenceDataOutbox,
   dataQualityIssueScope,
@@ -89,11 +94,14 @@ export class MySqlDataQualityRepository implements DataQualityRepository {
   }
   private async evidenceScope(db: Pick<Pool, "query">) {
     const native = this.accountMode && (await collectionTaskScope(db)) === "account";
+    const history = native && (await evidenceTaskHistoryReady(db));
     const alias = this.accountMode ? "et" : "e";
     const org = native ? "sealed_task.legacy_org_id" : `${alias}.organization_id`;
     const workspace = native ? "sealed_task.legacy_workspace_id" : `${alias}.workspace_id`;
-    const join = native
-      ? `JOIN collection_tasks et ON et.id=e.collection_task_id AND et.account_id=e.account_id
+    const join = history
+      ? historicalEvidenceTaskJoins
+      : native
+        ? `JOIN collection_tasks et ON et.id=e.collection_task_id AND et.account_id=e.account_id
       JOIN account_ownership_cutover cut ON cut.slot='current' AND cut.contract_version=25
       JOIN account_owned_records evidence_owner ON evidence_owner.source_table='raw_evidence'
         AND evidence_owner.source_id=e.id AND evidence_owner.account_id=e.account_id
@@ -104,16 +112,24 @@ export class MySqlDataQualityRepository implements DataQualityRepository {
         AND (task_owner.reason='exclusive_owner' OR (task_owner.reason IN ('shared','unassigned') AND e.account_id=cut.primary_account_id))
       LEFT JOIN account_retirement_records sealed_task ON sealed_task.run_id=cut.source_run_id
         AND sealed_task.source_table='collection_tasks' AND sealed_task.source_id=et.id`
-      : this.accountMode
-        ? "JOIN collection_tasks et ON et.id=e.collection_task_id"
-        : "";
+        : this.accountMode
+          ? "JOIN collection_tasks et ON et.id=e.collection_task_id"
+          : "";
     const coordinates = native
       ? `${org} organization_id,${workspace} workspace_id`
       : `${org},${workspace}`;
-    return { native, join, org, workspace, coordinates };
+    return {
+      native,
+      history,
+      join,
+      org,
+      workspace,
+      coordinates,
+      taskId: history ? evidenceHistoricalTaskId : "e.collection_task_id",
+    };
   }
-  private evidenceProjection(coordinates: string) {
-    return `e.id,${coordinates},e.collection_task_id,e.provider_id,p.name provider_name,
+  private evidenceProjection(coordinates: string, taskId = "e.collection_task_id") {
+    return `e.id,${coordinates},${taskId} collection_task_id,e.provider_id,p.name provider_name,
       e.source_url,e.canonical_url,e.content_sha256,e.content_type,e.size_bytes,e.captured_at,
       e.parser_version,e.adapter_version,e.retention_until,e.status,e.request_id,e.trace_id`;
   }
@@ -169,7 +185,7 @@ export class MySqlDataQualityRepository implements DataQualityRepository {
     const [[evRows], [issueRows], [runRows], [memberRows], [evCount], [issueCount]] =
       await Promise.all([
         this.pool.query<RowDataPacket[]>(
-          `SELECT ${this.evidenceProjection(scope.coordinates)}
+          `SELECT ${this.evidenceProjection(scope.coordinates, scope.taskId)}
          FROM raw_evidence e JOIN providers p ON p.id=e.provider_id
          ${scope.join} ${evidenceClause}
          ORDER BY e.captured_at DESC,e.id DESC LIMIT ? OFFSET ?`,
@@ -243,7 +259,7 @@ export class MySqlDataQualityRepository implements DataQualityRepository {
   async evidenceDetail(id: string) {
     const scope = await this.evidenceScope(this.pool);
     const [[parent]] = await this.pool.query<RowDataPacket[]>(
-      `SELECT ${this.evidenceProjection(scope.coordinates)}${scope.native ? ",e.account_id" : ""}
+      `SELECT ${this.evidenceProjection(scope.coordinates, scope.taskId)}${scope.native ? ",e.account_id" : ""}
        FROM raw_evidence e JOIN providers p ON p.id=e.provider_id ${scope.join} WHERE e.id=?`,
       [id],
     );
@@ -257,7 +273,7 @@ export class MySqlDataQualityRepository implements DataQualityRepository {
         AND (child.reason='exclusive_owner' OR (child.reason IN ('shared','unassigned') AND child.account_id=cut.primary_account_id)))`;
     const normalizedFence = scope.native
       ? ` AND n.account_id=? AND
-      EXISTS (SELECT 1 FROM raw_evidence x WHERE x.id=n.raw_evidence_id AND x.account_id=n.account_id AND x.provider_id=n.provider_id)
+      EXISTS (SELECT 1 FROM raw_evidence x WHERE x.id=n.raw_evidence_id AND x.account_id=n.account_id AND x.provider_id=n.provider_id${scope.history ? " AND x.history_chain=n.history_chain" : ""})
       AND ${owned("normalized_records", "n.id")}`
       : "";
     const childArgs = scope.native ? [id, parent.account_id] : [id];

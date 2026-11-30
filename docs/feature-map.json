@@ -10137,5 +10137,23 @@
       "docs/collection-task-provenance-migration.md"
     ],
     "contract": "Offline-only compiler for exact live MySQL5.7 task/subquery/browser-job FK graph. Seventeen retained links receive historical identifier snapshots and nullable SET NULL candidate statements, including browser evidence and parser samples. Unknown graph, inaccessible triggers, partial columns and output collision fail closed. No SQL execution, automatic migration registration, deletion, publication, restart, new dependency or environment flags. Provenance-aware readers, preservation fingerprints and separate production gates remain mandatory; complete six-item goal remains active."
+  },
+  "evidenceTaskHistoryReadCompatibility20261130": {
+    "sourceFiles": [
+      "apps/api/src/evidence-task-lineage.ts",
+      "apps/api/src/mysql-data-quality-repository.ts",
+      "scripts/lib/collection-task-provenance-plan.mjs"
+    ],
+    "testFiles": [
+      "tests/unit/evidence-task-lineage.test.mjs",
+      "tests/helpers/evidence-lineage-query-fixture.mjs",
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/m03-06/evidence-data-quality.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md",
+      "docs/openapi.yaml"
+    ],
+    "contract": "Local-only data-quality evidence list/detail/file-owner/download-grant/download audit compatibility for the paired historical task/subquery fields. Exact original IDs, retained sealed task/subquery/evidence owners, account/provider consistency and normalized history_chain; live conflicting parents cannot use historical fallback. Old schema unchanged, partial metadata fails closed, no shape cache. Existing file bytes/SHA/path/account signing and two audits retained. Offline candidate now requires zero post-backfill ownership/provider/parent mismatches and preserved ownership indexes. SQLite in-memory predicate fixtures on existing local Node22 are not MySQL DDL/locks or production acceptance; production Node20/dependencies/env/API routes/concurrency unchanged. Other business readers and full preservation/purge remain unfinished."
   }
 }

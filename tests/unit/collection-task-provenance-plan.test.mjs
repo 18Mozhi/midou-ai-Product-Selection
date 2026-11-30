@@ -19,6 +19,22 @@ test("candidate covers every retained live FK, including the second browser-job 
   assert.equal(JSON.stringify(schema), before);
   assert.equal(p.links.length, retainedTaskLinks.length);
   assert.equal(p.production_executable, false);
+  assert.deepEqual(p.retained_ownership_indexes, [
+    "raw_evidence",
+    "collection_tasks",
+    "collection_subqueries",
+  ]);
+  assert.equal(p.post_backfill_lineage_assertions.length, 1);
+  const proof = p.post_backfill_lineage_assertions[0];
+  for (const contract of [
+    "eq.task_id=et.id",
+    "eq.provider_id=e.provider_id",
+    "et.account_id=e.account_id",
+    "historical_collection_subquery_id",
+    "cut.contract_version=25",
+    "source_table='collection_subqueries'",
+  ])
+    assert.ok(proof.includes(contract));
   assert.deepEqual(p.deletion_statements, []);
   assert.ok(p.blocked_by.some((s) => s.includes("readers")));
   assert.equal(p.links.filter((x) => x.table === "browser_evidence_artifacts").length, 3);

@@ -10315,7 +10315,7 @@ components:
         id: { type: string, format: uuid }
         organization_id: { type: string, format: uuid }
         workspace_id: { type: string, format: uuid }
-        collection_task_id: { type: string, format: uuid }
+        collection_task_id: { type: string, format: uuid, description: "Original collection task identifier; after approved permanent task cleanup this remains provenance only, not a runnable task or replay authorization." }
         provider_id: { type: string, format: uuid }
         provider_name: { type: string }
         source_url: { type: string, format: uri }
