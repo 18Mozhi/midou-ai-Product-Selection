@@ -266,6 +266,7 @@ def main():
     action.add_argument("--collection-delivery-daily-only", action="store_true")
     action.add_argument("--collection-delivery-daily-rollback", action="store_true")
     action.add_argument("--collection-controls-frontend", action="store_true")
+    action.add_argument("--collection-intake-switch-only", action="store_true")
     action.add_argument("--trend-projection-only", action="store_true")
     action.add_argument("--scheduler-stagger-only", action="store_true")
     action.add_argument("--scheduler-rollback-only", action="store_true")
@@ -286,6 +287,13 @@ def main():
     suffix_args = (args.interrupted_build_sha, args.interrupted_plan_sha256, args.sealed_records)
     if not (args.continue_evidence_suffix or args.recover_retired_runtime) and any(suffix_args):
         parser.error("interruption arguments require a cutover recovery action")
+    if args.collection_intake_switch_only:
+        if args.plan_sha256:
+            parser.error("Intake switch release does not execute migrations")
+        intake = runpy.run_path(str(scripts / "baota-collection-intake-release.py"))
+        print(json.dumps(intake["publish"](scripts.parent, args.expected_previous_sha,
+              args.expected_module_sha256, runpy.run_path(str(scripts / "deploy-baota.py")), project_ssh)))
+        return
     if args.amazon_cookie_session or args.amazon_cookie_session_frontend:
         cookie = runpy.run_path(str(scripts / "baota-amazon-cookie-release.py"))
         if (args.expected_previous_sha != cookie["RUNTIME_BASE"] or

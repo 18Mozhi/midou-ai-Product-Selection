@@ -1,6 +1,9 @@
 import { appendCollectionSubquery, collectionTaskScope } from "@scoutops/database";
 import { trendTopicEventReadRelation } from "@scoutops/database";
-import { automaticIntakeBacklogLimit } from "./automatic-intake-capacity-policy.js";
+import {
+  automaticCollectionIntakeEnabled,
+  automaticIntakeBacklogLimit,
+} from "./automatic-intake-capacity-policy.js";
 import { randomUUID } from "node:crypto";
 import type { Pool, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 
@@ -149,6 +152,10 @@ export class IntelligenceSourceRecovery {
       }
       const nativeEvidence = await hasNativeNormalizedAccountScope(c);
       const accountOnly = nativeEvidence && (await collectionTaskScope(c)) === "account";
+      if (accountOnly && !(await automaticCollectionIntakeEnabled(c))) {
+        await c.commit();
+        return 0;
+      }
       const [backlog] = await c.query<RowDataPacket[]>(
         nativeEvidence
           ? "SELECT " +

@@ -21,6 +21,7 @@ for (const mode of ["shared", "exclusive_owner", "foreign_topic", "foreign_evide
       beginTransaction:async()=>calls.push(["begin"]), commit:async()=>calls.push(["commit"]),
       rollback:async()=>calls.push(["rollback"]), release:()=>calls.push(["release"]),
       query:async(sql,v=[])=>{
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
         if (sql.startsWith("SHOW COLUMNS FROM normalized_records")) return evidenceColumns(mode.startsWith("native_"));
         if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return evidenceColumns(mode.startsWith("native_"));
         if (sql.startsWith("SHOW COLUMNS FROM trend_topics")) return evidenceColumns(mode === "native_new_topic");
@@ -111,6 +112,7 @@ for (const mode of ["shared", "exclusive_owner", "foreign_topic", "foreign_evide
 for (const foreign of [true, false]) test(`owned intelligence model input: ${foreign ? "foreign recheck rejects" : "exact original reaches model"}`, async () => {
   let modelCalls=0;
   const pool={query:async(sql)=>{
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
     if (sql.startsWith("SHOW COLUMNS FROM normalized_records")) return evidenceColumns(false);
         if (sql.startsWith("SHOW COLUMNS FROM trend_monitoring_rules") && sql.includes("historical_context")) return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
     if(sql.startsWith("SELECT cut.primary_account_id"))
@@ -158,6 +160,7 @@ for (const mode of ["shared", "exclusive_owner", "native_competitor", "native_op
     const owner=mode==="exclusive_owner"?"exclusive":"primary", reason=mode==="exclusive_owner"?mode:"shared";
     const calls=[], ledger=[], writes=new Map();
     const c={query:async(sql,v=[])=>{
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
         if (sql.startsWith("SHOW COLUMNS FROM trend_monitoring_rules") && sql.includes("historical_context")) return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       calls.push([sql,v]);
       if (sql.startsWith("SHOW COLUMNS FROM opportunities"))

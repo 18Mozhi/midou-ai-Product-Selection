@@ -40,6 +40,7 @@ function setup(options = {}) {
     rollback: async () => calls.push(["rollback"]),
     release: () => calls.push(["release"]),
     query: async (sql, values = []) => {
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
       calls.push([sql, values]);
       assert.equal((sql.match(/\?/g) ?? []).length, values.length, sql);
       if (sql.startsWith("SELECT p.id,p.version"))

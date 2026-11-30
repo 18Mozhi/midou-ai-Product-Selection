@@ -25,6 +25,7 @@ test("refresh keeps cadence, cooldown, backlog, original task payload and scoped
   };
   const connection = {
     query: async (sql, params) => {
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
       queries.push({ sql, params });
       if (sql.startsWith("SELECT cut.primary_account_id")) return [[]];
       if (sql.includes("FROM automatic_selection_evaluations e FORCE INDEX")) return [[]];
@@ -87,6 +88,7 @@ for (const foreign of [false,true])
       external_id:"B0GY4ZFHKK",product_url:"https://www.amazon.com/dp/B0GY4ZFHKK",created_by:"original-actor"};
     const inserts=[],ledger=[];
     const c={query:async(sql,params=[])=>{
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
       if(sql.includes("FROM automatic_selection_evaluations e FORCE INDEX"))return [[]];
       if(sql.includes(competitorRefreshOrderSql))return [[row]];
       if(sql.startsWith("SELECT cut.primary_account_id")){
@@ -132,6 +134,7 @@ test("sealed projection schedules an account-only task, subquery and event in th
   const writes=[];
   const p=new TrendProjectionPersistence({},"worker",()=>now);
   const c={async query(sql,args) {
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
     if(sql.startsWith("SHOW COLUMNS FROM collection_tasks "))return [[{Field:"account_id"}]];
     if(sql.startsWith("INSERT INTO collection_subqueries (id,task_id,organization_id"))
       assert.fail("account mode must not attempt a legacy child write");
@@ -157,6 +160,7 @@ test("sealed projection schedules an account-only task, subquery and event in th
 test("a mixed task schema fails before dispatching a task, query, or event", async () => {
   const p=new TrendProjectionPersistence({},"worker",()=>new Date());
   const c={async query(sql) {
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
     assert.match(sql,/^SHOW COLUMNS FROM collection_tasks /);
     return [[{Field:"account_id"},{Field:"workspace_id"}]];
   }};

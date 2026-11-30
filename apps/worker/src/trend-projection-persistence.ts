@@ -1,4 +1,8 @@
 import {
+  automaticCollectionIntakeEnabled,
+  AutomaticCollectionIntakePaused,
+} from "./automatic-intake-capacity-policy.js";
+import {
   appendCollectionSubquery,
   collectionTaskScope,
   insertScheduledHighCollectionTask,
@@ -294,7 +298,11 @@ export class TrendProjectionPersistence {
             },
             ownership,
           );
-          if (job.intelligenceAssociation.queries.length) {
+          if (
+            job.intelligenceAssociation.queries.length &&
+            (!ownership?.owner ||
+              (await automaticCollectionIntakeEnabled(c, ownership.owner.account_id)))
+          ) {
             const [providers] = await c.query<RowDataPacket[]>(
               "SELECT id FROM providers WHERE code='amazon_product' LIMIT 1",
             );
@@ -370,19 +378,24 @@ export class TrendProjectionPersistence {
     }
   }
   async enqueueMissingAutomaticDownstream(): Promise<boolean> {
-    if (this.preferSourcingRefresh && (await this.enqueueSourcingRefresh())) {
-      this.preferSourcingRefresh = false;
-      return true;
+    try {
+      if (this.preferSourcingRefresh && (await this.enqueueSourcingRefresh())) {
+        this.preferSourcingRefresh = false;
+        return true;
+      }
+      if (await this.enqueueExistingAutomaticDownstream()) {
+        this.preferSourcingRefresh = true;
+        return true;
+      }
+      if (await this.enqueueSourcingRefresh()) {
+        this.preferSourcingRefresh = false;
+        return true;
+      }
+      return false;
+    } catch (error) {
+      if (error instanceof AutomaticCollectionIntakePaused) return false;
+      throw error;
     }
-    if (await this.enqueueExistingAutomaticDownstream()) {
-      this.preferSourcingRefresh = true;
-      return true;
-    }
-    if (await this.enqueueSourcingRefresh()) {
-      this.preferSourcingRefresh = false;
-      return true;
-    }
-    return false;
   }
   private async enqueueSourcingRefresh(): Promise<boolean> {
     return refreshStaleAutomaticSourcing(
@@ -1001,6 +1014,8 @@ export class TrendProjectionPersistence {
             }
           : null;
     if (!scope) throw new Error("legacy_collection_task_coordinates_required");
+    if (scope.kind === "account" && !(await automaticCollectionIntakeEnabled(c, scope.accountId)))
+      throw new AutomaticCollectionIntakePaused();
     await insertScheduledHighCollectionTask(c, {
       id: taskId,
       now,
@@ -1355,6 +1370,12 @@ export class TrendProjectionPersistence {
     now: Date,
     ownership: TrendProjectionOwnership,
   ) {
+    if (
+      ownership?.owner &&
+      !(await automaticCollectionIntakeEnabled(c, ownership.owner.account_id))
+    )
+      return;
+
     const asin = /\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[/?]|$)/i
       .exec(canonicalUrl)?.[1]
       ?.toUpperCase();

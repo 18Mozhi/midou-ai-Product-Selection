@@ -1,3 +1,4 @@
+import { automaticCollectionIntakeEnabled } from "./automatic-intake-capacity-policy.js";
 import {
   appendCollectionSubquery,
   collectionTaskScope,
@@ -621,6 +622,7 @@ export class CoreCollectionProjectionWorker {
       taskEventId = randomUUID();
     const owner = ownership?.owner;
     const accountOnly = Boolean(owner && (await collectionTaskScope(c)) === "account");
+    if (accountOnly && !(await automaticCollectionIntakeEnabled(c, owner!.account_id))) return;
     await insertScheduledHighCollectionTask(c, {
       id: taskId,
       now,

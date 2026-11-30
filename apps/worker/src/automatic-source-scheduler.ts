@@ -4,7 +4,10 @@ import {
   insertScheduledHighCollectionTask,
   trendRuleScopeRelation,
 } from "@scoutops/database";
-import { automaticIntakeBacklogLimit } from "./automatic-intake-capacity-policy.js";
+import {
+  automaticCollectionIntakeEnabled,
+  automaticIntakeBacklogLimit,
+} from "./automatic-intake-capacity-policy.js";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { nativeCollectionBacklogCountSql } from "./collection-account-backlog.js";
@@ -79,7 +82,7 @@ export class MySqlAutomaticSourceScheduler {
         throw new Error("automatic_source_schedule_account_scope_required");
       // In the account runtime, an unfinished wave means no newly scheduled
       // source/rule work. Reject before taking the shared cutover-row lock.
-      if (nativeTasks && await this.hasPendingWave(c)) return outstandingCollection;
+      if (nativeTasks && (await this.hasPendingWave(c))) return outstandingCollection;
       await c.beginTransaction();
       transaction = true;
       const now = this.now();
@@ -94,10 +97,18 @@ export class MySqlAutomaticSourceScheduler {
           throw new Error("automatic_source_account_cutover_missing");
         primaryAccountId = String(cutover[0].primary_account_id);
       }
+      if (nativeTasks && !(await automaticCollectionIntakeEnabled(c))) {
+        await c.commit();
+        return { status: "idle" };
+      }
       // Repeat after taking the existing account producer lock. The first
       // non-locking read in this transaction sees the earlier wave's commit.
-      if (nativeTasks ? await this.hasPendingWave(c)
-        : (await this.backlog(c, accountSchedules, nativeTasks)) >= automaticIntakeBacklogLimit(this.policy.queueBacklogLimit)) {
+      if (
+        nativeTasks
+          ? await this.hasPendingWave(c)
+          : (await this.backlog(c, accountSchedules, nativeTasks)) >=
+            automaticIntakeBacklogLimit(this.policy.queueBacklogLimit)
+      ) {
         await c.commit();
         return outstandingCollection;
       }

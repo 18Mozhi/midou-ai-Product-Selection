@@ -9,6 +9,7 @@ const now=new Date("2026-10-17T12:00:00Z"),scope={organizationId:"org",workspace
 test("core competitor detail dispatch inherits the original account without scope columns",async()=>{
   const writes=[];
   const c={async query(sql,args){
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
     if(sql.startsWith("SHOW COLUMNS FROM collection_tasks "))return [[{Field:"account_id"}]];
     if(sql.startsWith("SHOW COLUMNS FROM competitor_"))return [[]];
     writes.push([sql,args]);return [{affectedRows:1}];
@@ -34,6 +35,7 @@ test("0195 discovery projection locks the native opportunity and only reads the 
   const c = { async beginTransaction(){events.push("begin");},async commit(){events.push("commit");},
     async rollback(){events.push("rollback");},release(){},
     async query(sql,args) {
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
       if (sql.startsWith("SHOW COLUMNS FROM")) return [[{Field:"account_id"}]];
       assert.doesNotMatch(sql,/organization_id|workspace_id/);
       if (sql.startsWith("SELECT id FROM collection_tasks")) return [[{id:"task"}]];
@@ -77,6 +79,7 @@ for (const fresh of [false,true]) test(`0195 discovery projects the exact classi
     organizationId:"",workspaceId:"",primaryAsin:proofScope.mainAsin};
   let receipt, createdId, writes = [];
   const c = {async query(sql,args) {
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
     if (sql.startsWith("SHOW COLUMNS")) return [[{Field:"account_id"}]];
     if (sql.startsWith("SELECT cut.primary_account_id"))
       return [[{account_id:accountId,reason:"exclusive_owner"}]];
@@ -131,6 +134,7 @@ for(const [native,foreign] of [[false,false],[false,true],[true,false],[true,tru
   test(`collected snapshot requires same owner and records comparison job: ${native}/${foreign}`,async()=>{
     const owner="primary",writes=[],ledger=[];
     const c={query:async(sql,v=[])=>{
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
       if(sql.startsWith("SELECT id,external_id,product_url")) {
         if(native) {
           assert.doesNotMatch(sql,/organization_id|workspace_id/);

@@ -16,6 +16,7 @@ function fixture({ reason = "shared", count = 0, backlog = 0, brokenLedger = fal
     rollback: async () => steps.push("rollback"),
     release: () => steps.push("release"),
     async query(sql, values = []) {
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
       statements.push([sql, values]);
       if (sql.startsWith("SHOW COLUMNS FROM collection_tasks "))
         return [(accountOnly ? ["account_id"] : ["organization_id","workspace_id"]).map(Field => ({Field}))];

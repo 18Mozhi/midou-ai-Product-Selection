@@ -232,6 +232,8 @@ def prepare_modules(target, expected_module, encoded, digest, scheduler, read_fi
 
 
 def prepare_amazon(root, manifest, read_file, collection=None):
+    if collection == "intake_switch":
+        return prepare_collection_intake(root, manifest, read_file)
     if collection == "administrator_cookie":
         return prepare_administrator_cookie(root, manifest, read_file)
     python_transport = collection in ("python_transport", "python_transport_restore")

@@ -10021,5 +10021,25 @@
     ],
     "docs": ["docs/platform-collection-operator-center.md", "docs/openapi.yaml"],
     "contract": "Four daily source/task-progress/Cookie/manual-verification entries reuse existing APIs and permissions. Retire only quota, API coverage, backup, release, topology and capacity frontend routes; retain backend quota/history/audit. Shared-node 1688 Cookie remains in Xingxing, Amazon save and explicit binding remain separate. No automatic recovery, replay, restart or database change."
+  },
+  "collectionAutomaticIntakeGate20261130": {
+    "sourceFiles": [
+      "apps/worker/src/automatic-intake-capacity-policy.ts",
+      "apps/worker/src/automatic-source-scheduler.ts",
+      "apps/worker/src/core-collection-projection-worker.ts",
+      "apps/worker/src/trend-projection-persistence.ts",
+      "apps/worker/src/intelligence-source-recovery.ts",
+      "scripts/baota-collection-intake-release.py",
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-account-trend-release.py"
+    ],
+    "testFiles": [
+      "tests/unit/automatic-collection-intake-switch.test.mjs",
+      "tests/unit/automatic-source-schedule-account.test.mjs",
+      "tests/unit/competitor-result-account-owner.test.mjs",
+      "tests/unit/test_baota_collection_intake_release.py"
+    ],
+    "docs": ["docs/collection-automatic-intake-control.md"],
+    "contract": "One existing account schedule switch gates full/rule intake, old-result competitor children, trend downstream graph and automatic intelligence recovery with current locking reads. Disabled intake does not leave dangling sourcing tasks or alter original facts, source verification, concurrency or ownership. Exact five Worker modules only, original four-zero drain and Node-only restart; no frontend/Python/schema/purge/backup operations. Operator toggle UI and the rest of six-item redesign remain unfinished."
   }
 }
