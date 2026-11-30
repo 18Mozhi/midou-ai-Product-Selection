@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
@@ -13,7 +13,10 @@ for (const operatorRole of ["admin", "operator"]) {
     let server,
       browser,
       page,
-      denySources = false;
+      denySources = false,
+      emptyTasks = false,
+      paginateTasks = false,
+      subqueryState = "pending";
     const errors = [],
       writes = [],
       reads = [];
@@ -246,8 +249,10 @@ for (const operatorRole of ["admin", "operator"]) {
           }
           data = session;
         } else if (path === "/platform/crawler-handoffs") data = { items: [] };
-        else if (path === "/platform/collection/tasks") data = [task];
-        else if (path === "/platform/collection/tasks/00000000-0000-4000-8000-000000000201")
+        else if (path === "/platform/collection/tasks") {
+          const selected = url.searchParams.get("status");
+          data = emptyTasks || (selected && selected !== task.status) ? [] : [task];
+        } else if (path === "/platform/collection/tasks/00000000-0000-4000-8000-000000000201")
           data = {
             task,
             subqueries: [
@@ -269,7 +274,7 @@ for (const operatorRole of ["admin", "operator"]) {
                 id: "sub2",
                 provider_name: "1688 搜索",
                 is_required: false,
-                status: "pending",
+                status: subqueryState,
                 available_result_count: 0,
                 missing_fields: [],
                 error_code: null,
@@ -290,7 +295,16 @@ for (const operatorRole of ["admin", "operator"]) {
           contentType: "application/json",
           body: JSON.stringify({
             data,
-            meta: { total: 1 },
+            meta: {
+              total:
+                path === "/platform/collection/tasks"
+                  ? data.length
+                    ? paginateTasks
+                      ? 51
+                      : 1
+                    : 0
+                  : 1,
+            },
             request_id: "owned-receipt",
             trace_id: "owned-trace",
           }),
@@ -387,6 +401,85 @@ for (const operatorRole of ["admin", "operator"]) {
         "/platform-admin/collection/browser-runtime?provider_code=1688_search",
       );
       await page.getByRole("link", { name: "任务与进度", exact: true }).click();
+      await page
+        .getByRole("definition")
+        .filter({ hasText: "7" })
+        .first()
+        .waitFor({ timeout: 5000 });
+      assert.ok(
+        (await page.locator('[aria-label="任务概览（当前页）"]').innerText()).includes("处理中"),
+      );
+      assert.equal(await page.locator(".task-record").count(), 1, "one record DOM at every width");
+      assert.equal(
+        await page.locator(".task-record").getByText("7 条结果", { exact: true }).count(),
+        1,
+      );
+      assert.equal(await page.getByText(/以上仅统计当前页 1 个任务，不代表全部任务/).count(), 1);
+      assert.equal(
+        await page.locator('.task-record [role="progressbar"]').count(),
+        0,
+        "no invented percent from result count",
+      );
+      const screenshotDir = process.env.SCOUTOPS_TASK_LAYOUT_SCREENSHOT_DIR;
+      for (const width of [1440, 1024, 768, 390]) {
+        await page.setViewportSize({ width, height: 960 });
+        assert.ok(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+          `task list fits ${width}`,
+        );
+        const row = page.locator(".task-record");
+        const action = row.getByRole("button", { name: /查看各来源进度/ });
+        assert.ok(await action.isVisible());
+        const boxes = await Promise.all([row.boundingBox(), action.boundingBox()]);
+        assert.ok(
+          boxes[1].x >= boxes[0].x &&
+            boxes[1].x + boxes[1].width <= boxes[0].x + boxes[0].width + 1,
+          "action stays within record",
+        );
+        if (screenshotDir) {
+          await mkdir(screenshotDir, { recursive: true });
+          await page.screenshot({
+            path: resolve(screenshotDir, `tasks-${width}.png`),
+            fullPage: true,
+          });
+        }
+      }
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.locator("#app").evaluate((el) => {
+        el.style.width = "540px";
+      });
+      assert.ok(
+        await page.locator(".task-record").evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        "record also fits a narrow app column in a wide desktop",
+      );
+      await page.locator("#app").evaluate((el) => {
+        el.style.width = "";
+      });
+      await page.setViewportSize({ width: 390, height: 960 });
+      await page.getByLabel("筛选当前页采集任务").fill("no-matching-task");
+      await page.getByText("当前页没有匹配的任务", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "清除关键词", exact: true }).click();
+      assert.equal(await page.locator(".task-record").count(), 1);
+      await page.getByLabel("采集任务状态").selectOption("scheduled");
+      await page.getByText("当前状态下没有任务", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "查看全部状态", exact: true }).click();
+      await page.locator(".task-record").waitFor();
+      paginateTasks = true;
+      await page.getByRole("button", { name: "刷新任务", exact: true }).click();
+      await page.getByText("共 51 个任务 · 当前显示 1–50", { exact: true }).waitFor();
+      assert.equal(await page.getByText(/以上仅统计当前页 1 个任务/).count(), 1);
+      await page.getByRole("button", { name: "下一页", exact: true }).click();
+      await page.waitForURL(/page=2/);
+      await page.getByText("第 2 / 2 页 · 本页 1 条", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "上一页", exact: true }).click();
+      await page.getByText("第 1 / 2 页 · 本页 1 条", { exact: true }).waitFor();
+      paginateTasks = false;
+      emptyTasks = true;
+      await page.getByRole("button", { name: "刷新任务", exact: true }).click();
+      await page.getByRole("heading", { name: "尚无采集任务", exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: /创建.*任务|重放/ }).count(), 0);
+      emptyTasks = false;
+      await page.getByRole("button", { name: "重新读取", exact: true }).click();
       await page.getByRole("button", { name: /查看各来源进度/ }).click();
       await page.getByRole("heading", { name: "各来源采集进度", exact: true }).waitFor();
       assert.equal(
@@ -412,6 +505,25 @@ for (const operatorRole of ["admin", "operator"]) {
         .getByRole("dialog")
         .getByRole("button", { name: "关闭任务详情", exact: true })
         .click();
+      for (const [value, action, href] of [
+        ["blocked_captcha", "前往人工验证", "/platform-admin/collection/browser-runtime"],
+        ["blocked_login", "前往来源更新 Cookie", "/platform-admin/collection/overview"],
+      ]) {
+        subqueryState = value;
+        await page.getByRole("button", { name: /查看各来源进度/ }).click();
+        const link = page.getByRole("dialog").getByRole("link", { name: action, exact: true });
+        await link.waitFor();
+        assert.equal(await link.getAttribute("href"), href);
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "关闭任务详情", exact: true })
+          .click();
+      }
+      assert.equal(
+        writes.length,
+        3,
+        "layout/filter/paging/detail never creates, cancels, probes or replays tasks",
+      );
       await page.getByRole("link", { name: "采集来源", exact: true }).click();
       await page.getByRole("article", { name: "Amazon 商品页面", exact: true }).waitFor();
       denySources = true;

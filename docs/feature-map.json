@@ -10360,5 +10360,18 @@
     "docs/browser-helper-cookie-workflow.md"
   ],
   "contract": "Local helper1.0.3:1500ms no-secret handshake separates absent/old/reload/permission/15s-read-timeout states;document-local5min origin-only intent survives worker restart without storage and can only be read by own permission popup.Plan rechecks real trusted tab and exact HTTPS origin;only explicit popup button requests unchanged optional origin permissions,no Cookie read/save on authorization.Read/save/Amazon binding remain separate manual actions.Package6 reviewed files exact to source;no token or Cookie echo,new permissions,whitelist,proxy,DB,concurrency,restart,source recovery or dead-letter replay.Synthetic VM and browser DOM tests not native Chrome permission or real user acceptance;no publication."
+},
+  "collectionTaskProgressLayout20261201": {
+  "sourceFiles": [
+    "apps/web/src/components/CollectionTaskCenter.vue"
+  ],
+  "testFiles": [
+    "tests/integration/collection-operator-center.test.mjs",
+    "tests/unit/collection-task-page-preview.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-progress-layout.md"
+  ],
+  "contract": "Simplified existing collection route has factual current-page summary,one responsive task record DOM,original status/search/pagination/query/detail lifecycle,empty and no-match states;no fabricated completion percent.Source blocked-login/captcha progress links remain within this platform.No new API/env/dependency/permissions/DB/queue semantics,recovery,replay,release or restart.Legacy non-simplified monitor preserved.Real Vue fixtures cover4 widths,narrow app column,counts,paging,empty states and original3 explicit writes;not production acceptance."
 }
 }

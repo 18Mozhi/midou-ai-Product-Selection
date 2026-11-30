@@ -624,11 +624,15 @@ onActivated(() => {
 <template>
   <section
     class="collection-task-center collection-task-center--review"
+    :class="{ 'collection-task-center--simple': simplified }"
     aria-labelledby="collection-task-title"
   >
     <PlatformPageHeader
       class="collection-task-title"
       :title="simplified ? '采集任务与进度' : '采集任务监控'"
+      :description="
+        simplified ? '先看任务状态，再打开各来源进度；读取页面不会创建或重试任务。' : ''
+      "
       :heading-level="1"
       title-id="collection-task-title"
     >
@@ -671,7 +675,129 @@ onActivated(() => {
           ><span>当前页合计</span>
         </article>
       </div>
-      <section class="collection-task-table-card">
+      <section v-if="simplified" class="task-workspace" aria-label="任务与进度工作区">
+        <header class="task-workspace-heading">
+          <div>
+            <h2>采集任务</h2>
+            <p aria-live="polite">
+              {{ notice || `共 ${total} 个任务 · 当前显示 ${pageStart}–${pageEnd}` }}
+            </p>
+          </div>
+          <p class="task-workspace-hint">只读查看 · 不会自动重试</p>
+        </header>
+        <dl class="task-page-summary" aria-label="任务概览（当前页）">
+          <div>
+            <dt>处理中</dt>
+            <dd>{{ metrics.active }}</dd>
+          </div>
+          <div>
+            <dt>部分完成</dt>
+            <dd>{{ metrics.warnings }}</dd>
+          </div>
+          <div>
+            <dt>受阻或失败</dt>
+            <dd>{{ metrics.blocked }}</dd>
+          </div>
+          <div>
+            <dt>已采集结果</dt>
+            <dd>{{ metrics.evidence }} <small>条</small></dd>
+          </div>
+        </dl>
+        <p class="task-summary-scope">
+          以上仅统计当前页 {{ tasks.length }} 个任务，不代表全部任务；结果条数不等于任务完成度。
+        </p>
+        <div class="task-workspace-filters">
+          <label>
+            <span>查找当前页</span>
+            <input
+              v-model="query"
+              type="search"
+              aria-label="筛选当前页采集任务"
+              placeholder="任务编号或错误关键词"
+            />
+          </label>
+          <label>
+            <span>任务状态</span>
+            <select v-model="status" aria-label="采集任务状态" @change="changeStatus">
+              <option value="all">全部状态</option>
+              <option v-for="value in taskStatuses" :key="value" :value="value">
+                {{ label(value) }}
+              </option>
+            </select>
+          </label>
+        </div>
+        <div
+          v-if="state === 'ready'"
+          class="task-records"
+          aria-label="采集任务队列"
+          :aria-busy="listLoading"
+        >
+          <article
+            v-for="item in filtered"
+            :key="item.id"
+            class="task-record"
+            :aria-label="`采集任务 ${item.id}`"
+          >
+            <div class="task-record-identity">
+              <strong>任务 {{ item.id.slice(0, 8) }}…{{ item.id.slice(-4) }}</strong>
+              <b class="task-state" :data-status="item.status">{{ label(item.status) }}</b>
+            </div>
+            <dl class="task-record-results">
+              <div>
+                <dt>子任务</dt>
+                <dd>
+                  {{ item.successful_subquery_count }} 成功 · {{ item.failed_subquery_count }} 失败
+                  · {{ item.blocked_subquery_count }} 受阻
+                </dd>
+              </div>
+              <div>
+                <dt>已采集</dt>
+                <dd>{{ item.available_result_count }} 条结果</dd>
+              </div>
+              <div>
+                <dt>更新于</dt>
+                <dd>{{ time(item.updated_at) }}</dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              :aria-label="`查看各来源进度：任务 ${item.id}`"
+              @click="openTask(item.id, { updateUrl: true })"
+            >
+              查看各来源进度
+            </button>
+          </article>
+          <div v-if="!filtered.length" class="task-search-empty" role="status">
+            <strong>当前页没有匹配的任务</strong>
+            <p>搜索只查当前页；可清除关键词，或切换页码查看。</p>
+            <button type="button" @click="query = ''">清除关键词</button>
+          </div>
+        </div>
+        <section v-else class="collection-task-empty" data-kind="empty" aria-live="polite">
+          <div>
+            <h3>{{ status === "all" ? "尚无采集任务" : "当前状态下没有任务" }}</h3>
+            <p>这里仅展示真实任务记录。是否自动创建新任务，由管理员的自动采集开关控制。</p>
+          </div>
+          <button type="button" :disabled="listLoading" @click="recoverEmpty">
+            {{ listLoading ? "正在读取…" : status === "all" ? "重新读取" : "查看全部状态" }}
+          </button>
+        </section>
+        <nav v-if="totalPages > 1" class="collection-pagination" aria-label="采集任务分页">
+          <button type="button" :disabled="page <= 1 || listLoading" @click="changePage(page - 1)">
+            上一页
+          </button>
+          <span>第 {{ page }} / {{ totalPages }} 页 · 本页 {{ tasks.length }} 条</span>
+          <button
+            type="button"
+            :disabled="page >= totalPages || listLoading"
+            @click="changePage(page + 1)"
+          >
+            下一页
+          </button>
+        </nav>
+      </section>
+      <section v-else class="collection-task-table-card">
         <header>
           <div>
             <h3>任务队列</h3>
@@ -1022,7 +1148,7 @@ onActivated(() => {
                   {{
                     simplified
                       ? item.error_code
-                        ? "需要处理，请查看上方提示"
+                        ? "来源报告错误，排查信息可在下方展开"
                         : "未报告错误"
                       : item.error_code || "无错误"
                   }}</span
@@ -1037,6 +1163,28 @@ onActivated(() => {
                 ><small v-if="item.result_kind" class="collection-subquery-kind">{{
                   resultKindText(item.result_kind)
                 }}</small>
+                <div
+                  v-if="simplified && ['blocked_login', 'blocked_captcha'].includes(item.status)"
+                  class="task-source-action"
+                >
+                  <span
+                    >{{
+                      item.status === "blocked_login"
+                        ? "先更新此来源的 Cookie，再检查来源状态。"
+                        : "先完成人工验证，再检查来源状态。"
+                    }}不会自动重试任务。</span
+                  >
+                  <RouterLink
+                    :to="
+                      item.status === 'blocked_captcha'
+                        ? '/platform-admin/collection/browser-runtime'
+                        : '/platform-admin/collection/overview'
+                    "
+                    >{{
+                      item.status === "blocked_captcha" ? "前往人工验证" : "前往来源更新 Cookie"
+                    }}</RouterLink
+                  >
+                </div>
                 <details v-if="item.robots_decision" class="collection-subquery-policy">
                   <summary>robots 判定：{{ robotsDecisionText(item.robots_decision) }}</summary>
                   <small
@@ -1181,6 +1329,220 @@ onActivated(() => {
 </template>
 
 <style scoped>
+/* The simplified production route uses one responsive record tree, not two copies. */
+.collection-task-center--simple {
+  color: var(--so-text, #172b4d);
+  background: transparent;
+}
+.task-workspace {
+  container: task-workspace / inline-size;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--so-border, #dce3eb);
+  border-radius: 8px;
+  background: var(--so-panel, #fff);
+}
+.task-workspace-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.task-workspace h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.task-workspace p {
+  margin: 6px 0 0;
+  color: var(--so-text-muted, #52637c);
+  font-size: 13px;
+}
+.task-workspace h2,
+.task-record strong {
+  text-wrap: balance;
+}
+.task-workspace p,
+.task-record dd {
+  text-wrap: pretty;
+}
+.task-page-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 20px 0 0;
+  border: 1px solid var(--so-border, #dce3eb);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--so-border, #dce3eb);
+}
+.task-page-summary > div {
+  padding: 12px 16px;
+  background: var(--so-panel-soft, #f5f7fb);
+}
+.task-page-summary dt,
+.task-record dt {
+  font-size: 12px;
+  color: var(--so-text-muted, #52637c);
+}
+.task-page-summary dd {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.task-page-summary small {
+  font-size: 12px;
+  font-weight: 400;
+}
+.task-workspace-filters {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 260px);
+  gap: 16px;
+  padding: 20px 0;
+}
+.task-workspace-filters label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+}
+.task-workspace-filters :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--so-border-strong, #cbd5e1);
+  border-radius: 6px;
+  color: inherit;
+  background: var(--so-panel, #fff);
+  font: inherit;
+}
+.task-records {
+  display: grid;
+}
+.task-record {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(260px, 2fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 0;
+  border-top: 1px solid var(--so-border, #dce3eb);
+  min-width: 0;
+}
+.task-record-identity {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-state {
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 4px;
+  background: var(--so-panel-soft, #f5f7fb);
+}
+.task-record-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+}
+.task-record dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.task-workspace button {
+  min-height: 40px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--so-primary, #155eab);
+  background: var(--so-panel, #fff);
+  border: 1px solid var(--so-border-strong, #cbd5e1);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.task-workspace button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.task-search-empty {
+  padding: 24px 0;
+}
+.task-search-empty button {
+  margin-top: 12px;
+}
+.task-source-action {
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+.task-source-action a {
+  justify-self: start;
+}
+.collection-task-center--simple .collection-task-detail {
+  border-radius: 8px;
+}
+.collection-task-center--simple .collection-subquery {
+  border-radius: 6px;
+}
+@media (max-width: 1000px) {
+  .task-record {
+    grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr);
+    gap: 12px;
+  }
+  .task-record > button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+@media (max-width: 600px) {
+  .task-workspace {
+    padding: 16px;
+  }
+  .task-workspace-heading {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .task-page-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .task-workspace-filters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .task-record {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .task-record-identity {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .task-record-results {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .task-record-results > div {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .task-record dd {
+    margin: 0;
+  }
+  .task-record > button {
+    grid-column: auto;
+    justify-self: stretch;
+  }
+}
+
 .collection-simple-mobile {
   display: none;
 }
@@ -1204,6 +1566,53 @@ onActivated(() => {
     color: var(--so-text);
     background: var(--so-panel-soft);
     overflow-wrap: anywhere;
+  }
+}
+@container task-workspace (max-width: 800px) {
+  .task-record {
+    grid-template-columns: minmax(130px, 1fr) minmax(0, 2fr);
+    gap: 12px;
+  }
+  .task-record > button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+@container task-workspace (max-width: 520px) {
+  .task-workspace-heading {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .task-page-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .task-workspace-filters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .task-record {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .task-record-identity {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+  .task-record-results {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .task-record-results > div {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .task-record dd {
+    margin: 0;
+  }
+  .task-record > button {
+    grid-column: auto;
+    justify-self: stretch;
   }
 }
 </style>
