@@ -1,0 +1,136 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile, mkdir } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { chromium } from "playwright";
+
+for (const mode of ["grant", "deny", "missing", "error"])
+  test(`permission popup ${mode} uses an explicit button without reading Cookie`, async () => {
+    let browser;
+    try {
+      browser = await chromium.launch({ headless: true });
+      const page = await browser.newPage({
+        viewport: { width: 360, height: 480 },
+      });
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.route("https://helper-fixture.invalid/**", async (route) => {
+        const file = new URL(route.request().url()).pathname.slice(1);
+        if (
+          !["permissions.html", "permissions.js", "permissions.css"].includes(
+            file,
+          )
+        )
+          return route.abort();
+        await route.fulfill({
+          body: await readFile(
+            resolve("browser-helper/scoutops-browser-helper", file),
+          ),
+          contentType: file.endsWith("js")
+            ? "application/javascript"
+            : file.endsWith("css")
+              ? "text/css"
+              : "text/html",
+        });
+      });
+      await page.addInitScript(
+        ({ mode }) => {
+          window.__calls = [];
+          window.chrome = {
+            tabs: {
+              query: async () => [{ id: 7 }],
+              sendMessage: async () =>
+                mode === "missing"
+                  ? { ok: false }
+                  : { ok: true, target_origin: "https://www.amazon.com" },
+            },
+            runtime: {
+              sendMessage: async () => ({
+                ok: true,
+                data: {
+                  origin: "https://www.amazon.com",
+                  origins: ["https://www.amazon.com/*"],
+                },
+              }),
+            },
+            permissions: {
+              contains: async () => false,
+              request: (input) => {
+                window.__calls.push({
+                  input,
+                  activeGesture: navigator.userActivation.isActive,
+                });
+                if (mode === "error")
+                  throw Error("synthetic permission API failure");
+                return Promise.resolve(mode === "grant");
+              },
+            },
+            cookies: {
+              getAll: () => {
+                throw Error("Cookie must not be read in authorization popup");
+              },
+            },
+          };
+        },
+        { mode },
+      );
+      await page.goto("https://helper-fixture.invalid/permissions.html");
+      const button = page.getByRole("button", {
+        name: "确认授权此来源",
+        exact: true,
+      });
+      if (mode === "missing") {
+        await page.getByRole("heading", { name: "暂无待授权来源" }).waitFor();
+        assert.equal(await button.isDisabled(), true);
+      } else {
+        await page
+          .getByRole("heading", { name: "https://www.amazon.com", exact: true })
+          .waitFor();
+        await page.waitForFunction(
+          () => !document.getElementById("grant").disabled,
+        );
+        assert.deepEqual(await page.evaluate(() => window.__calls), []);
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          true,
+        );
+        if (process.env.SCOUTOPS_POPUP_SCREENSHOT_DIR && mode === "grant") {
+          await mkdir(process.env.SCOUTOPS_POPUP_SCREENSHOT_DIR, {
+            recursive: true,
+          });
+          await page.screenshot({
+            path: join(
+              process.env.SCOUTOPS_POPUP_SCREENSHOT_DIR,
+              "permission-popup-ready.png",
+            ),
+            fullPage: true,
+          });
+        }
+        await button.focus();
+        await page.keyboard.press("Enter");
+        await page
+          .getByRole("status")
+          .filter({
+            hasText:
+              mode === "grant"
+                ? "授权成功"
+                : mode === "error"
+                  ? "授权未完成"
+                  : "未授权",
+          })
+          .waitFor();
+        assert.deepEqual(await page.evaluate(() => window.__calls), [
+          {
+            input: { origins: ["https://www.amazon.com/*"] },
+            activeGesture: true,
+          },
+        ]);
+        assert.equal(await button.isDisabled(), mode === "grant");
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser?.close();
+    }
+  });

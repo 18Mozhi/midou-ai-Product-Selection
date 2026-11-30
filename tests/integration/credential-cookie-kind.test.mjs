@@ -7,7 +7,7 @@ import { build } from "esbuild";
 import { parse, compileScript } from "@vue/compiler-sfc";
 import { chromium } from "playwright";
 
-for (const flow of ["generic", "amazon-login", "other-login"]) {
+for (const flow of ["generic", "amazon-login", "other-login", "amazon-browser"]) {
   test(`real credential ${flow} preserves source and requires explicit Amazon binding`, async () => {
     const writes = [],
       bindings = [],
@@ -189,7 +189,7 @@ for (const flow of ["generic", "amazon-login", "other-login"]) {
             document.querySelector('[role="status"]')?.textContent.includes("类型"),
         );
       } else {
-        if (flow === "amazon-login") {
+        if (flow.startsWith("amazon-")) {
           const entry = page.getByRole("button", { name: "配置 Amazon 登录 Cookie", exact: true });
           assert.equal(
             await entry.count(),
@@ -221,15 +221,90 @@ for (const flow of ["generic", "amazon-login", "other-login"]) {
             "受控来源",
           );
         }
-        const picker = page.locator('.login-editor input[type="file"]');
-        await picker.setInputFiles({
-          name: "owned.json",
-          mimeType: "application/json",
-          buffer: Buffer.from("OWNED-NOT-A-REAL-CREDENTIAL"),
-        });
+        if (flow === "amazon-browser") {
+          await page.getByLabel(/^导入方式/).selectOption("browser");
+          const read = page.getByRole("button", { name: "从当前浏览器读取 Cookie", exact: true });
+          await read.click();
+          await page.getByText(/没有连接到浏览器助手/).waitFor();
+          assert.equal(writes.length, 0);
+          assert.equal(
+            await page.getByRole("link", { name: "下载浏览器助手 1.0.3", exact: true }).count(),
+            1,
+          );
+          await page.evaluate(() => {
+            window.__ownedHelperGrant = false;
+            window.__ownedHelperSilent = true;
+            window.__ownedHelperOld = true;
+            const nativeTimer = window.setTimeout.bind(window);
+            window.setTimeout = (fn, ms, ...args) =>
+              nativeTimer(fn, ms === 15000 ? 30 : ms, ...args);
+            window.addEventListener("message", (event) => {
+              const r = event.data;
+              if (r?.type !== "SCOUTOPS_BROWSER_BRIDGE_REQUEST") return;
+              const ping = r.action === "bridge.ping";
+              if (ping) window.dispatchEvent(new MessageEvent("message", {
+                source: window, origin: "https://untrusted.example",
+                data: { type: "SCOUTOPS_BROWSER_BRIDGE_RESULT", request_id: r.request_id, ok: true,
+                  data: { protocol: 1, version: "1.0.3", cookie_permission_flow: "extension_popup" } },
+              }));
+              if (!ping && window.__ownedHelperSilent) return;
+              const granted = window.__ownedHelperGrant;
+              window.postMessage(
+                {
+                  type: "SCOUTOPS_BROWSER_BRIDGE_RESULT",
+                  request_id: r.request_id,
+                  ok: ping || granted,
+                  data: ping
+                    ? { protocol: 1, version: window.__ownedHelperOld ? "1.0.2" : "1.0.3", cookie_permission_flow: window.__ownedHelperOld ? "extension_icon" : "extension_popup" }
+                    : {
+                        cookies: [
+                          {
+                            name: "owned",
+                            value: "OWNED-NOT-A-REAL-COOKIE",
+                            domain: ".amazon.com",
+                            path: "/",
+                          },
+                        ],
+                      },
+                  error: !ping && !granted ? "browser_cookie_permission_required" : undefined,
+                },
+                location.origin,
+              );
+            });
+          });
+          await read.click();
+          await page.getByText(/当前助手版本过旧/).waitFor();
+          assert.equal(writes.length, 0);
+          await page.evaluate(() => { window.__ownedHelperOld = false; });
+          await read.click();
+          await page.getByText(/助手已连接，但读取未在 15 秒内完成/).waitFor();
+          assert.equal(writes.length, 0);
+          await page.evaluate(() => {
+            window.__ownedHelperSilent = false;
+          });
+          await read.click();
+          await page.getByText(/助手已连接，但尚未获得当前来源权限/).waitFor();
+          assert.equal(writes.length, 0);
+          await page.evaluate(() => {
+            window.__ownedHelperGrant = true;
+          });
+          await read.click();
+          await page.getByText(/已读取 1 条 Cookie/).waitFor();
+          assert.equal(
+            (await page.locator("body").innerText()).includes("OWNED-NOT-A-REAL-COOKIE"),
+            false,
+          );
+        } else {
+          const picker = page.locator('.login-editor input[type="file"]');
+          await picker.setInputFiles({
+            name: "owned.json",
+            mimeType: "application/json",
+            buffer: Buffer.from("OWNED-NOT-A-REAL-CREDENTIAL"),
+          });
+        }
         await page
           .getByRole("button", {
-            name: flow === "amazon-login" ? "加密保存 Amazon Cookie" : "加密保存并启用",
+            name: flow.startsWith("amazon-") ? "加密保存 Amazon Cookie" : "加密保存并启用",
             exact: true,
           })
           .click();

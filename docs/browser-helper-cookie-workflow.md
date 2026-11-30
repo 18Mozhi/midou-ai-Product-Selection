@@ -1,0 +1,31 @@
+# 管理员浏览器 Cookie 助手（本地候选 1.0.3）
+
+## 使用顺序
+
+1. 在本平台“采集来源 / 登录状态”选择来源，下载助手 ZIP，解压。
+2. Chrome 扩展管理中加载含 `manifest.json` 的 `scoutops-browser-helper` 文件夹；已安装则重新加载。然后刷新本平台页面。
+3. 在后台点击“从当前浏览器读取 Cookie”。未连接时先显示安装/刷新指引，不盲等 15 秒；旧版助手提示升级。
+4. 提示未授权时，打开 Chrome 工具栏的助手图标，在窗口核对**来源和权限范围**，点击“确认授权此来源”。此步不读取或保存 Cookie。
+5. 回后台手动再次读取。读取结果不展示 Cookie 值，也不自动保存；仍须管理员确认加密保存，以及 Amazon 会话的显式绑定。
+
+拒绝或未完成授权不会自动重试。没有待授权来源时先回后台重新点击读取。来源意图只在当前页面保留来源 origin，五分钟过期；刷新/关闭页面即丢失，不写存储、不保存 URL 查询参数或 Cookie。
+
+## 修复边界
+
+旧候选用后台全局 Map 保存授权意图，后台休眠后点击图标会失去来源。Chrome 明确说明服务工作线程停止后全局变量会丢失，因此现在由页面内容桥保存短期来源元数据，独立授权窗口重新核对当前可信标签页。授权请求直接在窗口按钮的用户手势内发出，不由页面消息偷偷授权。[Chrome 生命周期](https://developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle/)、[运行时权限](https://developer.chrome.com/docs/extensions/reference/api/permissions)。
+
+原有 `cookies/scripting/tabs`、可选 HTTPS 来源权限及平台桥接 origin 范围不变，不增加 storage 权限，不扩大采集白名单。1688 只沿用原有 s.1688.com 与 *.1688.com 范围；不新增 AWS WAF 放行、代理、Cookie 导入或自动解题。仅本扩展的授权窗口可取意图和计划，权限规划不读 Cookie。ERP 读取逻辑不变。
+
+后台区分未连接、旧版、需刷新、未授权、已连接但响应超时。正常 Cookie 读取仍保留原 15 秒上限；连接预检为 1.5 秒，不改变采集任务超时、重试、并发、数据库或来源启停。页面仍检查同窗口/同 origin/同请求编号；来源切换、关闭、过期结果及保存/绑定门禁不放宽。
+
+内部消息合同：`bridge.ping` 返回 protocol=1、version=1.0.3、cookie_permission_flow=extension_popup；普通页面仍使用原 request_id/action/payload 信封。授权窗向当前标签页的顶层内容桥发送 `SCOUTOPS_COOKIE_PERMISSION_INTENT`，只取得 `{ok,target_origin}`；再向后台发送 `SCOUTOPS_COOKIE_PERMISSION_PLAN`，payload 为 `{tab_id,target_origin}`，成功 data 为 `{origin,origins}`。两处都验证本扩展授权窗身份，后台另核对实际标签页 URL。原 `cookies.read` 载荷和 Cookie 返回格式不变；不是后端 HTTP API，也不新增后端字段或环境配置。
+
+## 打包与验证
+
+`node scripts/build-browser-helper.mjs` 生成含授权窗口 HTML/JS/CSS 的同版本下载 ZIP；`assertBrowserHelperArchive` 按 UTF-8/LF 规范化后逐文件核对，不能只改源码不更新 ZIP。
+
+`node --test tests/unit/browser-helper-permission-flow.test.mjs tests/unit/browser-helper-contract.test.mjs tests/integration/browser-helper-popup.test.mjs tests/integration/credential-cookie-kind.test.mjs tests/integration/amazon-cookie-session-ui.test.mjs`。
+
+回归使用合成材料、VM 后台重建和真实浏览器中的 Vue/窗口 DOM。权限 API 在测试中受控，不代表真实 Chrome 原生授权提示或用户 Cookie 已验收；没有读取真实 Cookie。临时浏览器和测试服务由 finally 关闭。授权窗预览仅为合成来源界面。
+
+本轮只提交本地修复，不发布、不重启、不恢复来源、不重放死信。后续获批仅发布前端/助手静态包即可，不需要重启 Node 或 Python。用户须重新加载助手并刷新后台；后台另有运行模块变化时必须单独审批和放行。真实 Chrome 授权、读取、显式保存/绑定仍待用户验收，不能用本地成功代替。

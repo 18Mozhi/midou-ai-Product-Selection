@@ -24,7 +24,7 @@ function cookiePermissionOrigins(target) {
   return origins;
 }
 
-async function readCookies(payload) {
+async function readCookies(payload, tabId) {
   let target;
   try {
     target = new URL(String(payload?.target_url || ""));
@@ -32,7 +32,10 @@ async function readCookies(payload) {
     throw new Error("browser_target_invalid");
   }
   if (target.protocol !== "https:") throw new Error("browser_target_invalid");
-  await permit(cookiePermissionOrigins(target));
+  if (!Number.isInteger(tabId)) throw new Error("browser_bridge_tab_missing");
+  const requestedCookieOrigins = cookiePermissionOrigins(target);
+  if (!(await chrome.permissions.contains({ origins: requestedCookieOrigins })))
+    throw new Error("browser_cookie_permission_required");
   const cookies = await chrome.cookies.getAll({ url: target.origin });
   if (!cookies.length) throw new Error("browser_cookie_empty");
   return {
@@ -105,6 +108,22 @@ async function readErpProducts(payload) {
 }
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request?.type === "SCOUTOPS_COOKIE_PERMISSION_PLAN") {
+    (async () => {
+      if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("permissions.html"))
+        throw new Error("browser_bridge_origin_forbidden");
+      const tabId = request.payload?.tab_id;
+      if (!Number.isInteger(tabId)) throw new Error("browser_bridge_tab_missing");
+      const tab = await chrome.tabs.get(tabId);
+      if (!BRIDGE_ORIGINS.has(new URL(String(tab.url || "")).origin))
+        throw new Error("browser_bridge_origin_forbidden");
+      const target = new URL(String(request.payload?.target_origin || ""));
+      if (target.protocol !== "https:" || target.origin !== request.payload.target_origin)
+        throw new Error("browser_target_invalid");
+      return { origin: target.origin, origins: cookiePermissionOrigins(target) };
+    })().then(data => sendResponse(reply(data))).catch(error => sendResponse(fail(error?.message || "browser_helper_failed")));
+    return true;
+  }
   if (request?.type !== "SCOUTOPS_BROWSER_BRIDGE_REQUEST") return false;
   let senderOrigin = "";
   try {
@@ -115,8 +134,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return false;
   }
   const operation =
-    request.action === "cookies.read"
-      ? readCookies(request.payload)
+    request.action === "bridge.ping"
+      ? Promise.resolve({ protocol: 1, version: "1.0.3", cookie_permission_flow: "extension_popup" })
+      : request.action === "cookies.read"
+      ? readCookies(request.payload, sender.tab?.id)
       : request.action === "erp.products.read"
         ? readErpProducts(request.payload)
         : Promise.reject(new Error("browser_action_unsupported"));

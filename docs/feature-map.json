@@ -10337,5 +10337,28 @@
     "docs/collection-task-provenance-migration.md"
   ],
   "contract": "Existing native business-task SQL/HTTP retains list/detail/comments/assignee/progress/events and original own operation receipts after collection-task removal;active collection pointer null is intentional,original ID remains in DB history.Foreign action/comment/update/remove stays denied before receipt lookup.No runtime bug found or patched.17-relation matrix names actual consumers/producers and separate local evidence versus remaining formal gates;complete/executable false,deletion statements empty.No new API/config/dependency/runtime source/release/restart/DB write/source recovery/dead-letter replay."
+},
+  "browserCookieHelperPermissionPopup20261201": {
+  "sourceFiles": [
+    "apps/web/src/components/CredentialAssetCenter.vue",
+    "browser-helper/scoutops-browser-helper/manifest.json",
+    "browser-helper/scoutops-browser-helper/content-bridge.js",
+    "browser-helper/scoutops-browser-helper/service-worker.js",
+    "browser-helper/scoutops-browser-helper/permissions.html",
+    "browser-helper/scoutops-browser-helper/permissions.js",
+    "browser-helper/scoutops-browser-helper/permissions.css",
+    "scripts/browser-helper-archive.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/browser-helper-permission-flow.test.mjs",
+    "tests/unit/browser-helper-contract.test.mjs",
+    "tests/integration/browser-helper-popup.test.mjs",
+    "tests/integration/credential-cookie-kind.test.mjs",
+    "tests/integration/amazon-cookie-session-ui.test.mjs"
+  ],
+  "docs": [
+    "docs/browser-helper-cookie-workflow.md"
+  ],
+  "contract": "Local helper1.0.3:1500ms no-secret handshake separates absent/old/reload/permission/15s-read-timeout states;document-local5min origin-only intent survives worker restart without storage and can only be read by own permission popup.Plan rechecks real trusted tab and exact HTTPS origin;only explicit popup button requests unchanged optional origin permissions,no Cookie read/save on authorization.Read/save/Amazon binding remain separate manual actions.Package6 reviewed files exact to source;no token or Cookie echo,new permissions,whitelist,proxy,DB,concurrency,restart,source recovery or dead-letter replay.Synthetic VM and browser DOM tests not native Chrome permission or real user acceptance;no publication."
 }
 }

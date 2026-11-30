@@ -521,7 +521,12 @@ function openLoginPage() {
   }
   window.open(url, "_blank", "noopener,noreferrer");
 }
-function browserBridge<T>(action: string, payload: Record<string, unknown>, signal?: AbortSignal) {
+function browserBridge<T>(
+  action: string,
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+  timeoutMs = 15000,
+) {
   return new Promise<T>((resolve, reject) => {
     const request_id = crypto.randomUUID();
     let timeout = 0;
@@ -537,6 +542,7 @@ function browserBridge<T>(action: string, payload: Record<string, unknown>, sign
     function receive(event: MessageEvent) {
       if (
         event.source !== window ||
+        event.origin !== location.origin ||
         event.data?.type !== "SCOUTOPS_BROWSER_BRIDGE_RESULT" ||
         event.data?.request_id !== request_id
       )
@@ -553,8 +559,14 @@ function browserBridge<T>(action: string, payload: Record<string, unknown>, sign
     signal?.addEventListener("abort", abort, { once: true });
     timeout = window.setTimeout(() => {
       cleanup();
-      reject(new Error("browser_helper_unavailable"));
-    }, 15000);
+      reject(
+        new Error(
+          action === "bridge.ping"
+            ? "browser_helper_unavailable"
+            : "browser_helper_response_timeout",
+        ),
+      );
+    }, timeoutMs);
     window.postMessage(
       {
         type: "SCOUTOPS_BROWSER_BRIDGE_REQUEST",
@@ -580,6 +592,20 @@ async function acquireBrowserCookies() {
   loginMaterialBusy.value = true;
   message.value = "正在从当前浏览器读取所选来源的登录材料…";
   try {
+    try {
+      const helper = await browserBridge<{
+        protocol: number;
+        version: string;
+        cookie_permission_flow?: string;
+      }>("bridge.ping", {}, loginMaterialController.signal, 1500);
+      if (helper.protocol !== 1 || helper.cookie_permission_flow !== "extension_popup")
+        throw new Error("browser_helper_upgrade_required");
+    } catch (error) {
+      if (error instanceof Error && error.message === "browser_action_unsupported")
+        throw new Error("browser_helper_upgrade_required");
+      throw error;
+    }
+    if (generation !== loginMaterialGeneration || loginProvider.value?.id !== providerId) return;
     const result = await browserBridge<{ cookies: unknown[] }>(
       "cookies.read",
       { target_url: provider.target_url },
@@ -607,8 +633,16 @@ async function acquireBrowserCookies() {
       error instanceof Error && error.message === "browser_cookie_empty"
         ? "当前浏览器没有这个来源可用的 Cookie。请先在刚打开的来源页面完成登录，再重新读取。"
         : error instanceof Error && error.message === "browser_helper_unavailable"
-          ? "15 秒内没有收到浏览器助手响应。请确认助手已加载并授予当前来源权限，再重新读取；也可以改用 Cookie 文件上传。"
-          : "浏览器助手没有返回可用材料。请检查当前来源权限后重新读取，或改用 Cookie 文件上传。";
+          ? "没有连接到浏览器助手。请下载并解压助手，在 Chrome 扩展程序中加载解压后的目录，再刷新本平台页面。"
+          : error instanceof Error && error.message === "browser_helper_response_timeout"
+            ? "助手已连接，但读取未在 15 秒内完成。请检查 Chrome 的来源授权提示，再手动重新读取；不会自动重试或保存。"
+            : error instanceof Error && error.message === "browser_cookie_permission_required"
+              ? "助手已连接，但尚未获得当前来源权限。请点击 Chrome 工具栏中的“ai选品浏览器助手”图标，在授权窗口核对来源并点击“确认授权此来源”，再回后台点读取；授权不会读取 Cookie。"
+              : error instanceof Error && error.message === "browser_helper_upgrade_required"
+                ? "当前助手版本过旧。请下载 1.0.3 或更新版本，在扩展程序中重新加载，并刷新本平台页面。"
+                : error instanceof Error && error.message === "browser_helper_reload_required"
+                  ? "助手刚更新或已失去连接，请先刷新本平台页面再读取。"
+                  : "浏览器助手未能完成读取。请确认来源权限后重新读取；不会自动重试或保存 Cookie。";
   } finally {
     if (generation === loginMaterialGeneration) {
       loginMaterialBusy.value = false;
@@ -1682,6 +1716,30 @@ onActivated(() => {
               >
                 {{ loginMaterialBusy ? "读取中…" : "从当前浏览器读取 Cookie" }}
               </button>
+              <section
+                v-if="loginMode === 'browser'"
+                class="browser-helper-setup"
+                aria-label="浏览器助手连接"
+              >
+                <strong>浏览器读取需要助手</strong>
+                <ol>
+                  <li>
+                    <a
+                      href="/browser-helper/scoutops-browser-helper.zip"
+                      download="scoutops-browser-helper.zip"
+                      >下载浏览器助手 1.0.3</a
+                    >并解压。
+                  </li>
+                  <li>
+                    在 Chrome 的“扩展程序 →
+                    管理扩展程序”开启开发者模式，选择“加载已解压的扩展程序”，选中含 manifest.json 的 scoutops-browser-helper 文件夹，然后刷新本平台页面。
+                  </li>
+                  <li>
+                    点击读取；若提示缺少来源权限，点击助手图标，在窗口中确认来源授权，再回后台读取。Cookie
+                    不回显，仍需你确认保存和绑定。
+                  </li>
+                </ol>
+              </section>
             </aside>
             <p
               v-if="message"

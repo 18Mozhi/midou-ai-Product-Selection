@@ -2,7 +2,7 @@ import { inflateRawSync } from "node:zlib";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-export const browserHelperFiles = ["content-bridge.js", "manifest.json", "service-worker.js"];
+export const browserHelperFiles = ["content-bridge.js", "manifest.json", "permissions.html", "permissions.js", "permissions.css", "service-worker.js"];
 export const browserHelperDirectory = "scoutops-browser-helper";
 
 const utf8Flag = 0x0800;
