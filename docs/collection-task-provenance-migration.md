@@ -37,6 +37,16 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 ## 证据读取兼容的本地验证
 
+### ERP 原导入回执：任务删除后仍按原归属读取
+
+已在真实内存 SQL 复现旧 `accountErpImportReplaySql` 的 INNER JOIN 缺口：相同账号、幂等键及原回执在任务存在时成功，原任务删除后变为 `erp_account_import_not_ready`。现仅为 `replayAccountImport` 增加已安装历史字段的读取兼容；旧结构仍走原查询，不开放新 ERP 导入。
+
+只有原 task_id 与 historical_task_id 同时为可空 ASCII char(36) 才使用历史路径；部分字段、错误类型、空值规则或字符集均拒绝。回执仍按当前已验证账号及原幂等键查找，原任务留存归属必须匹配账号和 contract_version=25 的归属理由；活动编号与历史编号冲突、尚存父任务属于别的账号、JSON 结果任务编号不等于原编号均拒绝。不把 NULL 字符串化、不伪造任务、状态、租约或新业务结果。
+
+接口和响应字段不变：原回执返回原 task_id、计数和结果；HTTP 201 不表示已删除任务仍运行。其他账号或未知键仍不可导入，未验证登录账号继续拒绝。该 POST 账号路径只读取旧回执，不执行导入、采集重试、死信重放或数据库写入。旧来源刷新/重放在账号模式先拒绝旧入口，不因类似代码而顺手修改。
+
+验证：`npm run build:api`，然后 `node --test tests/unit/erp-import-task-history.test.mjs tests/unit/erp-product-import.test.mjs`。新增用例执行真实仓储 SQL、原生归属及 HTTP 注入；SQLite 仅适配元数据与锁语法，不代表 MySQL 5.7 行锁、正式清理或上线验收。无新路由、配置、依赖；未来获批安装后需统一更新 Node 包，本次不发布、不重启、不执行迁移。
+
 ### 安装兼容字段前后：独立的原数据保全阶段
 
 `captureTaskCompatibilityPreservation(connection, { evidenceRoot, assertFence, stage })` 必须分别以 `stage: 'before'` 和 `'after'` 采样，由 `compareTaskCompatibilityPreservation(before, after)` 比较。它覆盖**全部 BASE TABLE 的全部原有行，包括九张执行表**，此时不允许清理任何任务、队列或执行历史，也不把活动外键规范化为历史编号。账号、Provider、history_chain、载荷、原引用、结果、审计、实际文件和执行计数全部保持。

@@ -29,6 +29,7 @@ test("account ERP replay verifies the sealed original task and never starts a ne
     async query(sql, args) {
       if (sql.startsWith("SELECT slot")) return [sealed ? [{ slot: "current" }] : []];
       if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return [[{Field:"account_id"}]];
+      if (sql.startsWith("SHOW FULL COLUMNS FROM erp_product_import_operations")) return [[]];
       assert.equal(sql, accountErpImportReplaySql(true));
       assert.doesNotMatch(sql, /organization_id|workspace_id|INSERT|UPDATE/);
       assert.match(sql, /own\.source_id=t\.id AND own\.account_id=o\.actor_id/);

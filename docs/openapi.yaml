@@ -2045,7 +2045,7 @@ paths:
   /imports/erp-products:
     post:
       summary: Import the current user's existing Midou ERP product list as evidence-backed opportunities
-      x-account-runtime: Retired account mode only replays an existing receipt for the original caller when the sealed and native task owner match. No new import is created.
+      x-account-runtime: Retired account mode only returns an existing receipt for the original caller when sealed ownership matches. Installed nullable ASCII char36 task/history fields allow the original task ID and stored result to remain readable after task deletion; any surviving parent must still match the native account, and live/history or result ID conflicts are rejected. No new import or task is created, and unknown keys remain unavailable.
       description: The browser helper reads the ERP Authorization token locally, calls the confirmed ERP product-list endpoint, and sends only product rows to this API. The token is never accepted or persisted by this route.
       security: [{ HttpOnlySession: [] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
@@ -2056,7 +2056,7 @@ paths:
             schema: { $ref: "#/components/schemas/ErpProductImportInput" }
       responses:
         "201":
-          description: Idempotent import result with collection task and projection counts
+          description: Idempotent import result with original collection task ID and projection counts; retained account receipt does not imply that its deleted task is running
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErpProductImportEnvelope" }

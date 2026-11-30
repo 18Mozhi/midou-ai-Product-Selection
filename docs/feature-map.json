@@ -10300,5 +10300,23 @@
     "docs/collection-task-provenance-migration.md"
   ],
   "contract": "Separate before/after compatibility-installation protocol hashes every original row in every BASE TABLE,including nine execution tables;only exact candidate-added history columns and17 approved nullable FK schema changes normalized.No live-pointer canonicalization or deletion allowed at this phase.Partial column installation,original payload/account/provider/history-chain/audit/execution mutation,unknown schema change or phase/protocol substitution fails closed.New-column type/context/lineage gates remain independent.Production readonly metadata observed224 full-PK tables,no prefix keys,native file account shape,original128 audit fields,and3 absent proposed index names;not a full scan,MySQL migration,performance or file acceptance.No DB writes,permissions,upload,release,restart,config,API or dependencies."
+},
+  "erpImportRetainedTaskReceipt20261130": {
+  "sourceFiles": [
+    "apps/api/src/erp-import-task-history.ts",
+    "apps/api/src/erp-product-import-service.ts"
+  ],
+  "apiRoutes": [
+    "POST /api/v1/imports/erp-products"
+  ],
+  "testFiles": [
+    "tests/unit/erp-import-task-history.test.mjs",
+    "tests/unit/erp-product-import.test.mjs"
+  ],
+  "docs": [
+    "docs/openapi.yaml",
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Account-only existing ERP receipt read survives deleted original task with exact installed nullable ASCII char36 live/history capability.Original actor/idempotency/result task ID,sealed retained task owner/reason/cutover and any surviving native parent remain mandatory;live/history conflicts refuse;legacy/uninstalled query unchanged.No new import/task,write,retry or dead-letter replay;same response schema,201 not execution claim.Local actual SQL and HTTP injection are not MySQL locks/live acceptance.No release/restart/migration/config/dependency."
 }
 }
