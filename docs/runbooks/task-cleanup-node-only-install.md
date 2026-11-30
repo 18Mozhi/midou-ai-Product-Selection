@@ -4,7 +4,7 @@
 
 `BaoTaRelease.install_task_cleanup_node_only(database, changes, manifest_sha)` 已接入现有协调器，调用 `baota-account-runtime-install.py` 同名安装函数。必须已有本实例的暂停拥有者、边界身份，以及专用 `kind=task_cleanup_node_only` 会话和 `task_cleanup_fence(identity)`；旧账号数据库会话不满足条件。这个回调必须在原持锁连接上做真实边界、业务保全和结构复核，不能另开 `boundary.collect()` 连接。
 
-安装只消费已验证候选目录 `config/account-release-BUILD/backend` 中明确批准的 Node 编译 `.js` 或内部 `.mjs` 模块。每项 `changes[path]` 必须包含 `before`（当前原始字节 SHA256，新增文件为 null）及 `after`，并匹配批准的 manifest 字节散列、build 和文件记录。新增目标必须确实不存在；已有目标不能漂移。不接受删除、相对越界、软链、硬链、依赖、Python、前端、源码、配置或 release.env 路径。
+安装只消费已验证候选目录 `config/account-release-BUILD/backend` 中明确批准的 Node 编译 `.js/.d.ts`、内部 `.mjs`，以及固定三项源码公开资产（route-catalog.json、env.example、openapi.yaml，见 [仅Node包](task-cleanup-node-package.md)）。每项 `changes[path]` 必须包含 `before`（当前原始字节 SHA256，新增文件为 null）及 `after`，并匹配批准的 manifest 字节散列、build 和文件记录。新增目标必须确实不存在；已有目标不能漂移。不接受删除、相对越界、软链、硬链、依赖、Python、前端、任意源码、真实环境配置或 release.env 路径。
 
 所有文件先预检；每次替换前调用原会话 fence 并再验原字节和候选字节。候选文件落盘后原子移入固定 backend 路径，逐项和最终读取散列。`config/task-node-install-BUILD.jsonl` 仅保存批准散列及 prepared/replace_intent/replaced/installed 元数据，不保存原文件、证据或密钥，不生成备份。日志排他创建、逐行 flush/fsync；候选文件 fsync。**整组文件并非原子事务，也不承诺断电目录项持久化**。异常时保留日志和实际安装状态，停止推进、不重试、不自动恢复服务；未消耗的候选与固定模块需按日志和散列人工核对。
 

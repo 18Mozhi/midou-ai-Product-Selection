@@ -13,6 +13,7 @@ ROOT = pathlib.Path("/www/wwwroot/ai选品")
 LAYOUT = ("frontend", "backend", "python")
 MIGRATION = "0197_retire_tenancy_roots.up.sql"
 PYTHON = "/www/server/pyporject_evn/versions/3.12.13/bin/python3.12"
+TASK_CLEANUP_PUBLIC_ASSETS = frozenset({"config/route-catalog.json", "config/env.example", "docs/openapi.yaml"})
 
 
 def task_cleanup_node_inventory(stage, build_sha, manifest_sha):
@@ -145,6 +146,65 @@ def complete_task_cleanup_node_identity(stage, build_sha, manifest_sha, original
             "release_sha256": target_sha, "backend_inventory_sha256": inventory_sha}
 
 
+def cleanup_task_cleanup_candidate(stage, upload, build, manifest_sha, archive_sha, stage_identity):
+    """Delete only this verified unused Node candidate/upload, never audit/runtime."""
+    if (not re.fullmatch(r"[a-f0-9]{40}", build or "") or
+            stage != ROOT / "config" / ("account-release-" + build) or
+            upload != ROOT / "config" / ("account-upload-" + build + ".tar.gz")):
+        raise RuntimeError("task_cleanup_cleanup_path_invalid")
+    for path in (ROOT, ROOT / "config", stage):
+        info = canonical_directory(path)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) & 0o022:
+            raise RuntimeError("task_cleanup_cleanup_owner_invalid")
+    info = stage.stat()
+    if (info.st_dev, info.st_ino) != tuple(stage_identity):
+        raise RuntimeError("task_cleanup_cleanup_stage_replaced")
+    if sha256_file(stage / "manifest.json") != manifest_sha or sha256_file(upload) != archive_sha:
+        raise RuntimeError("task_cleanup_cleanup_hash_changed")
+    if upload.stat().st_uid != os.geteuid() or upload.stat().st_nlink != 1:
+        raise RuntimeError("task_cleanup_cleanup_upload_owner_invalid")
+    manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("build_sha") != build or manifest.get("runtime_scope") != "node_only":
+        raise RuntimeError("task_cleanup_cleanup_scope_invalid")
+    expected = dict(manifest["files"])
+    expected["manifest.json"] = manifest_sha
+    allowed_dirs = {"."}
+    for name in expected:
+        allowed_dirs.update(p.as_posix() for p in pathlib.PurePosixPath(name).parents)
+    with open("/proc/self/mountinfo", encoding="utf-8") as source:
+        for line in source:
+            mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4])
+            if mount in {str(stage), str(upload)} or mount.startswith(str(stage) + "/"):
+                raise RuntimeError("task_cleanup_cleanup_mounted_path")
+    files, directories = [], []
+    def unreadable(_):
+        raise RuntimeError("task_cleanup_cleanup_unreadable")
+    for base, dirs, names in os.walk(stage, followlinks=False, onerror=unreadable):
+        base = pathlib.Path(base)
+        for directory in [base, *(base / n for n in dirs)]:
+            metadata = canonical_directory(directory)
+            if (directory.relative_to(stage).as_posix() not in allowed_dirs or metadata.st_uid != os.geteuid() or
+                    metadata.st_dev != info.st_dev):
+                raise RuntimeError("task_cleanup_cleanup_directory_unexpected")
+        directories.append(base)
+        for name in names:
+            path = base / name
+            metadata = path.stat()
+            if (path.relative_to(stage).as_posix() not in expected or metadata.st_uid != os.geteuid() or
+                    metadata.st_dev != info.st_dev or metadata.st_nlink != 1 or
+                    sha256_file(path) != expected[path.relative_to(stage).as_posix()]):
+                raise RuntimeError("task_cleanup_cleanup_file_unexpected")
+            files.append(path)
+    # Only after every remaining byte and directory is accounted for. No rmtree,
+    # glob deletion, business-data path or implicit retry after a partial cleanup.
+    for file in files:
+        file.unlink()
+    for directory in sorted(directories, key=lambda p: len(p.parts), reverse=True):
+        directory.rmdir()
+    upload.unlink()
+    return {"status": "node_candidate_removed", "build_sha": build}
+
+
 def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fence):
     """Internal Node overlay; no backup, dependency install, Python or restart.
 
@@ -175,12 +235,12 @@ def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fenc
     check_mounts(ROOT)
 
     def checked_pair(name, spec):
-        # Only built Node modules and internal mjs tools. No config, dependency,
-        # source .ts/.py, frontend, deletion, or shared release.env mutation.
-        fail(not isinstance(name, str) or not re.fullmatch(
-            r"(?:apps/[a-z0-9-]+/dist/[A-Za-z0-9_./-]+\.js|"
-            r"packages/[a-z0-9-]+/dist/[A-Za-z0-9_./-]+\.js|"
-            r"scripts/(?:lib/)?[a-z0-9-]+\.mjs)", name) or
+        # Built Node modules/declarations, internal tools and the three observed
+        # source-controlled public assets. Never actual runtime env/dependencies.
+        fail(not isinstance(name, str) or (name not in TASK_CLEANUP_PUBLIC_ASSETS and not re.fullmatch(
+            r"(?:apps/[a-z0-9-]+/dist/[A-Za-z0-9_./-]+\.(?:js|d\.ts)|"
+            r"packages/[a-z0-9-]+/dist/[A-Za-z0-9_./-]+\.(?:js|d\.ts)|"
+            r"scripts/(?:lib/)?[a-z0-9-]+\.mjs)", name)) or
             any(part in {".", "..", "node_modules"} for part in name.split("/")), "path_invalid")
         fail(not isinstance(spec, dict) or set(spec) != {"before", "after"} or
              not isinstance(spec["after"], str) or not re.fullmatch(r"[a-f0-9]{64}", spec["after"]) or

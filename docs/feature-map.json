@@ -10487,5 +10487,21 @@
       "docs/runbooks/task-cleanup-approved-coordination.md"
     ],
     "contract": "Independent private SHA-pinned explicit approval/preflight and active window,exclusive hash-chained metadata audit+compatibility journals;defaultverify staysclosed,loadedbodycannotselect/escalatemode.Actual internal coordinator links same-connection compatibility->verifiedpurge->install intent->Node-onlyoverlay/identity->retained/emptyreadback->lockrelease->windowrecheck->Nodeactivation/ownresume;unknowncommit notmasked orreplayed.No productiongrantfile issued or commandexecuted.Node-onlypackage/transport/formalreadonlypreflight and allsix productionacceptances remainpending."
+  },
+  "taskCleanupNodePackage20261201": {
+    "sourceFiles": [
+      "scripts/account-release-package.py",
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-account-release-coordinator.py",
+      "scripts/baota-account-runtime-install.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_task_cleanup_package.py",
+      "tests/unit/test_baota_account_node_only_install.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-node-package.md"
+    ],
+    "contract": "Actual only-Node producer/strict scope+hash verifier/stage/explicit fixed-host SSH entry wired to approved coordinator,clean pushedmain source and Node-only build,canonicalUTF8LF.Closed typed operation and independent approval,exact live whole-backend delta before upload,noFrontend/Python or dependency/runtimeenv writes.Only compiledjs/dts,mjs and3observed publicassets.Exclusive candidate/upload cleanup only after verified Node runtime,full owner/inode/hash/mount/accounting checks;never audit/runtime/baseline removal.Real readonly1018file hash sample,540CRLF-only raw metadata differences and3publicassets;dirty/cached pathshape inspection notdeployable.No upload/restart/DDL/purge or grant/preflight issuance;real clean candidate/MySQLpreflight and all6productionacceptance pending."
   }
 }

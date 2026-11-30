@@ -14,6 +14,7 @@ ROOT = pathlib.Path("/www/wwwroot/ai选品")
 NODE = "/www/server/nodejs/v20.19.6/bin/node"
 NGINX = "/www/server/nginx/sbin/nginx"
 MIGRATION = "0197_retire_tenancy_roots.up.sql"
+TASK_CLEANUP_PUBLIC_ASSETS = frozenset({"config/route-catalog.json", "config/env.example", "docs/openapi.yaml"})
 
 
 def render_account_spa_routes(routes):
@@ -191,6 +192,34 @@ def checked_task_cleanup_entry(steps, fixed=False):
 def task_cleanup_changes_sha(changes):
     return hashlib.sha256(json.dumps(changes, ensure_ascii=False, sort_keys=True,
                                      separators=(",", ":")).encode()).hexdigest()
+
+
+def validate_task_cleanup_operation(operation, build):
+    fields = {"protocol", "build_sha", "pristine_schema", "schema_sha256", "changes",
+              "release_before_sha256", "python_hashes", "python_identity", "sealed_records"}
+    if (not isinstance(build, str) or not re.fullmatch(r"[a-f0-9]{40}", build) or
+            not isinstance(operation, dict) or set(operation) != fields or
+            operation["protocol"] != "task-cleanup-operation-v1" or operation["build_sha"] != build or
+            not isinstance(operation["pristine_schema"], dict) or
+            any(not isinstance(operation[k], str) or not re.fullmatch(r"[a-f0-9]{64}", operation[k])
+                for k in ("schema_sha256", "release_before_sha256")) or
+            not isinstance(operation["sealed_records"], str) or not re.fullmatch(r"[1-9][0-9]{0,19}", operation["sealed_records"]) or
+            not isinstance(operation["python_identity"], dict) or set(operation["python_identity"]) != {"pid", "start_ticks"} or
+            any(type(v) is not int or v <= 0 for v in operation["python_identity"].values()) or
+            not isinstance(operation["python_hashes"], dict) or len(operation["python_hashes"]) != 11 or
+            any(not isinstance(v, str) or not re.fullmatch(r"[a-f0-9]{64}", v) for v in operation["python_hashes"].values()) or
+            not isinstance(operation["changes"], dict) or not operation["changes"]):
+        raise RuntimeError("task_cleanup_operation_invalid")
+    for name, spec in operation["changes"].items():
+        if (not isinstance(name, str) or (name not in TASK_CLEANUP_PUBLIC_ASSETS and not re.fullmatch(
+                r"(?:apps/[a-z0-9-]+/dist/[A-Za-z0-9_./-]+\.(?:js|d\.ts)|packages/[a-z0-9-]+/dist/[A-Za-z0-9_./-]+\.(?:js|d\.ts)|scripts/(?:lib/)?[a-z0-9-]+\.mjs)", name)) or
+                any(p in {".", "..", "node_modules"} for p in name.split("/")) or
+                not isinstance(spec, dict) or set(spec) != {"before", "after"} or
+                not isinstance(spec["after"], str) or not re.fullmatch(r"[a-f0-9]{64}", spec["after"]) or
+                (spec["before"] is not None and (not isinstance(spec["before"], str) or not re.fullmatch(r"[a-f0-9]{64}", spec["before"]))) or
+                spec["before"] == spec["after"]):
+            raise RuntimeError("task_cleanup_operation_changes_invalid")
+    return json.loads(json.dumps(operation))
 
 
 def coordinate_task_cleanup_node_runtime(steps, pristine_schema, schema_sha, changes, release_sha):
@@ -379,6 +408,24 @@ class BaoTaRelease:
         )
         self.staged_manifest_sha = self.parts["install"]["sha256_file"](self.stage_path / "manifest.json")
 
+    def stage_task_cleanup(self):
+        checked = self._panel("inspect")
+        after = checked["after"]
+        if (any(checked["backup_tasks"].values()) or not checked["panel_methods"].get("node_start") or
+                not checked["panel_methods"].get("node_stop") or after["writers"] != {"node": 3, "python": 1} or
+                after["worker_processes"] != 1 or after["node_listener"] is not True):
+            raise RuntimeError("task_cleanup_stage_node_boundary_invalid")
+        self.stage_path, result = self.parts["stage"]["stage_verified_account_runtime"](
+            self.upload, self.build_sha, self.plan, self.archive_sha,
+            self.parts["package"]["verify_node_only_archive"],
+        )
+        if result.get("runtime_scope") != "node_only":
+            raise RuntimeError("task_cleanup_stage_scope_invalid")
+        self.staged_manifest_sha = self.parts["install"]["sha256_file"](self.stage_path / "manifest.json")
+        metadata = self.stage_path.stat()
+        self.task_cleanup_stage_identity = (metadata.st_dev, metadata.st_ino)
+        self.phase = "task_cleanup_node_staged"
+
     def prepare_task_cleanup_boundary(self, approved_python_hashes, python_identity):
         # Candidate is already verified by stage(); bind the collector to that
         # immutable manifest rather than accepting an arbitrary probe path.
@@ -414,6 +461,12 @@ class BaoTaRelease:
         # Release only our own pause once the original writers are confirmed
         # stopped, while the original maintenance CLI still exists.
         self.claim_drain.resume_owned()
+
+    def cleanup_task_cleanup(self):
+        if getattr(self, "task_cleanup_runtime_ready", False) is not True or not self.task_cleanup_database_released:
+            raise RuntimeError("task_cleanup_cleanup_runtime_not_verified")
+        return self.parts["install"]["cleanup_task_cleanup_candidate"](self.stage_path, self.upload,
+            self.build_sha, self.staged_manifest_sha, self.archive_sha, self.task_cleanup_stage_identity)
 
     def restore_unchanged_baseline(self):
         proof = r'''
@@ -649,6 +702,7 @@ try {
         # _panel's real adapter already checks fresh Worker heartbeats, same
         # Python and four-zero drain. Only then may this instance resume itself.
         self.claim_drain.resume_owned()
+        self.task_cleanup_runtime_ready = True
 
     def reload_routes(self):
         previous = self.inc.read_bytes()

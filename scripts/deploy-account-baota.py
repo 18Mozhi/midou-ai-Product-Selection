@@ -41,7 +41,21 @@ steps=c["BaoTaRelease"](args,namespaces)
 try:
     suffix=bool(args.get("interrupted"))
     with steps.lock(allow_existing=suffix):
-        if args.get("runtime_recovery"):
+        if args.get("task_cleanup"):
+            if suffix or args.get("runtime_recovery"):
+                raise RuntimeError("task_cleanup_legacy_route_conflict")
+            operation=c["validate_task_cleanup_operation"](args["operation"],steps.build_sha)
+            steps.sealed_records=operation["sealed_records"]
+            steps.stage_task_cleanup()
+            steps.prepare_task_cleanup_boundary(operation["python_hashes"],operation["python_identity"])
+            result=c["coordinate_task_cleanup_release"](steps,operation["pristine_schema"],operation["schema_sha256"],
+                operation["changes"],operation["release_before_sha256"],args["approval_sha"])
+            try:
+                result["cleanup"]=steps.cleanup_task_cleanup()
+            except Exception as cleanup_error:
+                result["cleanup"]={"status":"retained_requires_review","reason":type(cleanup_error).__name__,
+                    "paths":[str(steps.stage_path),str(steps.upload)]}
+        elif args.get("runtime_recovery"):
             result=c["coordinate_installed_runtime_recovery"](steps,args["interrupted"],args["interrupted_plan"])
         elif suffix:
             result=c["coordinate_evidence_suffix"](steps,args["interrupted"],args["interrupted_plan"])
@@ -201,10 +215,98 @@ def execute(repo, previous, plan, suffix=None):
         return dict(result, health=health)
 
 
+TASK_CLEANUP_FILE_PROBE = r'''
+import hashlib,json,os,pathlib
+root=pathlib.Path('/www/wwwroot/ai选品');backend=root/'backend'
+for p in (root,root/'config',backend):
+    if p.is_symlink() or p.resolve(strict=True)!=p or not p.is_dir():raise RuntimeError('task_cleanup_file_probe_path_invalid')
+files={}
+def failed(_):raise RuntimeError('task_cleanup_file_probe_unreadable')
+for base,dirs,names in os.walk(backend,followlinks=False,onerror=failed):
+    base=pathlib.Path(base)
+    if base==backend and 'node_modules' in dirs:dirs.remove('node_modules')
+    for name in dirs:
+        p=base/name
+        if p.is_symlink() or p.resolve(strict=True)!=p:raise RuntimeError('task_cleanup_file_probe_link_invalid')
+    for name in names:
+        p=base/name
+        if p.is_symlink() or not p.is_file() or p.stat().st_nlink!=1:raise RuntimeError('task_cleanup_file_probe_file_invalid')
+        h=hashlib.sha256()
+        with p.open('rb') as f:
+            for data in iter(lambda:f.read(1048576),b''):h.update(data)
+        files[p.relative_to(backend).as_posix()]=h.hexdigest()
+release=root/'config/release.env'
+if release.is_symlink() or not release.is_file():raise RuntimeError('task_cleanup_file_probe_release_invalid')
+print('SCOUTOPS_RESULT='+json.dumps({'status':True,'backend_files':files,'release_sha256':hashlib.sha256(release.read_bytes()).hexdigest()}))
+'''
+
+
+def assert_task_cleanup_module_delta(operation, manifest, observed):
+    target = {name[len("backend/"):]: sha for name, sha in manifest["files"].items() if name.startswith("backend/")}
+    actual = observed.get("backend_files")
+    if (not isinstance(actual, dict) or observed.get("release_sha256") != operation["release_before_sha256"] or
+            any(name not in target for name in actual)):
+        raise RuntimeError("task_cleanup_live_inventory_or_release_changed")
+    delta = {name: {"before": actual.get(name), "after": sha}
+             for name, sha in target.items() if actual.get(name) != sha}
+    if delta != operation["changes"]:
+        raise RuntimeError("task_cleanup_exact_module_delta_required")
+
+
+def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha):
+    # Explicit entry only. Operation JSON supplies parameters, never an action,
+    # host, executable path, authorization policy or service selector.
+    if (not re.fullmatch(r"[a-f0-9]{40}", previous or "") or
+            any(not re.fullmatch(r"[a-f0-9]{64}", x or "") for x in (plan, operation_sha, approval_sha))):
+        raise RuntimeError("task_cleanup_expected_sha_required")
+    raw = pathlib.Path(operation_path).read_bytes()
+    if len(raw) > 1024 * 1024 or hashlib.sha256(raw).hexdigest() != operation_sha:
+        raise RuntimeError("task_cleanup_operation_file_changed")
+    operation = json.loads(raw)
+    scripts = repo / "scripts"
+    package = runpy.run_path(str(scripts / SOURCES["package"]))
+    coordinator = runpy.run_path(str(scripts / SOURCES["coordinator"]))
+    operation = coordinator["validate_task_cleanup_operation"](
+        operation, operation.get("build_sha") if isinstance(operation, dict) else None)
+    deploy = runpy.run_path(str(scripts / "deploy-baota.py"))
+    if (deploy["HOST"] != "192.168.1.220" or deploy["PROJECT_ROOT"] != "/www/wwwroot/ai选品" or
+            deploy["CREDENTIAL_TARGET"] != "ssh@192.168.1.220:22/root"):
+        raise RuntimeError("task_cleanup_fixed_host_required")
+    with tempfile.TemporaryDirectory(prefix="scoutops-node-cleanup-package-") as temporary:
+        archive = pathlib.Path(temporary) / "node-runtime.tar.gz"
+        artifact = package["build_node_only_archive"](repo, plan, archive)
+        build = artifact["build_sha"]
+        if build == previous or artifact.get("runtime_scope") != "node_only":
+            raise RuntimeError("task_cleanup_node_package_identity_invalid")
+        operation = coordinator["validate_task_cleanup_operation"](operation, build)
+        import tarfile
+        with tarfile.open(archive, "r:gz") as packaged:
+            manifest = json.load(packaged.extractfile("manifest.json"))
+        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        with project_ssh(deploy) as ssh:
+            actual = deploy["remote_python"](ssh, deploy["production_identity_source"](), timeout=20)
+            if actual["build_sha"] != previous or actual["migration_version"] != package["MIGRATION"]:
+                raise RuntimeError("task_cleanup_live_baseline_changed")
+            deploy["verify_production_sha_history"](repo, previous, build)
+            observed = deploy["remote_python"](ssh, TASK_CLEANUP_FILE_PROBE, timeout=60)
+            assert_task_cleanup_module_delta(operation, manifest, observed)
+            destination = deploy["PROJECT_ROOT"] + "/config/account-upload-" + build + ".tar.gz"
+            transfer_exclusive(ssh, archive, destination)
+            source = remote_source(scripts, dict(task_cleanup=True, build=build, previous=previous, plan=plan,
+                archive_sha=digest, operation=operation, approval_sha=approval_sha))
+            stdin, stdout, stderr = ssh.exec_command(deploy["PANEL_PYTHON"] + " -B -", timeout=None)
+            stdin.write(source); stdin.channel.shutdown_write()
+            result = extract_result(stdout.read().decode())
+            if stdout.channel.recv_exit_status() or not result.get("status"):
+                raise RuntimeError("task_cleanup_formal_failure:" + json.dumps(result))
+        return dict(result, health=deploy["verify_public"](build))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--execute", action="store_true")
+    action.add_argument("--task-cleanup-node-only", action="store_true")
     action.add_argument("--amazon-cookie-session", action="store_true")
     action.add_argument("--amazon-cookie-session-frontend", action="store_true")
     action.add_argument("--inspect-crawler", action="store_true")
@@ -283,11 +385,23 @@ def main():
     parser.add_argument("--interrupted-build-sha")
     parser.add_argument("--interrupted-plan-sha256")
     parser.add_argument("--sealed-records")
+    parser.add_argument("--task-cleanup-operation")
+    parser.add_argument("--task-cleanup-operation-sha256")
+    parser.add_argument("--task-cleanup-approval-sha256")
     args = parser.parse_args()
     scripts = pathlib.Path(__file__).resolve().parent
     suffix_args = (args.interrupted_build_sha, args.interrupted_plan_sha256, args.sealed_records)
     if not (args.continue_evidence_suffix or args.recover_retired_runtime) and any(suffix_args):
         parser.error("interruption arguments require a cutover recovery action")
+    task_args = (args.task_cleanup_operation, args.task_cleanup_operation_sha256, args.task_cleanup_approval_sha256)
+    if args.task_cleanup_node_only:
+        if (not all(task_args) or not args.expected_previous_sha or not args.plan_sha256 or
+                any((args.expected_module_sha256, args.expected_scheduler_sha256, args.expected_registry_sha256))):
+            parser.error("task cleanup requires exact operation/approval/base/plan SHA bindings; no Worker flags")
+        print(json.dumps(execute_task_cleanup(scripts.parent, args.expected_previous_sha, args.plan_sha256, *task_args)))
+        return
+    if any(task_args):
+        parser.error("task cleanup inputs require --task-cleanup-node-only")
     if args.collection_intake_switch_only:
         if args.plan_sha256:
             parser.error("Intake switch release does not execute migrations")

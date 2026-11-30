@@ -25,8 +25,8 @@ class NodeOnlyInstallTest(unittest.TestCase):
             (root / name).mkdir(parents=True, exist_ok=True)
         stage.mkdir(mode=0o700)
         live, incoming = root / "backend" / REL, stage / "backend" / REL
-        live.parent.mkdir(parents=True)
-        incoming.parent.mkdir(parents=True)
+        live.parent.mkdir(parents=True, exist_ok=True)
+        incoming.parent.mkdir(parents=True, exist_ok=True)
         if not new:
             live.write_bytes(b"old\n")
         incoming.write_bytes(b"new\n")
@@ -63,6 +63,30 @@ class NodeOnlyInstallTest(unittest.TestCase):
                 rows = [json.loads(x) for x in journal.read_text().splitlines()]
                 self.assertEqual([x["phase"] for x in rows], ["prepared", "replace_intent", "replaced", "installed"])
                 self.assertNotIn("old", journal.read_text())
+
+    def test_emitted_declaration_is_a_node_package_file_not_typescript_source(self):
+        with patch.dict(globals(), REL="apps/api/dist/collection-source.d.ts"):
+            with tempfile.TemporaryDirectory(prefix="scoutops-node-overlay-") as d:
+                root = pathlib.Path(d).resolve(); stage, changes, manifest = self.fixture(root)
+                self.execute(root, stage, changes, manifest, lambda: None)
+                self.assertEqual((root / "backend" / REL).read_bytes(), b"new\n")
+
+    def test_only_three_observed_public_assets_not_runtime_environment_are_allowed(self):
+        assets = INSTALL["TASK_CLEANUP_PUBLIC_ASSETS"]
+        self.assertEqual(assets, COORD["TASK_CLEANUP_PUBLIC_ASSETS"])
+        self.assertEqual(assets, {"config/route-catalog.json", "config/env.example", "docs/openapi.yaml"})
+        for name in assets:
+            with self.subTest(name=name), patch.dict(globals(), REL=name):
+                with tempfile.TemporaryDirectory(prefix="scoutops-node-overlay-") as d:
+                    root = pathlib.Path(d).resolve(); stage, changes, manifest = self.fixture(root)
+                    self.execute(root, stage, changes, manifest, lambda: None)
+                    self.assertEqual((root / "backend" / REL).read_bytes(), b"new\n")
+        for name in ("config/product_scout.env", "config/release.env", "package-lock.json", "config/unapproved.json"):
+            with self.subTest(name=name), patch.dict(globals(), REL=name):
+                with tempfile.TemporaryDirectory(prefix="scoutops-node-overlay-") as d:
+                    root = pathlib.Path(d).resolve(); stage, changes, manifest = self.fixture(root)
+                    with self.assertRaisesRegex(RuntimeError, "path_invalid"):
+                        self.execute(root, stage, changes, manifest, self.fail)
 
     def test_fence_failure_leaves_bytes_and_stops_without_restarting(self):
         with tempfile.TemporaryDirectory(prefix="scoutops-node-overlay-") as d:

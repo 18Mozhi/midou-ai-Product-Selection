@@ -6,7 +6,10 @@ import { pathToFileURL } from "node:url";
 import { buildTaskProvenancePlan } from "../../scripts/lib/collection-task-provenance-plan.mjs";
 
 const entry = resolve("scripts/serve-task-cleanup-node-only.mjs");
-const adapter = "data:text/javascript;base64," + Buffer.from(`
+const adapter =
+  "data:text/javascript;base64," +
+  Buffer.from(
+    `
 export const readTaskCleanupNodeBoundary=async db=>{db.probes.push(db);return structuredClone(db.observed);};
 export const compileAccountRetirementProduction=async()=>({plan:{approved:true}});
 export const verifyInstalledAccountRuntime=async(db,plan,count)=>{db.receipts++;if(!plan.approved||count!=='20440')throw Error('receipt mismatch');};
@@ -15,119 +18,275 @@ export const assertTaskHistoryCompatibilityInstalled=async db=>{db.schemas++;};
 export const runCollectionTaskHistoryPurge=async(db,opts)=>{await opts.assertWritersStopped();db.actions.push(opts.mode??'retained');if(opts.mode==='purge'){db.purged=true;return {verification:{status:'matched',execution_tables_empty:9},after:{digest:db.digest,remaining:0}};}return {status:'verified_only',snapshot:{digest:db.digest,remaining:db.purged?(db.regrown?1:0):5}};};
 export const verifyTaskCleanupResult=(a,b)=>{if(a.digest!==b.digest)throw Error('retained changed');if(b.remaining!==0)throw Error('execution rows remain');};
 export const compareTaskCleanupPreservation=(a,b)=>{if(a.digest!==b.digest)throw Error('retained changed');};
-`).toString("base64");
-const substituted = new Set(["./task-cleanup-node-only-probe.mjs", "./plan-account-retirement-production.mjs",
-  "./serve-account-production-evidence-suffix.mjs", "./lib/task-compatibility-runner.mjs",
-  "./lib/collection-task-history-purge.mjs", "./lib/task-cleanup-preservation.mjs"]);
-const source = (await readFile(process.env.SCOUTOPS_TASK_SESSION_SOURCE || entry, "utf8"))
-  .replace(/from (["'])(\.[^"']+)\1/g, (_, q, rel) => "from " + JSON.stringify(substituted.has(rel)
-    ? adapter : new URL(rel, pathToFileURL(entry)).href));
+`,
+  ).toString("base64");
+const substituted = new Set([
+  "./task-cleanup-node-only-probe.mjs",
+  "./plan-account-retirement-production.mjs",
+  "./serve-account-production-evidence-suffix.mjs",
+  "./lib/task-compatibility-runner.mjs",
+  "./lib/collection-task-history-purge.mjs",
+  "./lib/task-cleanup-preservation.mjs",
+]);
+const source = (await readFile(process.env.SCOUTOPS_TASK_SESSION_SOURCE || entry, "utf8")).replace(
+  /from (["'])(\.[^"']+)\1/g,
+  (_, q, rel) =>
+    "from " +
+    JSON.stringify(substituted.has(rel) ? adapter : new URL(rel, pathToFileURL(entry)).href),
+);
 const { serveTaskCleanupSession, assertTaskCleanupStoppedBoundary } = await import(
-  "data:text/javascript;base64," + Buffer.from(source).toString("base64"));
-const pristineSchema = JSON.parse(await readFile("tests/fixtures/collection-task-provenance-schema.json", "utf8"));
-const names = ["__init__.py", "__main__.py", "completion_receipts.py", "config.py", "execution_runner.py",
-  "lease_client.py", "main_loop.py", "playwright_bridge.py", "public_http.py", "runtime_client.py", "runtime_transport.py"];
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
+);
+const pristineSchema = JSON.parse(
+  await readFile("tests/fixtures/collection-task-provenance-schema.json", "utf8"),
+);
+const names = [
+  "__init__.py",
+  "__main__.py",
+  "completion_receipts.py",
+  "config.py",
+  "execution_runner.py",
+  "lease_client.py",
+  "main_loop.py",
+  "playwright_bridge.py",
+  "public_http.py",
+  "runtime_client.py",
+  "runtime_transport.py",
+];
 function fixture() {
-  const options = { pristineSchema, expectedSchemaSha256: buildTaskProvenancePlan(pristineSchema).schema_sha256,
-    accountPlanSha: "a".repeat(64), sealedRecords: "20440", pythonHashes: Object.fromEntries(names.map(n => [n, "b".repeat(64)])),
-    identity: { python_identity: { pid: 99, start_ticks: 100 }, pause_owner: "00000000-0000-4000-8000-000000000001" } };
-  const db = { queries: [], probes: [], actions: [], receipts: 0, schemas: 0, digest: "same",
-    observed: { root: "/www/wwwroot/ai选品", observed_at: new Date().toISOString(),
-      python_identity: structuredClone(options.identity.python_identity), pause_owner: options.identity.pause_owner,
-      python_source_hashes: options.pythonHashes, python_api_loopback_4101: true, python_count: 1, python_thread_count: 1,
-      node_listener: false, python_descendants: 0, unclassified_project_processes: 0, spool_pending_files: 0,
-      spool_quarantine_files: 0, spool_temporary_files: 0, node_count: 0, worker_count: 0,
+  const options = {
+    pristineSchema,
+    expectedSchemaSha256: buildTaskProvenancePlan(pristineSchema).schema_sha256,
+    accountPlanSha: "a".repeat(64),
+    sealedRecords: "20440",
+    pythonHashes: Object.fromEntries(names.map((n) => [n, "b".repeat(64)])),
+    identity: {
+      python_identity: { pid: 99, start_ticks: 100 },
+      pause_owner: "00000000-0000-4000-8000-000000000001",
+    },
+  };
+  const db = {
+    queries: [],
+    probes: [],
+    actions: [],
+    receipts: 0,
+    schemas: 0,
+    digest: "same",
+    observed: {
+      root: "/www/wwwroot/ai选品",
+      observed_at: new Date().toISOString(),
+      python_identity: structuredClone(options.identity.python_identity),
+      pause_owner: options.identity.pause_owner,
+      python_source_hashes: options.pythonHashes,
+      python_api_loopback_4101: true,
+      python_count: 1,
+      python_thread_count: 1,
+      node_listener: false,
+      python_descendants: 0,
+      unclassified_project_processes: 0,
+      spool_pending_files: 0,
+      spool_quarantine_files: 0,
+      spool_temporary_files: 0,
+      node_count: 0,
+      worker_count: 0,
       db_connections: { node: 0, worker: 0, python: 0, unattributed: 0 },
-      intake: { schedules: 0, rules: 0, waiting: 0, in_flight: 0, browser_leased: 0, scheduler_leases: 0, profile_leases: 0 } },
+      intake: {
+        schedules: 0,
+        rules: 0,
+        waiting: 0,
+        in_flight: 0,
+        browser_leased: 0,
+        scheduler_leases: 0,
+        profile_leases: 0,
+      },
+    },
     async query(sql, args) {
       this.queries.push({ sql, args });
-      if (sql.startsWith("SELECT DATABASE()")) return [[{ db: "product_scout", version: "5.7.44", authenticated_as: "product_scout@localhost" }]];
+      if (sql.startsWith("SELECT DATABASE()"))
+        return [
+          [{ db: "product_scout", version: "5.7.44", authenticated_as: "product_scout@localhost" }],
+        ];
       if (sql.includes("GET_LOCK(")) return [[{ acquired: 1 }]];
-      if (sql.includes("IS_USED_LOCK(")) return [[{ locked: 1, other_sessions: this.otherSessions ?? 0 }]];
+      if (sql.includes("IS_USED_LOCK("))
+        return [[{ locked: 1, other_sessions: this.otherSessions ?? 0 }]];
       if (sql.includes("RELEASE_LOCK(")) return [[{ released: 1 }]];
       throw Error("unexpected SQL");
-    } };
+    },
+  };
   return { db, options, sent: [] };
 }
-async function* commands(...actions) { for (const action of actions) yield { action }; }
-const serve = (f, stream, policy) => serveTaskCleanupSession(f.db, stream, x => f.sent.push(x), f.options, policy);
+async function* commands(...actions) {
+  for (const action of actions) yield { action };
+}
+const serve = (f, stream, policy) =>
+  serveTaskCleanupSession(f.db, stream, (x) => f.sent.push(x), f.options, policy);
 
 test("same held connection verifies pristine state and releases original production lock", async () => {
-  const f = fixture(); await serve(f, commands("verify_pristine", "release"));
-  assert.deepEqual(f.sent.map(x => x.status), ["fenced", "pristine_verified", "released"]);
-  assert.ok(f.db.probes.length >= 3); assert.ok(f.db.probes.every(x => x === f.db));
-  assert.equal(f.db.queries.filter(x => x.sql.includes("GET_LOCK(")).length, 1);
-  assert.equal(f.db.queries.filter(x => x.sql.includes("RELEASE_LOCK(")).length, 1);
+  const f = fixture();
+  await serve(f, commands("verify_pristine", "release"));
+  assert.deepEqual(
+    f.sent.map((x) => x.status),
+    ["fenced", "pristine_verified", "released"],
+  );
+  assert.ok(f.db.probes.length >= 3);
+  assert.ok(f.db.probes.every((x) => x === f.db));
+  assert.equal(f.db.queries.filter((x) => x.sql.includes("GET_LOCK(")).length, 1);
+  assert.equal(f.db.queries.filter((x) => x.sql.includes("RELEASE_LOCK(")).length, 1);
   assert.deepEqual(f.db.actions, ["verify"]);
 });
 test("loaded binding cannot enable mutation; no policy defaults to verify only", async () => {
-  const f = fixture(); f.options.applyCompatibility = true;
-  await assert.rejects(serve(f, commands("verify_pristine", "apply_compatibility")), /transition_denied/);
+  const f = fixture();
+  f.options.applyCompatibility = true;
+  await assert.rejects(
+    serve(f, commands("verify_pristine", "apply_compatibility")),
+    /transition_denied/,
+  );
   assert.deepEqual(f.db.actions, ["verify"]);
 });
 test("internal explicit audited policy connects compatibility, retained checks, purge and install fence", async () => {
-  const f = fixture(), audit = [];
-  await serve(f, commands("verify_pristine", "apply_compatibility", "verify_retained", "purge", "begin_install", "assert_fence", "verify_retained", "release"),
-    { applyCompatibility: true, purgeHistory: true, audit: async x => audit.push(x), journal: {} });
+  const f = fixture(),
+    audit = [];
+  await serve(
+    f,
+    commands(
+      "verify_pristine",
+      "apply_compatibility",
+      "verify_retained",
+      "purge",
+      "begin_install",
+      "assert_fence",
+      "verify_retained",
+      "release",
+    ),
+    {
+      applyCompatibility: true,
+      purgeHistory: true,
+      audit: async (x) => audit.push(x),
+      journal: {},
+    },
+  );
   assert.deepEqual(f.db.actions, ["verify", "apply", "retained", "purge", "retained"]);
-  assert.deepEqual(audit.map(x => x.phase), ["compatibility_intent", "compatibility_verified", "purge_intent", "purged", "node_install_intent", "runtime_preservation_verified", "session_verified"]);
-  assert.ok(f.db.schemas > 0); assert.ok(f.db.receipts > 0);
+  assert.deepEqual(
+    audit.map((x) => x.phase),
+    [
+      "compatibility_intent",
+      "compatibility_verified",
+      "purge_intent",
+      "purged",
+      "node_install_intent",
+      "runtime_preservation_verified",
+      "session_verified",
+    ],
+  );
+  assert.ok(f.db.schemas > 0);
+  assert.ok(f.db.receipts > 0);
 });
 test("uncertain compatibility failure is not replayed and does not send success", async () => {
-  const f = fixture(); f.db.failApply = true;
-  await assert.rejects(serve(f, commands("verify_pristine", "apply_compatibility", "apply_compatibility"),
-    { applyCompatibility: true, audit: async () => {}, journal: {} }), /uncertain DDL/);
+  const f = fixture();
+  f.db.failApply = true;
+  await assert.rejects(
+    serve(f, commands("verify_pristine", "apply_compatibility", "apply_compatibility"), {
+      applyCompatibility: true,
+      audit: async () => {},
+      journal: {},
+    }),
+    /uncertain DDL/,
+  );
   assert.deepEqual(f.db.actions, ["verify", "apply"]);
-  assert.ok(!f.sent.some(x => x.status === "compatibility_verified"));
+  assert.ok(!f.sent.some((x) => x.status === "compatibility_verified"));
   assert.ok(f.db.queries.at(-1).sql.includes("RELEASE_LOCK("));
 });
 test("install fence requires a subsequent retained-data readback before release", async () => {
   const f = fixture();
-  await assert.rejects(serve(f, commands("verify_retained", "assert_fence", "release")), /final_readback_required/);
-  assert.ok(!f.sent.some(x => x.status === "released"));
+  await assert.rejects(
+    serve(f, commands("verify_retained", "assert_fence", "release")),
+    /final_readback_required/,
+  );
+  assert.ok(!f.sent.some((x) => x.status === "released"));
 });
 test("live boundary drift, pending callbacks and unknown sessions are rejected", async () => {
-  for (const mutate of [v => v.python_identity.pid++, v => v.pause_owner = null,
-    v => v.python_source_hashes = {}, v => v.spool_pending_files++, v => v.node_count++,
-    v => v.python_thread_count++, v => v.node_listener = true, v => v.db_connections.unattributed++,
-    v => v.intake.waiting++, v => v.observed_at = "2000-01-01T00:00:00Z"]) {
-    const f = fixture(); mutate(f.db.observed);
-    assert.throws(() => assertTaskCleanupStoppedBoundary(f.db.observed, f.options), /task_cleanup_session_/);
+  for (const mutate of [
+    (v) => v.python_identity.pid++,
+    (v) => (v.pause_owner = null),
+    (v) => (v.python_source_hashes = {}),
+    (v) => v.spool_pending_files++,
+    (v) => v.node_count++,
+    (v) => v.python_thread_count++,
+    (v) => (v.node_listener = true),
+    (v) => v.db_connections.unattributed++,
+    (v) => v.intake.waiting++,
+    (v) => (v.observed_at = "2000-01-01T00:00:00Z"),
+  ]) {
+    const f = fixture();
+    mutate(f.db.observed);
+    assert.throws(
+      () => assertTaskCleanupStoppedBoundary(f.db.observed, f.options),
+      /task_cleanup_session_/,
+    );
     await assert.rejects(serve(f, commands("verify_pristine")), /task_cleanup_session_/);
     assert.deepEqual(f.db.actions, []);
   }
-  const f = fixture(); f.db.otherSessions = 1;
+  const f = fixture();
+  f.db.otherSessions = 1;
   await assert.rejects(serve(f, commands("verify_pristine")), /fence_lost/);
 });
 test("unexpected EOF releases lock but never emits completion", async () => {
-  const f = fixture(); await assert.rejects(serve(f, commands("verify_pristine")), /transport_closed/);
-  assert.ok(!f.sent.some(x => x.status === "released"));
+  const f = fixture();
+  await assert.rejects(serve(f, commands("verify_pristine")), /transport_closed/);
+  assert.ok(!f.sent.some((x) => x.status === "released"));
 });
 test("approved full operation cannot report success after compatibility alone", async () => {
   const f = fixture();
-  await assert.rejects(serve(f, commands("verify_pristine", "apply_compatibility", "verify_retained", "release"),
-    { applyCompatibility: true, purgeHistory: true, audit: async () => {}, journal: {} }), /operation_incomplete/);
-  assert.ok(!f.sent.some(x => x.status === "released"));
+  await assert.rejects(
+    serve(f, commands("verify_pristine", "apply_compatibility", "verify_retained", "release"), {
+      applyCompatibility: true,
+      purgeHistory: true,
+      audit: async () => {},
+      journal: {},
+    }),
+    /operation_incomplete/,
+  );
+  assert.ok(!f.sent.some((x) => x.status === "released"));
 });
 test("final verification rejects execution rows growing back after a verified purge", async () => {
   const f = fixture();
   async function* stream() {
-    yield* commands("verify_pristine", "apply_compatibility", "verify_retained", "purge", "begin_install");
+    yield* commands(
+      "verify_pristine",
+      "apply_compatibility",
+      "verify_retained",
+      "purge",
+      "begin_install",
+    );
     f.db.regrown = true;
     yield* commands("verify_retained", "release");
   }
-  await assert.rejects(serve(f, stream(), { applyCompatibility: true, purgeHistory: true,
-    audit: async () => {}, journal: {} }), /execution rows remain/);
-  assert.ok(!f.sent.some(x => x.status === "released"));
+  await assert.rejects(
+    serve(f, stream(), {
+      applyCompatibility: true,
+      purgeHistory: true,
+      audit: async () => {},
+      journal: {},
+    }),
+    /execution rows remain/,
+  );
+  assert.ok(!f.sent.some((x) => x.status === "released"));
 });
 test("secondary lock-release failure does not mask unknown commit or cause replay", async () => {
-  const f = fixture(), query = f.db.query.bind(f.db);
+  const f = fixture(),
+    query = f.db.query.bind(f.db);
   f.db.failApply = "cleanup_commit_outcome_unknown_do_not_retry";
   f.db.query = (sql, args) => {
     if (sql.includes("RELEASE_LOCK(")) throw Error("secondary connection lost");
     return query(sql, args);
   };
-  await assert.rejects(serve(f, commands("verify_pristine", "apply_compatibility"),
-    { applyCompatibility: true, audit: async () => {}, journal: {} }), /cleanup_commit_outcome_unknown_do_not_retry/);
+  await assert.rejects(
+    serve(f, commands("verify_pristine", "apply_compatibility"), {
+      applyCompatibility: true,
+      audit: async () => {},
+      journal: {},
+    }),
+    /cleanup_commit_outcome_unknown_do_not_retry/,
+  );
   assert.deepEqual(f.db.actions, ["verify", "apply"]);
 });
