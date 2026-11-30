@@ -1,5 +1,6 @@
 import { createAuthRuntime } from "./bootstrap/create-auth-runtime.js";
 import { CollectionIntakeService } from "./collection-intake-service.js";
+import { Source1688Operator, withSource1688Lock } from "./source-1688-operator.js";
 import { createProviderAdapterRuntime } from "./bootstrap/create-provider-adapter-runtime.js";
 import { buildApp } from "./app.js";
 import { readFile } from "node:fs/promises";
@@ -395,6 +396,40 @@ const app = buildApp({
   },
   collectionIntake: {
     service: new CollectionIntakeService(pool),
+    authorization,
+    auth: localAuth,
+    secureCookie: config.nodeEnv === "production",
+    webOrigin: config.app.webOrigin,
+    accountReadRehearsal: crawlerWritesIsolated,
+  },
+  source1688: {
+    service: new Source1688Operator({
+      token: config.providerAdapters.lan1688Token,
+      secret: config.security.sessionSecret,
+      root: join(config.storage.runtimeTempRoot, "source-1688-operator"),
+      audit: async (e) => {
+        try {
+          await new MySqlAuditRepository(pool).append(e);
+        } catch (error) {
+          if ((error as { code?: string }).code !== "ER_DUP_ENTRY") throw error;
+          const [rows] = await pool.query(
+            "SELECT actor_id,action,resource_id FROM platform_audit_events WHERE id=?",
+            [e.id],
+          );
+          const saved = (
+            rows as Array<{ actor_id: string; action: string; resource_id: string }>
+          )[0];
+          if (
+            !saved ||
+            saved.actor_id !== e.actor_id ||
+            saved.action !== e.action ||
+            saved.resource_id !== e.resource_id
+          )
+            throw error;
+        }
+      },
+      exclusive: (run) => withSource1688Lock(pool, run),
+    }),
     authorization,
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",

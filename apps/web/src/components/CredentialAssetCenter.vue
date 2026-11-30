@@ -24,7 +24,6 @@ import {
 import UiStatePanel from "./UiStatePanel.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import AmazonCookieSessionControl from "./AmazonCookieSessionControl.vue";
-import { source1688ConsoleUrl } from "../source-1688-operator-action";
 import ResponsiveDataView from "./ResponsiveDataView.vue";
 import "../credential-assets.css";
 import "../credential-login.css";
@@ -1113,17 +1112,6 @@ onActivated(() => {
           <small>明文回显</small><strong>0</strong><span>页面无法读取原始密码或登录状态</span>
         </article>
       </div>
-      <article v-if="simplified" class="credential-empty" aria-label="1688 Cookie 与验证">
-        <h3>1688 Cookie 与人工验证</h3>
-        <p>
-          当前 1688 实际采集使用星星共享节点。请在那里更新 Cookie 或手动验证，本页的 Amazon Cookie
-          不会影响 1688。
-        </p>
-        <a :href="source1688ConsoleUrl" target="_blank" rel="noopener noreferrer"
-          >打开 1688 Cookie 维护与人工验证 ↗</a
-        >
-        <p>进入后选择“节点 → 对应采集节点的 Cookie 按钮”。</p>
-      </article>
       <button
         v-if="providers.some((p) => p.code === 'amazon_product')"
         type="button"

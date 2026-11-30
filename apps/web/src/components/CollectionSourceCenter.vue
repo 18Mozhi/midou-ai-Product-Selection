@@ -372,11 +372,9 @@ onBeforeUnmount(() => {
         <p class="source-reason">{{ reason(s) }}</p>
         <div class="source-actions">
           <template v-if="canManage && s.code === '1688_search'"
-            ><a :href="source1688ConsoleUrl" target="_blank" rel="noopener noreferrer"
-              >更新 1688 Cookie ↗</a
-            ><a :href="source1688ConsoleUrl" target="_blank" rel="noopener noreferrer"
-              >1688 人工验证 ↗</a
-            ></template
+            ><RouterLink to="/platform-admin/credentials?provider_code=1688_search"
+              >更新 1688 Cookie</RouterLink
+            ><RouterLink :to="source1688ConsoleUrl">1688 人工验证</RouterLink></template
           >
           <template v-else-if="canManage && s.code === 'amazon_product'"
             ><RouterLink

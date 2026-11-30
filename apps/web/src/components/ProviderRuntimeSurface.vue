@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from "vue";
+import { computed, defineAsyncComponent } from "vue";
+import { useRoute } from "vue-router";
 import CollectionNavigation from "./CollectionNavigation.vue";
 
 const Alibaba1688AcceptanceCenter = defineAsyncComponent(
   () => import("./Alibaba1688AcceptanceCenter.vue"),
 );
 const CredentialAssetCenter = defineAsyncComponent(() => import("./CredentialAssetCenter.vue"));
+const Source1688Operations = defineAsyncComponent(() => import("./Source1688Operations.vue"));
+const route = useRoute(),
+  selected1688 = computed(() => route.query.provider_code === "1688_search");
 const ProviderAdapterCenter = defineAsyncComponent(() => import("./ProviderAdapterCenter.vue"));
 const ProviderRegistry = defineAsyncComponent(() => import("./ProviderRegistry.vue"));
 const ProviderSourceCenter = defineAsyncComponent(() => import("./ProviderSourceCenter.vue"));
@@ -16,11 +20,27 @@ defineProps<{ apiBaseUrl: string; routePath: string; capabilities: string[] }>()
 <template>
   <section class="provider-runtime-surface">
     <CollectionNavigation :route-path="routePath" :capabilities="capabilities" />
-    <CredentialAssetCenter
-      v-if="routePath === '/platform-admin/credentials'"
-      :api-base-url="apiBaseUrl"
-      simplified
-    />
+    <section v-if="routePath === '/platform-admin/credentials'">
+      <nav class="provider-runtime-tabs" aria-label="选择 Cookie 来源">
+        <RouterLink
+          to="/platform-admin/credentials?provider_code=amazon_product"
+          :aria-current="!selected1688 ? 'page' : undefined"
+          >Amazon Cookie</RouterLink
+        >
+        <RouterLink
+          to="/platform-admin/credentials?provider_code=1688_search"
+          :aria-current="selected1688 ? 'page' : undefined"
+          >1688 Cookie</RouterLink
+        >
+      </nav>
+      <Source1688Operations
+        v-if="selected1688 && capabilities.includes('platform:superadmin')"
+        :api-base-url="apiBaseUrl"
+        mode="cookies"
+      />
+      <p v-else-if="selected1688">请由超级管理员更新采集登录状态。</p>
+      <CredentialAssetCenter v-else :api-base-url="apiBaseUrl" simplified />
+    </section>
     <ProviderSourceCenter
       v-else-if="routePath === '/platform-admin/providers/sources'"
       :api-base-url="apiBaseUrl"

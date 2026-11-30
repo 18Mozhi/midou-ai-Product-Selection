@@ -1,4 +1,5 @@
-export const source1688ConsoleUrl = "https://xingxing.medouai.com/#/adminDashboard";
+export const source1688ConsoleUrl =
+  "/platform-admin/collection/browser-runtime?provider_code=1688_search";
 const nodeConsole = source1688ConsoleUrl;
 const verification = new Set(["captcha", "blocked_captcha", "verification_required"]);
 const login = new Set(["login_required", "login_expired", "session_expired", "blocked_login"]);
@@ -41,18 +42,18 @@ export function source1688OperatorAction(source: {
   if (error && verification.has(error))
     return {
       title: "需要人工过验证码",
-      instruction: `${origin}遇到验证码或设备验证，不等于登录失效。进入共享采集节点的「节点 → 对应采集节点的 Cookie 按钮」查看当前会话并亲自完成；然后回本页重跑健康检查。`,
+      instruction: `${origin}遇到验证码或设备验证，不等于登录失效。在本平台打开 1688 人工验证，选择同一账号后亲自处理；完成后回来源页重跑健康检查。`,
       link: nodeConsole,
-      label: "打开星星采集节点管理",
-      external: true,
+      label: "在本平台处理 1688",
+      external: false,
     };
   if (error && login.has(error))
     return {
       title: "需要重新登录",
-      instruction: `${origin}遇到节点的 1688 登录会话失效。进入共享采集节点的「节点 → 对应采集节点的 Cookie 按钮」重新登录，再回本页重跑健康检查。`,
+      instruction: `${origin}遇到节点的 1688 登录会话失效。在本平台更新该账号的 1688 Cookie 或打开人工验证重新登录，再回来源页重跑健康检查。`,
       link: nodeConsole,
-      label: "打开星星采集节点管理",
-      external: true,
+      label: "在本平台处理 1688",
+      external: false,
     };
   if (error === "rate_limited")
     return {

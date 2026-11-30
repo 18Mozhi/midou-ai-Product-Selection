@@ -108,13 +108,16 @@ for (const operatorRole of ["admin", "operator"]) {
               }));
               b.onLoad({ filter: /\.vue$/ }, async ({ path }) => {
                 const selected =
-                  path.endsWith("CollectionRuntimeSurface.vue") &&
-                  process.env.SCOUTOPS_OWNED_COLLECTION_SURFACE
-                    ? process.env.SCOUTOPS_OWNED_COLLECTION_SURFACE
-                    : path.endsWith("CollectionTaskCenter.vue") &&
-                        process.env.SCOUTOPS_OWNED_COLLECTION_TASK_CENTER
-                      ? process.env.SCOUTOPS_OWNED_COLLECTION_TASK_CENTER
-                      : path;
+                  path.endsWith("CredentialAssetCenter.vue") &&
+                  process.env.SCOUTOPS_OWNED_CREDENTIAL_SOURCE
+                    ? process.env.SCOUTOPS_OWNED_CREDENTIAL_SOURCE
+                    : path.endsWith("CollectionRuntimeSurface.vue") &&
+                        process.env.SCOUTOPS_OWNED_COLLECTION_SURFACE
+                      ? process.env.SCOUTOPS_OWNED_COLLECTION_SURFACE
+                      : path.endsWith("CollectionTaskCenter.vue") &&
+                          process.env.SCOUTOPS_OWNED_COLLECTION_TASK_CENTER
+                        ? process.env.SCOUTOPS_OWNED_COLLECTION_TASK_CENTER
+                        : path;
                 const { descriptor } = parse(await readFile(selected, "utf8"), { filename: path });
                 const id = "owned-" + createHash("sha256").update(path).digest("hex").slice(0, 10);
                 const script = compileScript(descriptor, { id, inlineTemplate: true });
@@ -308,7 +311,7 @@ for (const operatorRole of ["admin", "operator"]) {
           0,
         );
         assert.equal(
-          await page.getByRole("link", { name: "更新 1688 Cookie ↗", exact: true }).count(),
+          await page.getByRole("link", { name: "更新 1688 Cookie", exact: true }).count(),
           0,
         );
         assert.equal(
@@ -325,15 +328,13 @@ for (const operatorRole of ["admin", "operator"]) {
 
       assert.equal(
         await page
-          .getByRole("link", { name: "更新 1688 Cookie ↗", exact: true })
+          .getByRole("link", { name: "更新 1688 Cookie", exact: true })
           .getAttribute("href"),
-        "https://xingxing.medouai.com/#/adminDashboard",
+        "/platform-admin/credentials?provider_code=1688_search",
       );
       assert.equal(
-        await page
-          .getByRole("link", { name: "1688 人工验证 ↗", exact: true })
-          .getAttribute("target"),
-        "_blank",
+        await page.getByRole("link", { name: "1688 人工验证", exact: true }).getAttribute("href"),
+        "/platform-admin/collection/browser-runtime?provider_code=1688_search",
       );
       await page
         .getByRole("article", { name: "Amazon 商品页面", exact: true })
@@ -376,7 +377,14 @@ for (const operatorRole of ["admin", "operator"]) {
         await page
           .getByRole("link", { name: "打开 1688 Cookie 与人工验证 ↗", exact: true })
           .count(),
-        1,
+        0,
+      );
+      assert.equal(
+        await page
+          .getByRole("navigation", { name: "选择验证来源" })
+          .getByRole("link", { name: "1688 人工验证", exact: true })
+          .getAttribute("href"),
+        "/platform-admin/collection/browser-runtime?provider_code=1688_search",
       );
       await page.getByRole("link", { name: "任务与进度", exact: true }).click();
       await page.getByRole("button", { name: /查看各来源进度/ }).click();

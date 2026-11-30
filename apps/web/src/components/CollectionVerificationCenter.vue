@@ -1,23 +1,35 @@
 <script setup lang="ts">
+import { computed, defineAsyncComponent } from "vue";
+import { useRoute } from "vue-router";
 import CrawlerCaptchaHandoff from "./CrawlerCaptchaHandoff.vue";
-import { source1688ConsoleUrl } from "../source-1688-operator-action";
-defineProps<{ apiBaseUrl: string }>();
+const Source1688Operations = defineAsyncComponent(() => import("./Source1688Operations.vue"));
+defineProps<{ apiBaseUrl: string; capabilities?: string[] }>();
+const route = useRoute(),
+  selected1688 = computed(() => route.query.provider_code === "1688_search");
 </script>
 <template>
   <section class="collection-verification">
     <h1>人工验证</h1>
     <p>只在出现验证码或登录失效时处理对应来源；没有验证会话不代表采集已恢复。</p>
-    <section class="verification-source" aria-label="1688 人工验证">
-      <h2>1688：在采集节点处理</h2>
-      <p>
-        实际采集使用星星共享节点的登录状态。进入“节点 → 对应采集节点的 Cookie 按钮”，更新
-        Cookie、重新登录或手动过验证码。
-      </p>
-      <a :href="source1688ConsoleUrl" target="_blank" rel="noopener noreferrer"
-        >打开 1688 Cookie 与人工验证 ↗</a
+    <nav class="provider-runtime-tabs" aria-label="选择验证来源">
+      <RouterLink
+        to="/platform-admin/collection/browser-runtime?provider_code=amazon_product"
+        :aria-current="!selected1688 ? 'page' : undefined"
+        >Amazon 人工验证</RouterLink
       >
-    </section>
-    <section class="verification-source" aria-label="Amazon 人工验证">
+      <RouterLink
+        to="/platform-admin/collection/browser-runtime?provider_code=1688_search"
+        :aria-current="selected1688 ? 'page' : undefined"
+        >1688 人工验证</RouterLink
+      >
+    </nav>
+    <Source1688Operations
+      v-if="selected1688 && capabilities?.includes('platform:superadmin')"
+      :api-base-url="apiBaseUrl"
+      mode="verification"
+    />
+    <p v-else-if="selected1688">请由超级管理员接管人工验证。</p>
+    <section v-else class="verification-source" aria-label="Amazon 人工验证">
       <h2>Amazon：处理下方真实验证会话</h2>
       <p>
         登录失效请先更新 Amazon
