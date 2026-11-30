@@ -10273,5 +10273,19 @@
     "docs/collection-task-provenance-migration.md"
   ],
   "contract": "Offline candidatev6 adds fourth whole-browser-reference mismatch assertion;exact live/history task-query-job pairing,provider,retained artifact/task/query/file account and reason,asset native owner/category/size/SHA.Independent native file schema precondition rejects absent/partial/invalid metadata;after-purge predicate rejects retained owner or surviving-parent conflicts.Original-field fingerprints and actual bytes remain separate mandatory gates;metadata/predicate tests are not live acceptance.Production executable false,deletion statements empty;no API/config/dependency/DB/restart/publication."
+},
+  "taskCleanupPreservationFingerprint20261130": {
+  "sourceFiles": [
+    "scripts/lib/task-cleanup-preservation.mjs",
+    "scripts/lib/collection-task-provenance-plan.mjs",
+    "scripts/verify-account-evidence-files.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Internal post-compatibility/pre-purge versus post-purge fingerprint:all BASE TABLES and all retained columns,only fixed nine execution-row contents excluded and17 proven live FK expressions canonicalized to immutable history IDs;account/provider/history_chain/result/payload/audit/file bytes remain checked.Original composite PK keyset batching250;no PK/prefix index or partial backfill fails closed.Actual evidence file owner,path,size,SHA and preexisting-deleted-missing observation recorded;no payload or row IDs returned.Preservation matching does not prove deletion:verifyTaskCleanupResult additionally requires nine actual execution counts zero.Dedicated idle readonly connection and independently enforced whole-project fence mandatory,fresh fence check after rollback.Not pre-DDL preservation,MySQL/performance/live acceptance or an authorized executor.No CLI,dependency,API,config,release,restart,DB write or purge."
 }
 }

@@ -37,6 +37,20 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 ## 证据读取兼容的本地验证
 
+### 兼容回填完成后、任务清理前后的保全指纹
+
+新增内部库 `scripts/lib/task-cleanup-preservation.mjs`，不注册 CLI、数据库客户端或自动执行入口。它只能使用调用方提供的**独立空闲只读连接**和覆盖全项目写入方的停写围栏；不能传入正在执行写事务的连接，否则 MySQL 的 START TRANSACTION 可能提交已有事务。围栏由正式协调器独立维护，本库的回调不是授权，也不能代替排空、权限或维护窗口确认。无法围住所有写入方时拒绝执行，不擅自停止 Python 或其他服务。
+
+`captureTaskCleanupPreservation(connection, { evidenceRoot, assertFence })` 在兼容字段已经安装且回填核验后采样。它枚举本库全部 BASE TABLE，仅排除固定九张执行表的**行内容**，其他表的全部字段均参与服务端行哈希，包括账号、Provider、history_chain、归属、业务结果、任务和历史审计；不会按关键词忽略新增业务表。必须有完整非前缀主键，按原主键做每页 250 行的键集分页，复合主键同样适用。唯一规范化是已确认的 17 条活动外键用 COALESCE(活动编号,历史编号) 表达；历史字段本身照原字节参与，活动编号与历史编号冲突直接拒绝。不忽略任何其他字段或新增快照。
+
+另对全部 evidence 类文件检查留存账号归属、原生账号、有效归属理由、实际路径、字节数与 SHA。旧组织路径仍走原严格校验；账号路径走独立账号校验入口。已逻辑删除且采样前就缺失的文件明确记为 `preexisting_deleted_missing`，不称作已验证或恢复；若清理前存在、清理后消失，观测指纹改变，仍拒绝。正常文件缺失、篡改、路径或归属错误均阻断。
+
+`compareTaskCleanupPreservation(before, after)` 只证明保留数据相同，不代表任务已删除；`verifyTaskCleanupResult(before, after)` 还要求快照内九张执行表的实际计数全部为零。完整表集合、列元数据、主键、会话设置、保留行、文件观测任一变化均拒绝，不允许用“数据没变”代替真正清空队列。结果只返回哈希、表名和计数，不返回原文、Cookie、行 ID 或文件路径。
+
+只读事务结束并 ROLLBACK 后，才再次从新视图验证停写围栏，避免在同一个 REPEATABLE READ 快照中漏看围栏丢失。清理验收指纹期间不得新增业务/审计行；新增清理回执须在该保全核验之后由正式协调器按获批事务边界追加，不改原审计。本库没有删除、迁移或授权能力，不能直接作为正式执行器。
+
+验证：`node --test tests/unit/task-cleanup-preservation.test.mjs`。实际内存 SQL、复合主键跨页、独立文件字节及篡改用例证明清理专用合同；对照旧账号迁移指纹，确认不能复用其“忽略账号/history_chain、保留 collection_tasks”的不同目的。SQLite 只适配元数据、事务、MySQL 哈希函数及 `<=>`/BINARY 方言，不代表 MySQL 5.7 执行、性能、全库实际主键或正式文件验收。还须单独验证**安装兼容字段前后**的原数据不变；本节快照从兼容回填完成后开始，不冒称覆盖前置 DDL。候选 v6 仍禁止正式执行。
+
 ### 浏览器证据归属与引用门禁（候选 v6）
 
 原候选仅校验原始证据、逐任务证据关联和找货三组归属，未覆盖浏览器附件与文件。v6 在 `post_backfill_lineage_assertions` 追加第四项：原 task/subquery/job 三个活动编号必须与历史编号相同，原子查询和浏览器作业必须对应同任务、Provider；附件、任务、子查询和文件的留存归属必须同账号且归属理由有效，文件原生账号、类别、大小、SHA 必须对应。查询从全部浏览器附件计数，不通过 INNER JOIN 把异常附件静默过滤掉。
