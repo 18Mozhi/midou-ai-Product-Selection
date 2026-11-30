@@ -13,6 +13,17 @@ ROOT = Path(__file__).resolve().parents[2]
 C = runpy.run_path(str(ROOT / "scripts/baota-amazon-cookie-release.py"))
 
 class CookieReleaseTest(unittest.TestCase):
+    def test_account_directory_is_allowed_only_for_static_release(self):
+        names = ["apps/web/src/platform-user-directory.ts",
+                 "apps/web/src/components/PlatformAccountCenter.vue",
+                 "apps/web/src/components/PlatformAccountDirectoryFilters.vue",
+                 "apps/web/src/components/PlatformUserDetailDialog.vue"]
+        C["validate_changes"](names, frontend_only=True)
+        with self.assertRaisesRegex(RuntimeError, "unrelated_runtime_change"):
+            C["validate_changes"](names)
+        with self.assertRaisesRegex(RuntimeError, "unrelated_runtime_change"):
+            C["validate_changes"](names + ["apps/worker/src/index.ts"], frontend_only=True)
+
     def test_exact_scope_and_source_recipe(self):
         self.assertEqual(len(C["BASE_HASHES"]), 10)
         self.assertEqual(sum(v is None for v in C["BASE_HASHES"].values()), 2)

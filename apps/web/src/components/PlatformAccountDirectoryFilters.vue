@@ -70,7 +70,8 @@ const emit = defineEmits<{
       <label v-if="props.adminListRoute" class="admin-filter-field">
         <span>账号状态</span>
         <select v-model="status" :aria-label="props.statusLabel">
-          <option value="">全部状态</option>
+          <option value="">日常账号（仅启用）</option>
+          <option value="all">全部普通账号（含历史）</option>
           <option value="active">正常使用</option>
           <option value="disabled">已停用</option>
         </select>
@@ -97,11 +98,15 @@ const emit = defineEmits<{
         <small id="p39-status-help">“已停用”和“已停用组织”是不同的筛选值。</small>
       </label>
       <select v-else v-model="status" :aria-label="props.statusLabel">
-        <option value="">全部状态</option>
+        <option value="">{{ props.tab === "users" ? "日常账号（仅启用）" : "全部状态" }}</option>
+        <option v-if="props.tab === 'users'" value="all">全部普通账号（含历史）</option>
         <option value="active">正常使用</option>
         <option v-if="!props.organizationListRoute" value="disabled">已停用</option>
         <option v-if="props.tab === 'organizations'" value="archived">已停用组织</option>
       </select>
+      <small v-if="props.tab === 'users' || props.adminListRoute">
+        日常只显示启用的普通账号；历史记录请选择“已停用”或“全部普通账号”。采集系统身份默认隐藏，输入完整邮箱可查询。
+      </small>
       <div
         :class="{
           'admin-filter-actions': props.adminListRoute,

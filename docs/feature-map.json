@@ -10032,5 +10032,32 @@
     "contract": "User-authorized administrator login-cookie mode is explicit and isolated from the original anonymous profile. Existing encrypted assets, fixed configured Amazon profile, key_rotation:manage, Origin, idempotency, versions and lease guards govern binding; no profile discovery/fallback, circuit restore or task replay. Source/owner/terms guards retained. Claimed credential kind derives trusted private session mode for both Python and browser health/collection; old queued requests remain compatible. Login/expired/captcha/ZIP guards retained, no signed-in address mutation. Cookie evidence excludes account navigation/delivery PII and crops genuine content pixels. No DB migration, production mutation, new dependency/env, TLS/whitelist/concurrency change or AI management. Local tests are not real source acceptance; no release/restart.",
     "amazonCookieImportEntry": "Dedicated Amazon entry selects amazon_product; public_page Amazon is explicitly included in import options without changing provider access mode. Cookie-only import saves an asset and request receipt, never a new profile or automatic activation. Original fixed-profile confirmation and four-check recovery remain mandatory. Other provider save flow unchanged; static-only release, no restart/config/schema change.",
     "credentialKindValueFix": "Generic credential type options bind their internal enum; Cookie display label never becomes wire kind. Frontend-only coordinator skips Node installation/claims/restart, verifies installed Cookie module hashes, then publishes static assets only."
+  },
+  "platformUserDirectoryCleanup20261130": {
+    "sourceFiles": [
+      "apps/web/src/platform-user-directory.ts",
+      "apps/web/src/components/PlatformAccountCenter.vue",
+      "apps/web/src/components/PlatformAccountDirectoryFilters.vue",
+      "apps/web/src/components/PlatformUserDetailDialog.vue",
+      "scripts/baota-amazon-cookie-release.py"
+    ],
+    "pageRoutes": [
+      "/platform-admin/users",
+      "/platform-admin/admins"
+    ],
+    "apiRoutes": [
+      "GET /api/v1/platform/accounts",
+      "POST /api/v1/platform/accounts/users/{userId}/status"
+    ],
+    "testFiles": [
+      "tests/unit/platform-user-directory.test.mjs",
+      "tests/integration/platform-account-directory-cleanup.test.mjs",
+      "tests/unit/test_baota_amazon_cookie_release.py"
+    ],
+    "docs": [
+      "docs/platform-account-cleanup.md",
+      "docs/openapi.yaml"
+    ],
+    "contract": "User-authorized disable, not hard-delete: preserve owner, historical ownership and audit; preserve both named runtime identities unchanged and hide them from everyday people lists. Default directory shows active human accounts; disabled/all history remains explicit and exact system-email search remains available. UI-only all is omitted from API status. Pending/locked disable action must not activate the account. Existing audited status API revokes sessions; no schema/env/dependency/backend/Python/concurrency/circuit changes. Four extra web files permitted only by static-only release, never Node installer."
   }
 }

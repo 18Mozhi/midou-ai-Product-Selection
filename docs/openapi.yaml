@@ -6279,7 +6279,7 @@ paths:
   /platform/accounts:
     get:
       summary: Read novice-facing organization, user and platform-admin management data
-      description: Requires platform:superadmin. Returns factual account metadata only and never returns password hashes, session tokens or credentials.
+      description: Requires platform:superadmin. Returns factual account metadata only and never returns password hashes, session tokens or credentials. The everyday user/admin UI shows active human accounts by default; disabled/history records remain available and configured system identities are hidden until exact email lookup. UI-only all omits the status parameter; API status and authorization semantics are unchanged.
       security: [{ HttpOnlySession: [] }]
       parameters:
         - { name: query, in: query, schema: { type: string, maxLength: 120 } }

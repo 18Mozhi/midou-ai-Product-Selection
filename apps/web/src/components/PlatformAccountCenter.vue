@@ -10,6 +10,7 @@ import { usePlatformOrganizationDetailState } from "../use-platform-organization
 import { useUserCreationOwner } from "../use-user-creation-owner";
 import type { AccountData, AccountTab, MembershipInput } from "../platform-account-types";
 import AppIcon from "./AppIcon.vue";
+import { directoryUsers, nextUserLoginStatus } from "../platform-user-directory";
 const OrganizationCreationWizard = defineAsyncComponent(
   () => import("./OrganizationCreationWizard.vue"),
 );
@@ -158,9 +159,11 @@ watch(
 const rows = computed(() =>
     tab.value === "organizations"
       ? (data.value?.organizations ?? [])
-      : tab.value === "users"
-        ? (data.value?.users ?? [])
-        : (data.value?.admins ?? []),
+      : directoryUsers(
+          tab.value === "users" ? (data.value?.users ?? []) : (data.value?.admins ?? []),
+          status.value,
+          query.value,
+        ),
   ),
   organizationListRoute = computed(
     () => props.routePath === "/platform-admin/organizations" && tab.value === "organizations",
@@ -307,7 +310,7 @@ async function loadAccounts(ownsResult?: () => boolean): Promise<boolean> {
   try {
     const p = new URLSearchParams();
     if (requestedQuery) p.set("query", requestedQuery);
-    if (requestedStatus) p.set("status", requestedStatus);
+    if (requestedStatus && requestedStatus !== "all") p.set("status", requestedStatus);
     const accountResponse = await request<AccountData>(`/platform/accounts?${p}`, {
       signal: controller.signal,
     });
@@ -444,13 +447,14 @@ function cancelReason() {
 }
 async function toggleUser(item: any) {
   const isCurrent = captureDetailAction();
-  askReason(item.status === "active" ? "停用用户并撤销会话" : "恢复用户", async (why) => {
+  const nextStatus = nextUserLoginStatus(item.status);
+  askReason(nextStatus === "disabled" ? "停用用户并撤销会话" : "恢复用户", async (why) => {
     if (!isCurrent()) return;
     if (
       await write(
         `/platform/accounts/users/${item.id}/status`,
         {
-          status: item.status === "active" ? "disabled" : "active",
+          status: nextStatus,
           reason: why,
         },
         "POST",
@@ -462,7 +466,7 @@ async function toggleUser(item: any) {
         (row) => row.id === item.id,
       );
       detailSuccess.value =
-        item.status === "active" ? "账号已停用，活动会话已撤销。" : "账号已恢复登录。";
+        nextStatus === "disabled" ? "账号已停用，活动会话已撤销。" : "账号已恢复登录。";
       if (updated && detailOpen.value) await openUserDetail(updated, true);
     }
   });

@@ -16,7 +16,7 @@ BASE_HASHES = {'apps/api/dist/amazon-public-browser-health.js': '7969cb57ac7b6c9
 
 PROTECTED_HASHES = {'backend/packages/playwright-crawler/dist/amazon-delivery-context.js': '94a06bae3395056e8a438cc9cee2f380c759f72ffe5b9bcdefa48a969a7fd306', 'backend/packages/playwright-crawler/dist/public-http-transport.js': '8414c831da0ef0409212157028c69d9d78ad6cea4a58633b25edc15739c733e1', 'backend/packages/provider-sources/dist/index.js': '26d4531235632a1fcb837020a80b061d10fdfffc778a3a67e37751d8a1a77354', 'backend/apps/worker/dist/queue-scheduler.js': '7593ebd43e2da78148de0342b1c41c3e7a20df7057619d88bad9120c19849c58', 'backend/apps/worker/dist/worker-queue-registry.js': '81a51e4891a38f0d040fe44ba64a393f16f467244e16921b4b16d98759178785', 'backend/apps/worker/dist/trend-projection-account-queue.js': '5d46cfb0a50aac48b7c5893d64fa7ce3dc6a4ecc4d3c14694653d12dd0f0cbea', 'python/scoutops_crawler/public_http.py': 'efcf9127fbb85a648d9e59128dcf929727d012b566f72bc3e29eb24ffe32d7e2'}
 
-def validate_changes(names):
+def validate_changes(names, frontend_only=False):
     exact = {n.replace("/dist/", "/src/").removesuffix(".js") + ".ts"
              for n in BASE_HASHES if not n.startswith("scripts/")}
     exact |= {"scripts/run-playwright-crawler.mjs", "config/env.example",
@@ -25,6 +25,11 @@ def validate_changes(names):
               "apps/web/src/components/CredentialAssetCenter.vue",
               "scripts/deploy-account-baota.py", "scripts/baota-account-trend-release.py",
               "scripts/baota-account-static-release.py", "scripts/baota-amazon-cookie-release.py"}
+    if frontend_only:
+        exact |= {"apps/web/src/platform-user-directory.ts",
+                  "apps/web/src/components/PlatformAccountCenter.vue",
+                  "apps/web/src/components/PlatformAccountDirectoryFilters.vue",
+                  "apps/web/src/components/PlatformUserDetailDialog.vue"}
     if any(n not in exact and not n.startswith(("docs/", "tests/")) for n in names):
         raise RuntimeError("account_release_cookie_unrelated_runtime_change")
 
@@ -119,7 +124,9 @@ def publish(repo, deploy, ssh_connection, transfer, frontend_only=False):
         git("ls-remote", "--exit-code", "origin", "refs/heads/main") != sha + "\trefs/heads/main"):
         raise RuntimeError("account_release_cookie_requires_clean_approved_main")
     deploy["verify_production_sha_history"](repo, RUNTIME_BASE, sha)
-    validate_changes(git("diff", "--name-only", SOURCE_BASE, sha).splitlines())
+    def validate(names):
+        return validate_changes(names, frontend_only=frontend_only)
+    validate(git("diff", "--name-only", SOURCE_BASE, sha).splitlines())
     manifest = manifest_for(repo, sha)
     if git("rev-parse", "HEAD") != sha or git("status", "--porcelain"):
         raise RuntimeError("account_release_cookie_source_changed")
@@ -152,5 +159,5 @@ print("SCOUTOPS_RESULT="+json.dumps(result))
     static = runpy.run_path(str(scripts / "baota-account-static-release.py"))
     front = static["deploy_static"](repo, RUNTIME_BASE, deploy, ssh_connection, transfer,
         {"administrator_cookie": {n: v[2] for n,v in manifest.items()},
-         "validate": validate_changes, "source_base": SOURCE_BASE})
+         "validate": validate, "source_base": SOURCE_BASE})
     return {"status": bool(front.get("status")), "node": installed, "frontend": front}

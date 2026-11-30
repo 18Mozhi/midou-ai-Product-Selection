@@ -209,7 +209,7 @@ function scrollToSection(section: "memberships" | "roles" | "security") {
             :disabled="busy"
             @click="$emit('toggleStatus', selected)"
           >
-            {{ selected?.status === "active" ? "停用登录" : "恢复登录" }}
+            {{ selected?.status === "disabled" ? "恢复登录" : "停用登录" }}
           </button>
           <button type="button" :disabled="busy" @click="$emit('resetPassword', selected)">
             强制改密
