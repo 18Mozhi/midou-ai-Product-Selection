@@ -10386,5 +10386,19 @@
     "docs/collection-task-history-purge.md"
   ],
   "contract": "Internal post-compatibility component only,no CLI/HTTP/runtime registration.Caller must separately authorize/stop every writer,pin original schema/source,audit intent,and own existing production lock;default verify reads no deletion.Explicit purge validates actual fixed17+12 FK graph,InnoDB/FK-checks,history columns/triggers/indexes,disabled intake/drained work and original lineage assertions;one transaction fingerprints retained DB/files before and after fixed9-table child-first deletion,detaches RESTRICT replay self-link,checks counts and emptiness before COMMIT.Any precommit failure rolls back;lost COMMIT ack remains unknown,no auto retry.No DDL/migration coordinator implementation or formal execution in this stage;candidatev6 false/empty unchanged.No production action,Python/1688/concurrency/source recovery/dead-letter replay."
+},
+  "collectionTaskCompatibilityRunner20261201": {
+  "sourceFiles": [
+    "scripts/lib/task-compatibility-runner.mjs",
+    "scripts/lib/collection-task-history-purge.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-compatibility-runner.test.mjs",
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-compatibility-runner.md"
+  ],
+  "contract": "Local internal fixed70-statement compatibility runner,verify default,no external SQL or runtime/CLI registration.Requires original source/schema pin,real stopped-writer coordinator and existing lock/native25/disabled drained intake;fresh original metadata and TRIGGER visibility,all metadata transitions compiled before DDL,original before/after DB/file hashes.Exclusive0600 JSONL append/fsync/readback logs started/verified;executeMigrationStatement retries disabled;every step exact live metadata readback.No auto replay partial/completed runs,no DDL rollback claim,no automatic purge.Candidatev6 false/empty and production untouched.RealMySQL5.7/catalog normalization/permission/lock/capacity and Node-only coordinator acceptance still pending;no Python/1688/AI/concurrency/source recovery/dead-letter replay."
 }
 }

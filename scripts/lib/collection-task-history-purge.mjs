@@ -113,7 +113,7 @@ const count = (value, code) => {
   return n;
 };
 
-async function assertInstalled(db, plan, pristine) {
+export async function assertTaskHistoryWritersDrained(db) {
   const [cutover] = await db.query(
     "SELECT primary_account_id FROM account_ownership_cutover WHERE slot='current' AND contract_version=25",
   );
@@ -122,6 +122,19 @@ async function assertInstalled(db, plan, pristine) {
     !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(cutover[0]?.primary_account_id ?? "")
   )
     throw Error("task_purge_native_account_mode_required");
+  const [[drain]] = await db.query(`SELECT
+    (SELECT COUNT(*) FROM automatic_source_schedules WHERE is_enabled=1) schedules,
+    (SELECT COUNT(*) FROM trend_monitoring_rules WHERE status='enabled') rules,
+    (SELECT COUNT(*) FROM collection_tasks WHERE status IN ('queued','scheduled','leased','running','parsing','validating','persisted') OR (lease_token_hash IS NOT NULL AND lease_expires_at>UTC_TIMESTAMP(3))) active_tasks,
+    (SELECT COUNT(*) FROM browser_collection_jobs WHERE status='leased' OR (lease_token_hash IS NOT NULL AND lease_expires_at>UTC_TIMESTAMP(3))) active_browser,
+    (SELECT COUNT(*) FROM crawler_scheduler_leases WHERE expires_at>UTC_TIMESTAMP(3)) active_leases`);
+  for (const field of ["schedules", "rules", "active_tasks", "active_browser", "active_leases"])
+    if (count(drain?.[field], "task_purge_drain_state_invalid") !== 0)
+      throw Error("task_purge_writers_or_work_not_drained");
+}
+
+export async function assertTaskHistoryCompatibilityInstalled(db, plan, pristine) {
+  await assertTaskHistoryWritersDrained(db);
   const [[settings]] = await db.query("SELECT @@session.foreign_key_checks fk_checks");
   if (Number(settings?.fk_checks) !== 1) throw Error("task_purge_foreign_key_checks_required");
   const [engines] = await db.query(
@@ -254,15 +267,6 @@ async function assertInstalled(db, plan, pristine) {
     )
       throw Error("task_purge_compatibility_index_drift");
   }
-  const [[drain]] = await db.query(`SELECT
-    (SELECT COUNT(*) FROM automatic_source_schedules WHERE is_enabled=1) schedules,
-    (SELECT COUNT(*) FROM trend_monitoring_rules WHERE status='enabled') rules,
-    (SELECT COUNT(*) FROM collection_tasks WHERE status IN ('queued','scheduled','leased','running','parsing','validating','persisted') OR (lease_token_hash IS NOT NULL AND lease_expires_at>UTC_TIMESTAMP(3))) active_tasks,
-    (SELECT COUNT(*) FROM browser_collection_jobs WHERE status='leased' OR (lease_token_hash IS NOT NULL AND lease_expires_at>UTC_TIMESTAMP(3))) active_browser,
-    (SELECT COUNT(*) FROM crawler_scheduler_leases WHERE expires_at>UTC_TIMESTAMP(3)) active_leases`);
-  for (const field of ["schedules", "rules", "active_tasks", "active_browser", "active_leases"])
-    if (count(drain?.[field], "task_purge_drain_state_invalid") !== 0)
-      throw Error("task_purge_writers_or_work_not_drained");
   for (const sql of [...plan.backfill_assertions, ...plan.post_backfill_lineage_assertions]) {
     const [[row]] = await db.query(sql);
     if (count(row?.mismatches, "task_purge_lineage_result_invalid") !== 0)
@@ -294,7 +298,7 @@ export async function runCollectionTaskHistoryPurge(
     await assertAccountProductionFence(db, "task_purge_requires_stopped_writers");
   };
   await assertFence();
-  await assertInstalled(db, plan, pristineSchema);
+  await assertTaskHistoryCompatibilityInstalled(db, plan, pristineSchema);
   await assertFence();
   const options = { evidenceRoot, assertFence };
   if (mode === "verify") {

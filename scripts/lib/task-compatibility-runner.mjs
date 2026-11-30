@@ -1,0 +1,452 @@
+import { createHash } from "node:crypto";
+import { open, readFile } from "node:fs/promises";
+import { isAbsolute } from "node:path";
+import {
+  buildTaskProvenancePlan,
+  taskExecutionTables,
+} from "./collection-task-provenance-plan.mjs";
+import {
+  taskCompatibilityAddedColumns,
+  captureTaskCompatibilityPreservation,
+  compareTaskCompatibilityPreservation,
+} from "./task-cleanup-preservation.mjs";
+import {
+  assertAccountProductionTarget,
+  assertAccountProductionFence,
+} from "./account-production-fence.mjs";
+import {
+  assertTaskHistoryCompatibilityInstalled,
+  assertTaskHistoryWritersDrained,
+} from "./collection-task-history-purge.mjs";
+import { executeMigrationStatement } from "../apply-deployment-migrations.mjs";
+
+const hash = (value) =>
+  createHash("sha256")
+    .update(typeof value === "string" ? value : JSON.stringify(value))
+    .digest("hex");
+const norm = (sql) => sql.trim().replace(/;$/, "").replace(/\s+/g, " ");
+const canonical = (values) =>
+  values
+    .map((x) =>
+      JSON.stringify(Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))),
+    )
+    .sort();
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const normalized = (state) =>
+  Object.fromEntries(Object.entries(state).map(([k, v]) => [k, canonical(v)]));
+const fail = (condition, code) => {
+  if (condition) throw Error(code);
+};
+
+// Exclusive creation only; never truncates or reuses a prior run. Payloads are
+// operation hashes, schema checks and preservation digests, not rows or secrets.
+export async function createTaskCompatibilityJournal(path) {
+  fail(!isAbsolute(path), "task_compatibility_absolute_journal_required");
+  const file = await open(path, "wx", 0o600);
+  let closed = false;
+  return {
+    async read() {
+      fail(closed, "task_compatibility_journal_closed");
+      const raw = await readFile(path, "utf8");
+      return raw
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    },
+    async append(record) {
+      fail(closed, "task_compatibility_journal_closed");
+      await file.appendFile(JSON.stringify(record) + "\n", "utf8");
+      await file.sync();
+    },
+    async close() {
+      if (!closed) {
+        closed = true;
+        await file.close();
+      }
+    },
+  };
+}
+
+async function catalog(db, tables) {
+  const marks = tables.map(() => "?").join(",");
+  const [columns] = await db.query(
+    "SELECT TABLE_NAME table_name,COLUMN_NAME column_name,COLUMN_TYPE column_type,IS_NULLABLE is_nullable,COLLATION_NAME collation_name,EXTRA extra,GENERATION_EXPRESSION generation_expression FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (" +
+      marks +
+      ")",
+    tables,
+  );
+  const [fks] =
+    await db.query(`SELECT k.TABLE_NAME table_name,k.COLUMN_NAME column_name,k.CONSTRAINT_NAME constraint_name,k.REFERENCED_TABLE_NAME parent_table,k.REFERENCED_COLUMN_NAME parent_column,r.DELETE_RULE delete_rule
+    FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA=k.CONSTRAINT_SCHEMA AND r.TABLE_NAME=k.TABLE_NAME AND r.CONSTRAINT_NAME=k.CONSTRAINT_NAME
+    WHERE k.TABLE_SCHEMA=DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL`);
+  const [triggers] = await db.query(
+    "SELECT TRIGGER_NAME name,EVENT_OBJECT_TABLE table_name,ACTION_TIMING timing,EVENT_MANIPULATION event,ACTION_STATEMENT body FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND EVENT_OBJECT_TABLE IN (" +
+      marks +
+      ")",
+    tables,
+  );
+  const [indexes] = await db.query(
+    "SELECT TABLE_NAME table_name,INDEX_NAME name,COLUMN_NAME column_name,SEQ_IN_INDEX ordinal,NON_UNIQUE non_unique,SUB_PART sub_part,INDEX_TYPE index_type FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (" +
+      marks +
+      ")",
+    tables,
+  );
+  const [engines] = await db.query(
+    "SELECT TABLE_NAME table_name,ENGINE engine FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (" +
+      marks +
+      ")",
+    tables,
+  );
+  return {
+    columns: columns.map((x) => ({
+      table: x.table_name,
+      name: x.column_name,
+      type: x.column_type,
+      nullable: x.is_nullable,
+      collation: x.collation_name ?? null,
+      extra: x.extra ?? "",
+      generation: x.generation_expression ?? "",
+    })),
+    fks: fks.map((x) => ({
+      table: x.table_name,
+      column: x.column_name,
+      parent: x.parent_table,
+      parent_column: x.parent_column,
+      name: x.constraint_name,
+      rule: x.delete_rule,
+    })),
+    triggers: triggers.map((x) => ({
+      table: x.table_name,
+      name: x.name,
+      timing: x.timing,
+      event: x.event,
+      body: norm(x.body),
+    })),
+    indexes: indexes.map((x) => ({
+      table: x.table_name,
+      name: x.name,
+      column: x.column_name,
+      ordinal: Number(x.ordinal),
+      non_unique: Number(x.non_unique),
+      sub_part: x.sub_part == null ? null : Number(x.sub_part),
+      type: x.index_type,
+    })),
+    engines: engines.map((x) => ({ table: x.table_name, engine: x.engine })),
+  };
+}
+
+function pristine(state, schema, plan, tables) {
+  fail(
+    !same(
+      canonical(state.engines),
+      canonical(tables.map((table) => ({ table, engine: "InnoDB" }))),
+    ),
+    "task_compatibility_engine_drift",
+  );
+  const execution = new Set(taskExecutionTables);
+  const original = schema.fks.map((x) => ({
+    table: x.table_name,
+    column: x.column_name,
+    parent: x.parent_table,
+    parent_column: x.parent_column,
+    name: x.constraint_name,
+    rule: x.delete_rule,
+  }));
+  fail(
+    !same(
+      canonical(state.fks.filter((x) => execution.has(x.parent))),
+      canonical(original.filter((x) => execution.has(x.parent))),
+    ),
+    "task_compatibility_fk_graph_drift",
+  );
+  for (const f of original)
+    fail(state.fks.filter((x) => same(x, f)).length !== 1, "task_compatibility_original_fk_drift");
+  for (const c of schema.columns) {
+    const rows = state.columns.filter((x) => x.table === c.table_name && x.name === c.column_name);
+    fail(
+      rows.length !== 1 ||
+        !same(
+          [rows[0].type, rows[0].nullable, rows[0].collation],
+          [c.column_type, c.is_nullable, c.collation_name ?? null],
+        ),
+      "task_compatibility_original_column_drift",
+    );
+  }
+  for (const [table, names] of Object.entries(taskCompatibilityAddedColumns))
+    fail(
+      state.columns.some((x) => x.table === table && names.includes(x.name)),
+      "task_compatibility_already_or_partially_installed",
+    );
+  fail(state.triggers.length !== 0, "task_compatibility_existing_trigger_requires_review");
+  fail(
+    state.columns.some((x) => plan.retained_tables.includes(x.table) && (x.extra || x.generation)),
+    "task_compatibility_column_effect_drift",
+  );
+  for (const index of plan.index_requirements)
+    fail(
+      state.indexes.some((x) => x.table === index.table && x.name === index.name),
+      "task_compatibility_index_collision",
+    );
+}
+
+function clauses(sql) {
+  const out = [];
+  let start = 0,
+    depth = 0;
+  for (let i = 0; i < sql.length; i++) {
+    if (sql[i] === "(") depth++;
+    if (sql[i] === ")") depth--;
+    if (sql[i] === "," && depth === 0) {
+      out.push(sql.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(sql.slice(start).trim());
+  return out;
+}
+function columnShape(table, name, spec) {
+  const type = /^(CHAR\(36\)|VARCHAR\(128\)|JSON|SMALLINT UNSIGNED)/i.exec(spec);
+  fail(!type || !/ NULL$/.test(spec), "task_compatibility_unrecognized_column_plan");
+  const raw = type[1].toLowerCase();
+  return {
+    table,
+    name,
+    type: raw === "smallint unsigned" ? "smallint(5) unsigned" : raw,
+    nullable: "YES",
+    collation: /^(?:VAR)?CHAR/i.test(raw)
+      ? (/COLLATE (ascii_general_ci|ascii_bin)/.exec(spec)?.[1] ?? "ascii_general_ci")
+      : null,
+    extra: "",
+    generation: "",
+  };
+}
+// Interpret ONLY the locally compiled statements, not arbitrary caller SQL.
+function advance(state, sql) {
+  const next = structuredClone(state);
+  let m = /^ALTER TABLE `([^`]+)` ([\s\S]+);$/.exec(sql);
+  if (m) {
+    const table = m[1];
+    for (const clause of clauses(m[2])) {
+      let c = /^ADD COLUMN `?([a-z_]+)`? (.+)$/.exec(clause);
+      if (c) {
+        fail(
+          next.columns.some((x) => x.table === table && x.name === c[1]),
+          "task_compatibility_column_collision",
+        );
+        next.columns.push(columnShape(table, c[1], c[2]));
+        continue;
+      }
+      c = /^MODIFY COLUMN `([^`]+)` (.+)$/.exec(clause);
+      if (c) {
+        const at = next.columns.findIndex((x) => x.table === table && x.name === c[1]);
+        fail(at < 0, "task_compatibility_column_missing");
+        next.columns[at] = columnShape(table, c[1], c[2]);
+        continue;
+      }
+      c = /^DROP FOREIGN KEY `([^`]+)`$/.exec(clause);
+      if (c) {
+        fail(
+          next.fks.filter((x) => x.table === table && x.name === c[1]).length !== 1,
+          "task_compatibility_fk_missing",
+        );
+        next.fks = next.fks.filter((x) => !(x.table === table && x.name === c[1]));
+        continue;
+      }
+      c =
+        /^ADD CONSTRAINT `([^`]+)` FOREIGN KEY \(`([^`]+)`\) REFERENCES `([^`]+)` \(`([^`]+)`\) ON DELETE SET NULL$/.exec(
+          clause,
+        );
+      if (c) {
+        next.fks.push({
+          table,
+          name: c[1],
+          column: c[2],
+          parent: c[3],
+          parent_column: c[4],
+          rule: "SET NULL",
+        });
+        continue;
+      }
+      c = /^ADD INDEX `([^`]+)` \((.+)\)$/.exec(clause);
+      if (c) {
+        fail(
+          next.indexes.some((x) => x.table === table && x.name === c[1]),
+          "task_compatibility_index_collision",
+        );
+        c[2]
+          .split(",")
+          .map((x) => x.trim().replaceAll("`", ""))
+          .forEach((column, i) =>
+            next.indexes.push({
+              table,
+              name: c[1],
+              column,
+              ordinal: i + 1,
+              non_unique: 1,
+              sub_part: null,
+              type: "BTREE",
+            }),
+          );
+        continue;
+      }
+      throw Error("task_compatibility_unrecognized_alter_plan");
+    }
+    return next;
+  }
+  m = /^CREATE TRIGGER `([^`]+)` BEFORE (INSERT|UPDATE) ON `([^`]+)` FOR EACH ROW ([\s\S]+)$/.exec(
+    sql,
+  );
+  if (m) {
+    next.triggers.push({
+      name: m[1],
+      table: m[3],
+      timing: "BEFORE",
+      event: m[2],
+      body: norm(m[4]),
+    });
+    return next;
+  }
+  fail(
+    !/^UPDATE [a-z`_]+(?: [a-z])? (?:SET|JOIN) /.test(sql),
+    "task_compatibility_unrecognized_statement_plan",
+  );
+  return next;
+}
+
+export async function runTaskCompatibility(
+  db,
+  {
+    mode = "verify",
+    pristineSchema,
+    expectedSchemaSha256,
+    evidenceRoot,
+    assertWritersStopped,
+    journal,
+  } = {},
+) {
+  fail(
+    !["verify", "apply"].includes(mode) || typeof assertWritersStopped !== "function",
+    "task_compatibility_coordinator_required",
+  );
+  const plan = buildTaskProvenancePlan(pristineSchema);
+  fail(
+    !/^[a-f0-9]{64}$/.test(expectedSchemaSha256 ?? "") ||
+      plan.schema_sha256 !== expectedSchemaSha256,
+    "task_compatibility_plan_digest_mismatch",
+  );
+  if (mode === "apply") {
+    fail(
+      typeof journal?.read !== "function" || typeof journal?.append !== "function",
+      "task_compatibility_durable_journal_required",
+    );
+    fail(
+      (await journal.read()).length !== 0,
+      "task_compatibility_interrupted_or_completed_refuse_replay",
+    );
+  }
+  await assertAccountProductionTarget(db);
+  const assertFence = async () => {
+    await assertWritersStopped();
+    await assertAccountProductionFence(db, "task_compatibility_requires_stopped_writers");
+  };
+  await assertFence();
+  // Empty TRIGGERS rows are not proof of absence without metadata visibility.
+  // Parse privilege/scope only; never return or log GRANT account/auth clauses.
+  const [grants] = await db.query("SHOW GRANTS FOR CURRENT_USER");
+  const triggerVisible = grants.some((row) =>
+    Object.values(row).some((value) => {
+      const match = /^GRANT (.+?) ON (?:\*|`?product_scout`?)\.\* TO /i.exec(String(value));
+      return (
+        match &&
+        match[1]
+          .split(",")
+          .some((p) => ["TRIGGER", "ALL PRIVILEGES"].includes(p.trim().toUpperCase()))
+      );
+    }),
+  );
+  fail(!triggerVisible, "task_compatibility_trigger_metadata_visibility_unverified");
+  await assertTaskHistoryWritersDrained(db);
+  const [[settings]] = await db.query(
+    "SELECT @@session.autocommit autocommit,@@session.foreign_key_checks fk_checks",
+  );
+  fail(
+    Number(settings?.autocommit) !== 1 || Number(settings?.fk_checks) !== 1,
+    "task_compatibility_session_not_pristine",
+  );
+  const tables = [...new Set([...taskExecutionTables, ...plan.retained_tables])];
+  let state = await catalog(db, tables);
+  pristine(state, pristineSchema, plan, tables);
+  // Precompile every metadata transition before the first irreversible DDL.
+  let projected = state;
+  for (const sql of plan.forward_statements) projected = advance(projected, sql);
+  const before = await captureTaskCompatibilityPreservation(db, {
+    evidenceRoot,
+    assertFence,
+    stage: "before",
+  });
+  if (mode === "verify")
+    return {
+      status: "verified_pristine_only",
+      schema_sha256: plan.schema_sha256,
+      statements: plan.forward_statements.length,
+      before,
+    };
+  const records = [];
+  const append = async (record) => {
+    await journal.append(record);
+    records.push(record);
+    fail(!same(await journal.read(), records), "task_compatibility_journal_readback_mismatch");
+  };
+  let completed = 0,
+    uncertain = null;
+  try {
+    await append({
+      kind: "begin",
+      schema_sha256: plan.schema_sha256,
+      forward_sha256: hash(plan.forward_statements),
+      before,
+    });
+    for (const [index, sql] of plan.forward_statements.entries()) {
+      await assertFence();
+      uncertain = index;
+      await append({ kind: "started", index, sha256: hash(sql) });
+      await executeMigrationStatement((value) => db.query(value), sql, { retryDelaysMs: [] });
+      await assertFence();
+      state = advance(state, sql);
+      const observed = await catalog(db, tables);
+      fail(
+        !same(normalized(state), normalized(observed)),
+        "task_compatibility_step_readback_mismatch",
+      );
+      await append({
+        kind: "verified",
+        index,
+        sha256: hash(sql),
+        metadata_sha256: hash(normalized(observed)),
+      });
+      completed++;
+      uncertain = null;
+    }
+    await assertTaskHistoryCompatibilityInstalled(db, plan, pristineSchema);
+    const after = await captureTaskCompatibilityPreservation(db, {
+      evidenceRoot,
+      assertFence,
+      stage: "after",
+    });
+    const preservation = compareTaskCompatibilityPreservation(before, after);
+    await assertFence();
+    const result = {
+      status: "compatibility_verified",
+      schema_sha256: plan.schema_sha256,
+      completed_steps: completed,
+      preservation,
+    };
+    await append({ kind: "complete", ...result });
+    return result;
+  } catch (cause) {
+    const error = new Error("task_compatibility_stopped_no_automatic_replay", { cause });
+    error.completed_steps = completed;
+    error.uncertain_step = uncertain;
+    throw error;
+  }
+}
