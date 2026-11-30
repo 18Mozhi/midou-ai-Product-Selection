@@ -37,6 +37,14 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 ## 证据读取兼容的本地验证
 
+### 业务任务与 17 条保全关联的收敛核对
+
+`tests/unit/retained-business-task-preservation.test.mjs` 直接执行现有 `MySqlBusinessTaskRepository` SQL，确认删除原采集任务后，业务任务列表、详情、评论、原指派人、进度、事件及自己的原操作回执仍在；跨账号 action/comment/update/remove 仍在读取操作回执前被拒绝。HTTP 原详情/列表保持可读，其他账号为 404，已退役的任务创建路由未重新注册。
+
+这里没有发现需修改的业务任务运行逻辑，故不改它。活动 `collection_task_id` 清空是正确结果，不能为显示“还在运行”而恢复旧关联；原编号仍在数据库历史字段保留。操作重试仅返回原回执，不重新执行业务变更。新夹具还比对业务表原字节视图，区分正常 `SELECT ... FOR UPDATE` 锁读和真正 DML，不把 UPDATE 关键字出现一次就误判为写入。
+
+机器可读清单 `docs/collection-task-preservation-gates.json` 对齐固定 17 条外键，逐项列出真实源码、相关验证及边界：历史结果读取、浏览器文件、只依赖活动执行的投影、账号模式已拒绝的旧刷新/重放入口、调度的活动指针，不把它们混成一种“历史任务”。清单仍标记 complete=false、production_executable=false，删除语句为空；它不是执行器或正式放行。调度开关、来源状态、首页布局与 Cookie 助手仍需正式版本实测，不能用本地保全测试代替六项整体交付。
+
 ### ERP 原导入回执：任务删除后仍按原归属读取
 
 已在真实内存 SQL 复现旧 `accountErpImportReplaySql` 的 INNER JOIN 缺口：相同账号、幂等键及原回执在任务存在时成功，原任务删除后变为 `erp_account_import_not_ready`。现仅为 `replayAccountImport` 增加已安装历史字段的读取兼容；旧结构仍走原查询，不开放新 ERP 导入。

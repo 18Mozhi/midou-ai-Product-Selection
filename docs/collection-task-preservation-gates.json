@@ -1,0 +1,289 @@
+{
+  "scope": "fixed17 retained FK consumer/producer audit;local evidence only,not release or purge authorization",
+  "complete": false,
+  "production_executable": false,
+  "deletion_statements": [],
+  "links": [
+    {
+      "table": "automatic_source_schedules",
+      "column": "last_task_id",
+      "historical_column": "historical_last_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "live_pointer_local_regression",
+      "sourceFiles": [
+        "apps/worker/src/automatic-source-scheduler.ts",
+        "apps/api/src/collection-intake-service.ts"
+      ],
+      "testFiles": [
+        "tests/unit/automatic-source-schedule-account.test.mjs",
+        "tests/unit/automatic-collection-intake-switch.test.mjs"
+      ],
+      "boundary": "Cleared last_task_id is not an execution;last/next timestamps and enabled switch stay original.No old task is recreated by this FK change;production disabled-state and later authorized enabling need real acceptance."
+    },
+    {
+      "table": "browser_evidence_artifacts",
+      "column": "browser_job_id",
+      "historical_column": "historical_browser_job_id",
+      "parent": "browser_collection_jobs",
+      "local_evidence_state": "local_history_and_file_verified",
+      "sourceFiles": [
+        "scripts/lib/browser-evidence-preservation.mjs",
+        "scripts/verify-account-evidence-files.mjs",
+        "apps/worker/src/evidence-persistence.ts"
+      ],
+      "testFiles": [
+        "tests/unit/browser-evidence-preservation.test.mjs",
+        "tests/unit/retained-browser-evidence-files.test.mjs"
+      ],
+      "boundary": "Original task/query/job IDs,retained owners and independent file bytes are preserved.No new browser download API or permission is invented."
+    },
+    {
+      "table": "browser_evidence_artifacts",
+      "column": "collection_subquery_id",
+      "historical_column": "historical_collection_subquery_id",
+      "parent": "collection_subqueries",
+      "local_evidence_state": "local_history_and_file_verified",
+      "sourceFiles": [
+        "scripts/lib/browser-evidence-preservation.mjs",
+        "scripts/verify-account-evidence-files.mjs",
+        "apps/worker/src/evidence-persistence.ts"
+      ],
+      "testFiles": [
+        "tests/unit/browser-evidence-preservation.test.mjs",
+        "tests/unit/retained-browser-evidence-files.test.mjs"
+      ],
+      "boundary": "Original task/query/job IDs,retained owners and independent file bytes are preserved.No new browser download API or permission is invented."
+    },
+    {
+      "table": "browser_evidence_artifacts",
+      "column": "collection_task_id",
+      "historical_column": "historical_collection_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "local_history_and_file_verified",
+      "sourceFiles": [
+        "scripts/lib/browser-evidence-preservation.mjs",
+        "scripts/verify-account-evidence-files.mjs",
+        "apps/worker/src/evidence-persistence.ts"
+      ],
+      "testFiles": [
+        "tests/unit/browser-evidence-preservation.test.mjs",
+        "tests/unit/retained-browser-evidence-files.test.mjs"
+      ],
+      "boundary": "Original task/query/job IDs,retained owners and independent file bytes are preserved.No new browser download API or permission is invented."
+    },
+    {
+      "table": "collection_task_evidence_links",
+      "column": "collection_subquery_id",
+      "historical_column": "historical_collection_subquery_id",
+      "parent": "collection_subqueries",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/competitor-task-lineage.ts",
+        "apps/api/src/historical-business-reads.ts"
+      ],
+      "testFiles": [
+        "tests/unit/competitor-query-lineage.test.mjs",
+        "tests/unit/evidence-dedupe-after-task-removal.test.mjs"
+      ],
+      "boundary": "Per-link original query target/ordinal is independent of the first raw-evidence task;account/provider/history chains and current-chain dedupe stay exact."
+    },
+    {
+      "table": "collection_task_evidence_links",
+      "column": "collection_task_id",
+      "historical_column": "historical_collection_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/competitor-task-lineage.ts",
+        "apps/api/src/historical-business-reads.ts"
+      ],
+      "testFiles": [
+        "tests/unit/competitor-query-lineage.test.mjs",
+        "tests/unit/evidence-dedupe-after-task-removal.test.mjs"
+      ],
+      "boundary": "Per-link original query target/ordinal is independent of the first raw-evidence task;account/provider/history chains and current-chain dedupe stay exact."
+    },
+    {
+      "table": "core_collection_projection_runs",
+      "column": "collection_task_id",
+      "historical_column": "historical_collection_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "live_execution_local_regression",
+      "sourceFiles": [
+        "apps/worker/src/core-collection-projection-worker.ts"
+      ],
+      "testFiles": [
+        "tests/unit/core-projection-claim-locking.test.mjs"
+      ],
+      "boundary": "Claim requires an existing live task/query and rechecks ownership/claim under lock;removed tasks must not be resurrected.Preserved output/resource/status rows are fingerprinted,not converted into new execution."
+    },
+    {
+      "table": "erp_product_import_operations",
+      "column": "task_id",
+      "historical_column": "historical_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/erp-import-task-history.ts",
+        "apps/api/src/erp-product-import-service.ts"
+      ],
+      "testFiles": [
+        "tests/unit/erp-import-task-history.test.mjs",
+        "tests/unit/erp-product-import.test.mjs"
+      ],
+      "boundary": "Existing own idempotent receipt stays readable with original task/result after deletion;unknown imports unavailable,foreign owner or live-parent conflict denied.No new import/task."
+    },
+    {
+      "table": "provider_parser_samples",
+      "column": "browser_job_id",
+      "historical_column": "historical_browser_job_id",
+      "parent": "browser_collection_jobs",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/retained-business-history.ts",
+        "apps/api/src/provider-parser-sample-view.ts",
+        "apps/api/src/mysql-provider-source-sample-repository.ts"
+      ],
+      "testFiles": [
+        "tests/unit/retained-business-history.test.mjs"
+      ],
+      "boundary": "Stored sample/job ID/snapshots/review/receipt survive;new sample candidates still require an actual successful live job.No fabricated job or review success."
+    },
+    {
+      "table": "provider_refresh_operations",
+      "column": "task_id",
+      "historical_column": "historical_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "native_legacy_entry_rejected",
+      "sourceFiles": [
+        "apps/api/src/mysql-provider-source-repository.ts"
+      ],
+      "testFiles": [
+        "tests/unit/provider-source-refresh-route.test.mjs",
+        "tests/unit/provider-source-isolation.test.mjs"
+      ],
+      "boundary": "Native mode rejects the old scope-based refresh entry before its task/receipt query;preserve historical operations without reopening the retired producer."
+    },
+    {
+      "table": "provider_source_replay_runs",
+      "column": "task_id",
+      "historical_column": "historical_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "native_legacy_entry_rejected",
+      "sourceFiles": [
+        "apps/api/src/mysql-provider-source-repository.ts",
+        "apps/worker/src/provider-source-executor.ts"
+      ],
+      "testFiles": [
+        "tests/unit/provider-source-replay-parent-scope.test.mjs",
+        "tests/unit/provider-source-isolation.test.mjs"
+      ],
+      "boundary": "Native mode rejects old scope replay before operationReplay;worker running/result update only follows real current tasks.No dead-letter replay or historical task recreation."
+    },
+    {
+      "table": "raw_evidence",
+      "column": "collection_subquery_id",
+      "historical_column": "historical_collection_subquery_id",
+      "parent": "collection_subqueries",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/evidence-task-lineage.ts",
+        "apps/api/src/mysql-data-quality-repository.ts",
+        "apps/worker/src/evidence-persistence.ts"
+      ],
+      "testFiles": [
+        "tests/unit/evidence-task-lineage.test.mjs",
+        "tests/unit/evidence-dedupe-after-task-removal.test.mjs"
+      ],
+      "boundary": "Retained account/provider/independent chain and original task/query proofs preserve detail and download binding;new captures dedupe only the current zero chain."
+    },
+    {
+      "table": "raw_evidence",
+      "column": "collection_task_id",
+      "historical_column": "historical_collection_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/evidence-task-lineage.ts",
+        "apps/api/src/mysql-data-quality-repository.ts",
+        "apps/worker/src/evidence-persistence.ts"
+      ],
+      "testFiles": [
+        "tests/unit/evidence-task-lineage.test.mjs",
+        "tests/unit/evidence-dedupe-after-task-removal.test.mjs"
+      ],
+      "boundary": "Retained account/provider/independent chain and original task/query proofs preserve detail and download binding;new captures dedupe only the current zero chain."
+    },
+    {
+      "table": "selection_journeys",
+      "column": "task_id",
+      "historical_column": "historical_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/mysql-selection-journey-repository.ts",
+        "apps/api/src/retained-business-history.ts"
+      ],
+      "testFiles": [
+        "tests/unit/retained-business-history.test.mjs"
+      ],
+      "boundary": "Original decisions/evidence/actor/request history retained;deleted execution status is null,not running;foreign account denied and retired create route not registered."
+    },
+    {
+      "table": "sourcing_searches",
+      "column": "collection_task_id",
+      "historical_column": "historical_collection_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "local_history_read_verified",
+      "sourceFiles": [
+        "apps/api/src/sourcing-task-lineage.ts",
+        "apps/api/src/mysql-sourcing-repository.ts"
+      ],
+      "testFiles": [
+        "tests/unit/sourcing-task-lineage.test.mjs",
+        "tests/unit/trend-projection-account-owner.test.mjs"
+      ],
+      "boundary": "Original image-query context/request/trace and primary image/proof/quotes remain;actual native producer task/query owner registration precedes sourcing insert."
+    },
+    {
+      "table": "tasks",
+      "column": "collection_task_id",
+      "historical_column": "historical_collection_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "local_business_rows_and_guards_verified",
+      "sourceFiles": [
+        "apps/api/src/mysql-business-task-repository.ts"
+      ],
+      "testFiles": [
+        "tests/unit/retained-business-task-preservation.test.mjs",
+        "tests/m05-01/account-business-task-read-rehearsal.test.mjs",
+        "tests/m05-01/account-business-task-write-rehearsal.test.mjs"
+      ],
+      "boundary": "Business tasks/comments/progress/assignees/audits remain;active collection pointer correctly becomes null while original ID remains in DB history.Own original operation receipts and foreign mutation guards do not depend on collection task existence."
+    },
+    {
+      "table": "trend_monitoring_rules",
+      "column": "last_collection_task_id",
+      "historical_column": "historical_last_collection_task_id",
+      "parent": "collection_tasks",
+      "local_evidence_state": "live_pointer_local_regression",
+      "sourceFiles": [
+        "apps/worker/src/automatic-source-scheduler.ts",
+        "apps/api/src/mysql-home-dashboard-repository.ts"
+      ],
+      "testFiles": [
+        "tests/unit/automatic-source-schedule-account.test.mjs",
+        "tests/unit/automatic-collection-intake-switch.test.mjs"
+      ],
+      "boundary": "Original rule and schedule timestamps remain;last task pointer is not a historical execution counter.Production disabled state,home presentation and later enabling remain real-acceptance gates."
+    }
+  ],
+  "remaining_global_gates": [
+    "Fresh full FK/column/trigger/automatic-side-effect/index metadata at actual execution;previous snapshots do not authorize drift.",
+    "Exact candidate installation type/index/trigger readback and all backfill/context/lineage assertions;local SQLite is not MySQL DDL/lock acceptance.",
+    "Local formal-coordinator integration for separate original-installation and purge fingerprints;whole-project writer fence,drain and actual nine-table-zero verification.",
+    "MySQL57 read/claim explain and scan capacity budget;no unapproved full production row/file hash scan.",
+    "User-approved formal migration/deletion/release window and exact Node scope;no Python/service/concurrency changes inferred.",
+    "All six requested production/UI/source/helper outcomes still need same-version real acceptance;no automatic source recovery/dead-letter replay."
+  ]
+}

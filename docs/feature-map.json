@@ -10318,5 +10318,24 @@
     "docs/collection-task-provenance-migration.md"
   ],
   "contract": "Account-only existing ERP receipt read survives deleted original task with exact installed nullable ASCII char36 live/history capability.Original actor/idempotency/result task ID,sealed retained task owner/reason/cutover and any surviving native parent remain mandatory;live/history conflicts refuse;legacy/uninstalled query unchanged.No new import/task,write,retry or dead-letter replay;same response schema,201 not execution claim.Local actual SQL and HTTP injection are not MySQL locks/live acceptance.No release/restart/migration/config/dependency."
+},
+  "retainedBusinessTaskPreservationGate20261130": {
+  "sourceFiles": [
+    "apps/api/src/mysql-business-task-repository.ts",
+    "docs/collection-task-preservation-gates.json"
+  ],
+  "apiRoutes": [
+    "GET /api/v1/tasks",
+    "GET /api/v1/tasks/:taskId"
+  ],
+  "testFiles": [
+    "tests/unit/retained-business-task-preservation.test.mjs",
+    "tests/m05-01/account-business-task-read-rehearsal.test.mjs",
+    "tests/m05-01/account-business-task-write-rehearsal.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Existing native business-task SQL/HTTP retains list/detail/comments/assignee/progress/events and original own operation receipts after collection-task removal;active collection pointer null is intentional,original ID remains in DB history.Foreign action/comment/update/remove stays denied before receipt lookup.No runtime bug found or patched.17-relation matrix names actual consumers/producers and separate local evidence versus remaining formal gates;complete/executable false,deletion statements empty.No new API/config/dependency/runtime source/release/restart/DB write/source recovery/dead-letter replay."
 }
 }
