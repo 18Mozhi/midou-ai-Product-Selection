@@ -4456,7 +4456,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
     post:
       summary: Explicitly bind an existing Amazon Cookie or original anonymous asset
-      description: Requires key_rotation:manage, same Origin, Idempotency-Key and exact asset/profile versions. Binds only existing AMAZON_PUBLIC_BROWSER_PROFILE_ID with a same-provider asset. Rejects active leases, revoked/expired/foreign or invalid Cookie bundles. Does not replay tasks, enable sources, clear circuits, change addresses or restart services. Profile versions and operations record actor and request/trace metadata without secrets.
+      description: Requires key_rotation:manage, same Origin, Idempotency-Key and exact asset/profile versions. Binds only existing AMAZON_PUBLIC_BROWSER_PROFILE_ID with a same-provider asset. Rejects active leases, revoked/expired/foreign or invalid Cookie bundles. Does not replay tasks, enable sources, clear circuits, change addresses or restart services. Profile versions and operations record actor and request/trace metadata without secrets. The Amazon import UI saves a cookie_bundle asset first and displays its receipt; it does not create a separate crawler profile or bind automatically. Explicit confirmation through this endpoint remains required.
       security: [{ HttpOnlySession: [] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
       requestBody:

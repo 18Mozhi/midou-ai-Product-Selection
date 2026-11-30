@@ -183,8 +183,11 @@ const failure = (s: number): State =>
     ),
   ),
   loginProviders = computed(() =>
-    providers.value.filter((item) => item.access_mode === "authenticated_browser"),
+    providers.value.filter(
+      (item) => item.access_mode === "authenticated_browser" || item.code === "amazon_product",
+    ),
   ),
+  loginIsAmazon = computed(() => loginProvider.value?.code === "amazon_product"),
   loginNeedsAuthentication = computed(
     () => loginProvider.value?.access_mode === "authenticated_browser",
   ),
@@ -346,6 +349,7 @@ function closeEditor() {
 }
 function resetLoginMaterialContext() {
   invalidateLoginMaterial();
+  if (loginIsAmazon.value && loginMode.value === "archive") loginMode.value = "cookie_file";
   message.value = "来源或导入方式已变化，请重新准备登录材料。";
 }
 function trapEditorFocus(event: KeyboardEvent) {
@@ -436,6 +440,10 @@ function openLogin(provider?: Provider) {
   message.value = "";
   editor.value = "login";
   focusEditor();
+}
+function openAmazonLogin() {
+  const provider = providers.value.find((item) => item.code === "amazon_product");
+  if (provider) openLogin(provider);
 }
 async function chooseLoginArchive(event: Event) {
   const file = (event.target as HTMLInputElement).files?.[0];
@@ -776,6 +784,10 @@ async function saveLogin() {
   if (writeBusy.value) return;
   const provider = loginProvider.value;
   if (!provider || !loginPayload.value) return;
+  if (provider.code === "amazon_product" && loginMode.value === "archive") {
+    message.value = "Amazon 登录采集仅接受 Cookie，请选择 Cookie 导入方式。";
+    return;
+  }
   const generation = editorGeneration,
     visit = pageVisit,
     isCurrent = () =>
@@ -832,6 +844,28 @@ async function saveLogin() {
       message.value =
         "凭证资产写入结果暂时无法确认，可能已经保存。请关闭此窗口并刷新数据后核对；不要重新导入或重复提交。";
     } else loginSaveStage.value = "idle";
+    return;
+  }
+  if (provider.code === "amazon_product") {
+    const receipt = `Amazon 登录 Cookie 已加密保存（资产 ${assetResult.data.id}）；尚未绑定。请在“Amazon 采集会话”选择该凭证并确认切换。`;
+    if (!isCurrent()) {
+      await settleDetachedWrite(operationId, "Amazon Cookie 保存", assetResult, {
+        outcome: "success",
+        message: receipt,
+      });
+      return;
+    }
+    invalidateLoginMaterial();
+    loginSaveStage.value = "idle";
+    finishCredentialWrite(operationId);
+    finishCloseEditor();
+    const refreshed = await load();
+    if (!pageActive || pageVisit !== visit) return;
+    refreshNotice.value = refreshed
+      ? receipt
+      : `${receipt} 当前资料未能刷新，请点击“刷新数据”核对，不要重复导入。`;
+    refreshNoticeTone.value = refreshed ? "success" : "danger";
+    refreshNoticeRequestId.value = assetResult.requestId;
     return;
   }
   if (isCurrent()) {
@@ -1052,6 +1086,14 @@ onActivated(() => {
           <small>明文回显</small><strong>0</strong><span>页面无法读取原始密码或登录状态</span>
         </article>
       </div>
+      <button
+        v-if="providers.some((p) => p.code === 'amazon_product')"
+        type="button"
+        :disabled="writeBusy"
+        @click="openAmazonLogin"
+      >
+        配置 Amazon 登录 Cookie
+      </button>
       <AmazonCookieSessionControl
         :api-base-url="apiBaseUrl"
         :assets="assets"
@@ -1567,7 +1609,7 @@ onActivated(() => {
                 >
                   <option value="cookie_file">上传 Cookie 文件</option>
                   <option value="browser">从当前浏览器读取</option>
-                  <option value="archive">完整浏览器档案</option>
+                  <option value="archive" :disabled="loginIsAmazon">完整浏览器档案</option>
                 </select></label
               ><label v-if="loginMode !== 'browser'" class="archive-picker"
                 >{{ loginMode === "archive" ? "浏览器登录档案" : "Cookie 文件"
@@ -1592,7 +1634,8 @@ onActivated(() => {
             <aside v-if="loginProvider" class="login-provider-status">
               <div>
                 <strong>{{ loginProvider.name }}</strong>
-                <span v-if="loginNeedsAuthentication">该来源需要登录状态</span>
+                <span v-if="loginIsAmazon">Cookie 保存后仍需在 Amazon 采集会话中明确绑定</span>
+                <span v-else-if="loginNeedsAuthentication">该来源需要登录状态</span>
                 <span v-else>该来源是公开页面，可不登录直接测试</span>
               </div>
               <button type="button" :disabled="loginControlsLocked" @click="openLoginPage">
@@ -1638,7 +1681,9 @@ onActivated(() => {
                   ? "正在保存凭证资产…"
                   : saving && loginSaveStage === "profile"
                     ? "正在创建运行档案…"
-                    : "加密保存并启用"
+                    : loginIsAmazon
+                      ? "加密保存 Amazon Cookie"
+                      : "加密保存并启用"
               }}
             </button>
           </footer>
