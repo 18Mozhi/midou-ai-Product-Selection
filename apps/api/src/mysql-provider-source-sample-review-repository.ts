@@ -1,28 +1,9 @@
 import { appendPlatformAudit } from "@scoutops/database";
 import { randomUUID } from "node:crypto";
 import type { Pool, RowDataPacket } from "mysql2/promise";
-import type { ParserSample, ProviderSourceRepository } from "./provider-source-service.js";
+import type { ProviderSourceRepository } from "./provider-source-service.js";
 import { ProviderSourceServiceError } from "./provider-source-service.js";
-import { iso } from "./mysql-provider-source-repository-shared.js";
-
-const sampleView = (row: RowDataPacket, actorId: string): ParserSample => ({
-  id: String(row.id),
-  provider_id: String(row.provider_id),
-  browser_job_id: String(row.browser_job_id),
-  name: String(row.name),
-  baseline_parser_version: String(row.baseline_parser_version),
-  last_replay_status: row.last_replay_status,
-  last_replay_at: row.last_replay_at == null ? null : iso(row.last_replay_at),
-  review_status: row.review_status ?? "pending",
-  reviewed_by: row.reviewed_by == null ? null : String(row.reviewed_by),
-  review_reason: row.review_reason == null ? null : String(row.review_reason),
-  reviewed_at: row.reviewed_at == null ? null : iso(row.reviewed_at),
-  review_version: Number(row.review_version ?? 1),
-  created_by: String(row.created_by ?? ""),
-  can_review:
-    (row.review_status ?? "pending") === "pending" && String(row.created_by ?? "") !== actorId,
-  created_at: iso(row.created_at),
-});
+import { parserSample as sampleView } from "./provider-parser-sample-view.js";
 
 export class MySqlProviderSourceSampleReviewRepository {
   constructor(private readonly pool: Pool) {}

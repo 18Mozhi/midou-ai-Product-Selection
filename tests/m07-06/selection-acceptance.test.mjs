@@ -368,6 +368,8 @@ test("M07-06.A04/A05/A14 links deduplicated evidence to every scoped collection 
     release: () => statements.push("RELEASE"),
     query: async (sql) => {
       statements.push(sql);
+      if(sql.startsWith("SHOW COLUMNS"))return [[{Field:"organization_id"},{Field:"workspace_id"}]];
+      if(sql.includes("FROM account_ownership_cutover"))return [[]];
       if (sql.includes("FROM collection_tasks t")) return [[{ retention_days: 90 }]];
       if (sql.includes("FROM raw_evidence e"))
         return [
@@ -444,6 +446,8 @@ test("M07-06.A04/A05/A14 links deduplicated evidence to every scoped collection 
     release: () => changedContentStatements.push("RELEASE"),
     query: async (sql, values) => {
       changedContentStatements.push({ sql, values });
+      if(sql.startsWith("SHOW COLUMNS"))return [[{Field:"organization_id"},{Field:"workspace_id"}]];
+      if(sql.includes("FROM account_ownership_cutover"))return [[]];
       if (sql.includes("FROM collection_tasks t")) return [[{ retention_days: 90 }]];
       if (sql.includes("FROM raw_evidence e"))
         return [

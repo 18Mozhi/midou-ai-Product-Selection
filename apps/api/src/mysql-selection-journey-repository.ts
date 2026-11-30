@@ -9,6 +9,7 @@ import type {
 } from "./selection-journey-service.js";
 import { SelectionJourneyError } from "./selection-journey-service.js";
 import { requireAccountReadRehearsal } from "./account-read-rehearsal.js";
+import { historicalRawReadProof } from "./historical-business-reads.js";
 import {
   evaluateOpportunitySelection,
   opportunitySelectionProjectionSql,
@@ -49,7 +50,10 @@ function state(
 }
 
 export class MySqlSelectionJourneyRepository implements SelectionJourneyRepository {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly taskHistory = false,
+  ) {}
   async getAccountHistory({ journeyId, accountId }: { journeyId: string; accountId: string }) {
     await requireAccountReadRehearsal(this.pool);
     const owns = (source: string, id: string, account: string) =>
@@ -79,22 +83,42 @@ export class MySqlSelectionJourneyRepository implements SelectionJourneyReposito
     const taskScope = native("collection_tasks") ? " AND t.account_id=jo.account_id" : "";
     const opportunityScope = native("opportunities") ? " AND o.account_id=jo.account_id" : "";
     const evidenceScope = native("raw_evidence") ? " AND e.account_id=jo.account_id" : "";
+    if (
+      this.taskHistory &&
+      (!native("collection_tasks") || !native("opportunities") || !native("raw_evidence"))
+    )
+      throw new SelectionJourneyError(
+        "selection_journey_account_schema_invalid",
+        503,
+        "账号历史结构尚未就绪。",
+      );
+    const taskId = this.taskHistory ? "COALESCE(j.task_id,j.historical_task_id)" : "j.task_id";
+    const taskJoin = this.taskHistory
+      ? `LEFT JOIN collection_tasks t ON t.id=${taskId}`
+      : `JOIN collection_tasks t ON t.id=j.task_id${taskScope} AND ${owns("collection_tasks", "t.id", "jo.account_id")}`;
+    const taskProof = this.taskHistory
+      ? `AND j.historical_task_id IS NOT NULL
+      AND (j.task_id IS NULL OR j.task_id=j.historical_task_id)
+      AND ${owns("collection_tasks", taskId, "jo.account_id")}
+      AND ((t.id IS NOT NULL AND t.account_id=jo.account_id) OR (t.id IS NULL AND j.task_id IS NULL))`
+      : "";
     const [rows] = await this.pool.query<RowDataPacket[]>(
-      `SELECT j.id,j.input_kind,j.input_value,j.provider_code,j.task_id,t.status task_status,j.state,
+      `SELECT j.id,j.input_kind,j.input_value,j.provider_code,${this.taskHistory ? `${taskId} task_id` : "j.task_id"},t.status task_status,j.state,
          j.created_by,j.created_at,j.decided_at,j.request_id,j.trace_id,
          o.id opportunity_id,
          d.id decision_id,d.action,d.reason,d.actor_id,d.created_at decision_at,
          e.id selected_raw_evidence_id
        FROM selection_journeys j
        JOIN account_owned_records jo ON jo.source_table='selection_journeys' AND jo.source_id=j.id
-       JOIN collection_tasks t ON t.id=j.task_id${taskScope} AND ${owns("collection_tasks", "t.id", "jo.account_id")}
+       ${taskJoin}
        LEFT JOIN opportunities o ON o.id=j.opportunity_id${opportunityScope}
          AND ${owns("opportunities", "o.id", "jo.account_id")}
        LEFT JOIN selection_journey_decisions d ON d.journey_id=j.id
          AND ${owns("selection_journey_decisions", "d.id", "jo.account_id")}
        LEFT JOIN raw_evidence e ON e.id=d.selected_raw_evidence_id${evidenceScope}
          AND ${owns("raw_evidence", "e.id", "jo.account_id")}
-       WHERE j.id=? AND jo.account_id=? AND ${owns("selection_journeys", "j.id", "jo.account_id")} LIMIT 1`,
+         ${this.taskHistory ? `AND ${historicalRawReadProof("e")}` : ""}
+       WHERE j.id=? AND jo.account_id=? AND ${owns("selection_journeys", "j.id", "jo.account_id")} ${taskProof} LIMIT 1`,
       [journeyId, accountId],
     );
     const r = rows[0];

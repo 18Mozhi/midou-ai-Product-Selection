@@ -187,7 +187,9 @@ for (const mode of ["shared", "exclusive_owner", "native_competitor", "native_op
         assert.deepEqual(v,[owner]);return [[{id:"score-rule"}]];
       }
       if (sql.startsWith("SHOW COLUMNS FROM opportunity_outbox")) return [[{Field:"event_id"}]];
-      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks ")) return [[{Field:"organization_id"},{Field:"workspace_id"}]];
+      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks ")) return [
+        (mode==="native_opportunity" ? ["account_id"] : ["organization_id","workspace_id"]).map(Field=>({Field}))
+      ];
       if (sql.startsWith("SHOW COLUMNS FROM competitors"))
         return [(["native_competitor","native_opportunity"].includes(mode) ? ["account_id"] : ["organization_id","workspace_id"]).map(Field=>({Field}))];
       if (sql.startsWith("SHOW COLUMNS")) return [[]];
@@ -252,6 +254,38 @@ for (const mode of ["shared", "exclusive_owner", "native_competitor", "native_op
     assert.equal(search[0].match(/\?/g).length,search[1].length);
     assert.equal(search[1][1],writes.get("collection_tasks")[0]);
     assert.equal(search[1][2],writes.get("opportunities")[0]);
+    // A BEFORE INSERT sourcing snapshot sees task/query owners, never a later promise.
+    const searchAt = calls.indexOf(search),
+      sourceTask = search[1][1];
+    const sourceQueries = calls
+      .slice(0, searchAt)
+      .filter(
+        ([sql, args]) =>
+          sql.startsWith("INSERT INTO collection_subqueries") && args.at(-1) === sourceTask,
+      );
+    assert.ok(sourceQueries.length > 0);
+    for (const [table, id] of [
+      ["collection_tasks", sourceTask],
+      ...sourceQueries.map(([, args]) => ["collection_subqueries", args[0]]),
+    ]) {
+      const registeredAt = calls.findIndex(
+        ([sql, args]) =>
+          sql.startsWith("INSERT INTO account_owned_records") &&
+          args[0].some((r) => r[0] === table && r[1] === id && r[2] === owner),
+      );
+      assert.ok(
+        registeredAt >= 0 && registeredAt < searchAt,
+        table + " owner must precede sourcing context capture",
+      );
+    }
+    if (mode === "native_opportunity") {
+      const taskInsert = calls.find(
+        ([sql, args]) => sql.startsWith("INSERT INTO collection_tasks") && args[0] === sourceTask,
+      );
+      assert.match(taskInsert[0], /account_id/);
+      assert.doesNotMatch(taskInsert[0], /organization_id|workspace_id/);
+      for (const [sql] of sourceQueries) assert.doesNotMatch(sql, /organization_id|workspace_id/);
+    }
     const evidence=calls.find(([sql])=>sql.startsWith("INSERT IGNORE INTO opportunity_evidence_links"));
     assert.deepEqual(evidence[1].slice(2,5),["signal","provider","raw"]);
     if (intelligence) assert.ok(calls.some(([sql,args])=>sql.startsWith("INSERT IGNORE INTO opportunity_evidence_links") &&

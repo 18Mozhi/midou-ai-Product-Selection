@@ -6412,7 +6412,7 @@ paths:
   /selection-journeys/{journeyId}:
     get:
       summary: Read resumable task progress, candidate results, decision and evidence state
-      x-account-runtime: Verified account history preserves the original task, decision, signer, request and trace. Optional selection and evidence references are only shown for exact records with matching sealed and native owners.
+      x-account-runtime: Verified account history preserves the original task ID, decision, signer, request and trace. After authorized task removal task_status is null, not a synthetic execution status. Optional selection and evidence references require exact matching sealed/native owners and retained evidence provenance.
       description: Up to 20 candidates are resolved through the current task's organization/workspace-scoped evidence associations, including safely deduplicated evidence captured by an earlier task.
       security: [{ HttpOnlySession: [] }]
       x-required-capability: opportunity:read
@@ -6425,12 +6425,13 @@ paths:
             content:
               {
                 application/json:
-                  { schema: { $ref: "#/components/schemas/SelectionJourneyEnvelope" } },
+                  { schema: { oneOf: [{ $ref: "#/components/schemas/SelectionJourneyEnvelope" }, { $ref: "#/components/schemas/AccountSelectionJourneyHistoryEnvelope" }] } },
               },
           }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /selection-journeys/{journeyId}/decisions:
     post:
       summary: Record the audited human decision after comparing candidate results
@@ -7896,6 +7897,74 @@ components:
             within_deadline: { type: boolean }
             request_id: { type: string }
             trace_id: { type: string }
+        request_id: { type: string }
+        trace_id: { type: string }
+    AccountSelectionJourneyHistoryEnvelope:
+      type: object
+      required: [data, request_id, trace_id]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              id,
+              input_kind,
+              input_value,
+              provider_code,
+              task_id,
+              task_status,
+              state,
+              opportunity_id,
+              created_by,
+              accepted_at,
+              decided_at,
+              request_id,
+              trace_id,
+              read_only,
+              decision,
+            ]
+          properties:
+            id: { type: string, format: uuid }
+            input_kind: { type: string, enum: [keyword, asin, product_url] }
+            input_value: { type: string }
+            provider_code: { type: string }
+            task_id:
+              {
+                type: string,
+                format: uuid,
+                description: Original retained provenance ID; it is not a runnable task after removal.,
+              }
+            task_status:
+              {
+                type: string,
+                nullable: true,
+                description: Actual task status only while the original task still exists.,
+              }
+            state:
+              {
+                type: string,
+                enum: [accepted, running, result_ready, succeeded_empty, blocked, failed, decided],
+              }
+            opportunity_id: { type: string, format: uuid, nullable: true }
+            created_by: { type: string, format: uuid }
+            accepted_at: { type: string, format: date-time }
+            decided_at: { type: string, format: date-time, nullable: true }
+            request_id: { type: string }
+            trace_id: { type: string }
+            read_only: { type: boolean, enum: [true] }
+            decision:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [id, action, reason, actor_id, created_at, selected_raw_evidence_id]
+              properties:
+                id: { type: string, format: uuid }
+                action: { type: string, enum: [adopt, observe, reject] }
+                reason: { type: string }
+                actor_id: { type: string, format: uuid }
+                created_at: { type: string, format: date-time }
+                selected_raw_evidence_id: { type: string, format: uuid, nullable: true }
         request_id: { type: string }
         trace_id: { type: string }
     OneTimeSecretEnvelope:

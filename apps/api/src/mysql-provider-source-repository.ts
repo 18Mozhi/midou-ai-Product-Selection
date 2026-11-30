@@ -19,9 +19,10 @@ export class MySqlProviderSourceRepository implements ProviderSourceRepository {
   constructor(
     private readonly pool: Pool,
     lan1688Configured = false,
+    taskReferenceHistory = false,
   ) {
     this.catalog = new MySqlProviderSourceCatalogRepository(pool);
-    this.samples = new MySqlProviderSourceSampleRepository(pool);
+    this.samples = new MySqlProviderSourceSampleRepository(pool, taskReferenceHistory);
     this.sampleReviews = new MySqlProviderSourceSampleReviewRepository(pool);
     this.versions = new MySqlProviderSourceVersionRepository(pool, lan1688Configured);
   }

@@ -10215,5 +10215,37 @@
       "docs/collection-task-provenance-migration.md"
     ],
     "contract": "Preserve native sourcing list/page/detail/image/quote reads using original task request/trace and first original owned1688 image query target/ordinal;account/provider/independent history-chain and live conflict fences remain. No synthetic task progress after deletion. Exact7column and3ordered nonprefix BTREE capability;old schema unchanged,partial schema fails closed. Offline candidatev5 adds minimal original provenance and explicit index-name absence/readback gates;no DB execution. Producer ordering,target refresh,journey/parser,dedupe/preservation and MySQL EXPLAIN/capacity gates remain pending;production_executable=false;no release,restart,queue replay,concurrency or source recovery."
+  },
+  "retainedJourneyParserHistory20261130": {
+    "status": "implemented_local_not_released",
+    "sourceFiles": [
+      "apps/api/src/retained-business-history.ts",
+      "apps/api/src/provider-parser-sample-view.ts",
+      "apps/api/src/mysql-selection-journey-repository.ts",
+      "apps/api/src/mysql-provider-source-repository.ts",
+      "apps/api/src/mysql-provider-source-sample-repository.ts",
+      "apps/api/src/mysql-provider-source-sample-review-repository.ts",
+      "apps/api/src/server.ts"
+    ],
+    "apiRoutes": [
+      "GET /api/v1/selection-journeys/:id",
+      "GET /api/v1/platform/provider-sources/:providerId/parser-samples"
+    ],
+    "testFiles": [
+      "tests/unit/retained-business-history.test.mjs",
+      "tests/helpers/retained-business-history-fixture.mjs",
+      "tests/unit/trend-projection-account-owner.test.mjs",
+      "tests/m07-06/account-selection-journey-history.test.mjs",
+      "tests/m03-07/parser-sample-parent-scope.test.mjs",
+      "tests/m03-07/provider-sources.test.mjs",
+      "tests/m07-06/selection-acceptance.test.mjs",
+      "tests/m07-06/selection-deadline-sql.test.mjs",
+      "tests/unit/selection-journey-adoption-gates.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md",
+      "docs/openapi.yaml"
+    ],
+    "contract": "Native readonly journey history retains original task/decision/evidence with exact sealed owner and live-parent conflict checks;deleted task status is null, no synthetic execution or write route. Fixed parser sample DTO/history IDs shared across list/load/operation receipt/review;no new candidate from deleted jobs,stored snapshots unchanged;self-review/version/idempotency/platform audit preserved. Both existing historical FK columns require exact installed char36nullableASCII metadata. Actual native producer owner registration is verified before sourcing insert;no Worker runtime changes. Local synthetic SQLite/Fastify tests are not production/MySQL5.7 locking acceptance. Candidatev5 unchanged and non-executable;remaining producers,dedupe,browser-artifact reads,fingerprints and live gates pending;no release,restart,DB changes,concurrency,source recovery or dead-letter replay."
   }
 }
