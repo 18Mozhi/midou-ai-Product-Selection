@@ -10470,5 +10470,22 @@
       "docs/runbooks/task-cleanup-node-activation-identity.md"
     ],
     "contract": "Read-only complete backend inventory must exactly equal frozen candidate manifest before restricted existing public Node release identity update;unknown config lines preserved byte-for-byte,exclusive metadata-only journal/no backup,own temporary new config only.Existing held-session and per-module install wired through actual post-compatibility Node runtime driver;final retained readback+released-session+full identity required before original Node-only activation/four-zero/own resume.No production execution and no migration/purge authorization;complete six-item acceptance remains open."
+  },
+  "taskCleanupApprovedCoordination20261201": {
+    "sourceFiles": [
+      "scripts/lib/task-cleanup-approved-policy.mjs",
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/task-cleanup-approved-policy.test.mjs",
+      "tests/unit/task-cleanup-node-only-session.test.mjs",
+      "tests/unit/test_baota_account_task_cleanup_release.py",
+      "tests/unit/test_baota_account_task_cleanup_session.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-approved-coordination.md"
+    ],
+    "contract": "Independent private SHA-pinned explicit approval/preflight and active window,exclusive hash-chained metadata audit+compatibility journals;defaultverify staysclosed,loadedbodycannotselect/escalatemode.Actual internal coordinator links same-connection compatibility->verifiedpurge->install intent->Node-onlyoverlay/identity->retained/emptyreadback->lockrelease->windowrecheck->Nodeactivation/ownresume;unknowncommit notmasked orreplayed.No productiongrantfile issued or commandexecuted.Node-onlypackage/transport/formalreadonlypreflight and allsix productionacceptances remainpending."
   }
 }

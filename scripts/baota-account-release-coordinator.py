@@ -1,6 +1,7 @@
 """Drive the approved, no-backup account cutover on the fixed BaoTa host."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -139,6 +140,59 @@ def coordinate_installed_runtime_recovery(steps, interrupted, old_plan):
             "migration_receipts": proof["receipt"]["applied"], "migration_statements_run": 0}
 
 
+def coordinate_task_cleanup_release(steps, pristine_schema, schema_sha, changes, release_sha, approval_sha):
+    """Explicit approved full cleanup; never called by a legacy/default CLI."""
+    changes = json.loads(json.dumps(changes))
+    steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha)
+    steps.claim_drain.pause()
+    steps._panel("quiesce_node_only")
+    with steps.task_cleanup_database_session(pristine_schema, schema_sha, approval_sha=approval_sha) as database:
+        database.verify_pristine()
+        database.apply_compatibility()
+        database.verify_retained()
+        purged = database.purge_history()
+        database.begin_install()
+        installed = steps.install_task_cleanup_node_only(database, changes, steps.staged_manifest_sha)
+        identity = steps.complete_task_cleanup_node_identity(database, installed, release_sha)
+        database.verify_retained()
+    # Recheck explicit window/approval at the complete fixed runtime, not the
+    # partially consumed candidate dependency tree. No DB connection is opened.
+    steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha, fixed=True)
+    steps.activate_task_cleanup_node_only()
+    return {"status": True, "phase": "task_cleanup_runtime_ready", "build_sha": steps.build_sha,
+            "release_sha256": identity["release_sha256"], "purge": purged["verification"],
+            "task_cleanup_complete": True, "collection_management_complete": False}
+
+
+def checked_task_cleanup_entry(steps, fixed=False):
+    stage = steps.stage_path
+    installer = steps.parts["install"]
+    if installer["sha256_file"](stage / "manifest.json") != getattr(steps, "staged_manifest_sha", None):
+        raise RuntimeError("task_cleanup_session_manifest_changed")
+    manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
+    name = "backend/scripts/serve-task-cleanup-node-only.mjs"
+    expected = manifest.get("files", {}).get(name)
+    backend = ROOT / "backend" if fixed else stage / "backend"
+    entry = backend / "scripts/serve-task-cleanup-node-only.mjs"
+    if (manifest.get("build_sha") != steps.build_sha or not isinstance(expected, str) or
+            entry.resolve(strict=True) != entry or installer["sha256_file"](entry) != expected):
+        raise RuntimeError("task_cleanup_session_candidate_unbound")
+    if fixed:
+        installer["task_cleanup_node_inventory"](stage, steps.build_sha, steps.staged_manifest_sha)
+    else:
+        for name, digest in manifest["files"].items():
+            if name.startswith("backend/"):
+                file = stage / name
+                if file.resolve(strict=True) != file or installer["sha256_file"](file) != digest:
+                    raise RuntimeError("task_cleanup_session_backend_changed")
+    return backend, entry
+
+
+def task_cleanup_changes_sha(changes):
+    return hashlib.sha256(json.dumps(changes, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
 def coordinate_task_cleanup_node_runtime(steps, pristine_schema, schema_sha, changes, release_sha):
     """Post-compatibility Node runtime phase, NOT a migration/purge grant.
 
@@ -212,6 +266,22 @@ class TaskCleanupProcess(CutoverProcess):
     def verify_retained(self):
         self.command("verify_retained")
         return self.receive("retained_verified", None)
+
+    def apply_compatibility(self):
+        self.command("apply_compatibility")
+        return self.receive("compatibility_verified", None)
+
+    def purge_history(self):
+        self.command("purge")
+        result = self.receive("purged", None)
+        if (result.get("verification", {}).get("status") != "matched" or
+                result["verification"].get("execution_tables_empty") != 9):
+            raise RuntimeError("task_cleanup_session_purge_unverified")
+        return result
+
+    def begin_install(self):
+        self.command("begin_install")
+        return self.receive("install_intent_recorded", None)
 
 
 class BaoTaRelease:
@@ -439,31 +509,70 @@ try {
                 getattr(database, "kind", None) != "task_cleanup_node_only" or
                 not callable(getattr(database, "task_cleanup_fence", None))):
             raise RuntimeError("task_cleanup_node_install_session_required")
+        approved = getattr(self, "task_cleanup_approved_operation", None)
+        if approved and task_cleanup_changes_sha(changes) != approved["moduleChangesSha256"]:
+            raise RuntimeError("task_cleanup_approval_module_changes_changed")
         return self.parts["install"]["install_task_cleanup_node_only"](
             self.stage_path, self.build_sha, changes, manifest_sha,
             lambda: database.task_cleanup_fence(boundary.identity),
         )
 
+    def verify_task_cleanup_approval(self, pristine_schema, schema_sha, changes, release_sha, approval_sha, fixed=False):
+        boundary = getattr(self, "task_cleanup_boundary", None)
+        if boundary is None or not re.fullmatch(r"[a-f0-9]{64}", approval_sha or ""):
+            raise RuntimeError("task_cleanup_approval_explicit_binding_required")
+        backend, entry = checked_task_cleanup_entry(self, fixed)
+        if not fixed and self.parts["install"]["sha256_file"](ROOT / "config/release.env") != release_sha:
+            raise RuntimeError("task_cleanup_approval_original_release_changed")
+        identity = boundary.identity or {"python_identity": boundary.python_identity,
+                                         "pause_owner": self.claim_drain.owner}
+        binding = {"pristineSchema": pristine_schema, "expectedSchemaSha256": schema_sha,
+            "identity": identity, "pythonHashes": boundary.hashes,
+            "accountPlanSha": self.plan, "sealedRecords": self.sealed_records,
+            "manifestSha256": self.staged_manifest_sha, "moduleChangesSha256": task_cleanup_changes_sha(changes),
+            "releaseBeforeSha256": release_sha}
+        modules = backend / "node_modules"
+        linked = False
+        try:
+            if not fixed:
+                if modules.exists() or modules.is_symlink():
+                    raise RuntimeError("task_cleanup_approval_dependency_collision")
+                modules.symlink_to(ROOT / "backend/node_modules", target_is_directory=True)
+                linked = True
+            result = subprocess.run([NODE, str(entry), "--internal-check-approval", self.build_sha, approval_sha],
+                cwd=str(backend), input=json.dumps(binding) + "\n", capture_output=True,
+                text=True, encoding="utf-8", timeout=30)
+            if result.returncode:
+                raise RuntimeError("task_cleanup_approval_readonly_precheck_failed")
+            try:
+                checked = json.loads(result.stdout)
+            except (ValueError, TypeError):
+                raise RuntimeError("task_cleanup_approval_precheck_invalid") from None
+            if checked != {"status": "approval_verified", "build_sha": self.build_sha}:
+                raise RuntimeError("task_cleanup_approval_precheck_invalid")
+        finally:
+            if linked:
+                if not modules.is_symlink() or os.readlink(modules) != str(ROOT / "backend/node_modules"):
+                    raise RuntimeError("task_cleanup_approval_dependency_link_changed")
+                modules.unlink()
+        self.task_cleanup_approved_operation = {"approval_sha": approval_sha,
+            "moduleChangesSha256": binding["moduleChangesSha256"], "releaseBeforeSha256": release_sha,
+            "expectedSchemaSha256": schema_sha}
+        return checked
+
     @contextlib.contextmanager
-    def task_cleanup_database_session(self, pristine_schema, schema_sha):
+    def task_cleanup_database_session(self, pristine_schema, schema_sha, *, approval_sha=None):
         self.task_cleanup_database_released = False
         boundary = getattr(self, "task_cleanup_boundary", None)
         if boundary is None or boundary.identity is None or not self.claim_drain.pause_attempted:
             raise RuntimeError("task_cleanup_session_owned_boundary_required")
-        backend = self.stage_path / "backend"
-        entry = backend / "scripts/serve-task-cleanup-node-only.mjs"
-        if self.parts["install"]["sha256_file"](self.stage_path / "manifest.json") != getattr(self, "staged_manifest_sha", None):
-            raise RuntimeError("task_cleanup_session_manifest_changed")
-        manifest = json.loads((self.stage_path / "manifest.json").read_text(encoding="utf-8"))
-        expected = manifest.get("files", {}).get("backend/scripts/serve-task-cleanup-node-only.mjs")
-        if (manifest.get("build_sha") != self.build_sha or not isinstance(expected, str) or
-                self.parts["install"]["sha256_file"](entry) != expected):
-            raise RuntimeError("task_cleanup_session_candidate_unbound")
-        for name, digest in manifest["files"].items():
-            if name.startswith("backend/"):
-                file = self.stage_path / name
-                if file.resolve(strict=True) != file or self.parts["install"]["sha256_file"](file) != digest:
-                    raise RuntimeError("task_cleanup_session_backend_changed")
+        backend, entry = checked_task_cleanup_entry(self)
+        approved = getattr(self, "task_cleanup_approved_operation", {})
+        if approval_sha is not None and (approval_sha != approved.get("approval_sha") or
+                schema_sha != approved.get("expectedSchemaSha256")):
+            raise RuntimeError("task_cleanup_approval_precheck_required")
+        cli = ["--internal-verify-stdio"] if approval_sha is None else [
+            "--internal-approved-mutation-stdio", self.build_sha, approval_sha]
         modules = backend / "node_modules"
         if modules.exists() or modules.is_symlink():
             raise RuntimeError("task_cleanup_session_dependency_collision")
@@ -476,11 +585,15 @@ try {
         process = None
         try:
             process = subprocess.Popen([NODE, "--env-file=" + str(ROOT / "config/product_scout.env"),
-                str(entry), "--internal-verify-stdio"], cwd=str(backend), stdin=subprocess.PIPE,
+                str(entry), *cli], cwd=str(backend), stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             binding = {"pristineSchema": pristine_schema, "expectedSchemaSha256": schema_sha,
                 "identity": boundary.identity, "pythonHashes": boundary.hashes,
                 "accountPlanSha": self.plan, "sealedRecords": self.sealed_records}
+            if approval_sha is not None:
+                binding.update(manifestSha256=self.staged_manifest_sha,
+                    moduleChangesSha256=approved["moduleChangesSha256"],
+                    releaseBeforeSha256=approved["releaseBeforeSha256"])
             process.stdin.write((json.dumps(binding) + "\n").encode())
             process.stdin.flush()
             session = TaskCleanupProcess(process, boundary.identity)
@@ -513,6 +626,9 @@ try {
                 getattr(database, "kind", None) != "task_cleanup_node_only" or
                 installed.get("status") != "node_modules_installed" or installed.get("build_sha") != self.build_sha):
             raise RuntimeError("task_cleanup_identity_install_required")
+        approved = getattr(self, "task_cleanup_approved_operation", None)
+        if approved and original_release_sha != approved["releaseBeforeSha256"]:
+            raise RuntimeError("task_cleanup_approval_original_release_changed")
         self.task_cleanup_node_identity = self.parts["install"]["complete_task_cleanup_node_identity"](
             self.stage_path, self.build_sha, self.staged_manifest_sha, original_release_sha,
             lambda: database.task_cleanup_fence(boundary.identity),

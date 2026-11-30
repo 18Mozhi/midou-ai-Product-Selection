@@ -8,7 +8,7 @@
 
 这里的审计回调应写入经批准的独立元数据日志，不能在两次保全快照之间直接修改业务审计表；正式业务审计衔接仍待完成。
 
-内部 `serveTaskCleanupSession` 已连接实际兼容执行器和清理事务：只有调用方显式传入独立的 mutation policy、审计回调及兼容日志，才能走 apply/purge；从绑定或命令内容不能取得授权。默认 policy 禁止修改。**当前打包 CLI 固定为 `--internal-verify-stdio`，不暴露 mutation policy，因此不执行 DDL 或永久删除。** 新增5秒连接上限、初始绑定1MiB/命令4KiB协议上限，仅用于这次内部维护子进程；不改业务超时、重试和并发，无新增环境变量或依赖。
+内部 `serveTaskCleanupSession` 已连接实际兼容执行器和清理事务：只有调用方显式传入独立的 mutation policy、审计回调及兼容日志，才能走 apply/purge；从绑定或命令内容不能取得授权。默认 policy 禁止修改。**默认 `--internal-verify-stdio` 仍禁止修改；新增独立批准模式及完整协调见 [显式授权与统一协调](task-cleanup-approved-coordination.md)。没有正式批准/预检回执时不能进入该模式。** 新增5秒连接上限、初始绑定1MiB/命令4KiB协议上限，仅用于这次内部维护子进程；不改业务超时、重试和并发，无新增环境变量或依赖。
 
 ## 验证
 

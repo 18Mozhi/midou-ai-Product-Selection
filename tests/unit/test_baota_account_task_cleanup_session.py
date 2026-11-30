@@ -22,10 +22,13 @@ class Stream(io.BytesIO):
 
 
 class Child:
-    def __init__(self):
+    def __init__(self, mutation=False):
         self.stdin = Stream()
-        self.stdout = Stream(b''.join((json.dumps({"status": s}) + '\n').encode() for s in
-            ("fenced", "retained_verified", "fenced", "retained_verified", "released")))
+        statuses = ("fenced", "retained_verified", "fenced", "retained_verified", "released") if not mutation else (
+            "fenced", "pristine_verified", "compatibility_verified", "retained_verified",
+            {"status": "purged", "verification": {"status": "matched", "execution_tables_empty": 9}},
+            "install_intent_recorded", "retained_verified", "released")
+        self.stdout = Stream(b''.join((json.dumps({"status": s} if isinstance(s, str) else s) + '\n').encode() for s in statuses))
         self.exit = None
         self.terminated = False
     def poll(self): return self.exit
@@ -34,7 +37,7 @@ class Child:
 
 
 class TaskCleanupSessionTest(unittest.TestCase):
-    def fixture(self, action):
+    def fixture(self, action, mutation=False):
         with tempfile.TemporaryDirectory(prefix="scoutops-task-session-") as d:
             root = pathlib.Path(d).resolve()
             stage = root / "config" / ("account-release-" + "a" * 40)
@@ -42,6 +45,7 @@ class TaskCleanupSessionTest(unittest.TestCase):
             entry.parent.mkdir(parents=True)
             entry.write_bytes(b"immutable module")
             (root / "backend/node_modules").mkdir(parents=True)
+            (root / "config/release.env").write_bytes(b"public fixture release")
             manifest = {"build_sha": "a" * 40, "files": {"backend/scripts/serve-task-cleanup-node-only.mjs": hashlib.sha256(entry.read_bytes()).hexdigest()}}
             (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             identity = {"python_identity": {"pid": 99, "start_ticks": 100}, "pause_owner": "owner"}
@@ -49,9 +53,13 @@ class TaskCleanupSessionTest(unittest.TestCase):
                 staged_manifest_sha=INSTALL["sha256_file"](stage / "manifest.json"),
                 task_cleanup_boundary=types.SimpleNamespace(identity=identity, hashes={"module": "hash"}),
                 claim_drain=types.SimpleNamespace(pause_attempted=True), parts={"install": INSTALL})
-            child = Child(); calls = []
+            if mutation:
+                obj.task_cleanup_approved_operation = {"approval_sha": "d" * 64,
+                    "expectedSchemaSha256": "c" * 64, "moduleChangesSha256": "e" * 64,
+                    "releaseBeforeSha256": "f" * 64}
+            child = Child(mutation); calls = []
             def popen(command, **kw):
-                self.assertIn("--internal-verify-stdio", command)
+                self.assertIn("--internal-approved-mutation-stdio" if mutation else "--internal-verify-stdio", command)
                 self.assertEqual(kw["cwd"], str(stage / "backend"))
                 self.assertFalse(kw.get("shell", False))
                 self.assertTrue((stage / "backend/node_modules").is_symlink())
@@ -104,6 +112,40 @@ class TaskCleanupSessionTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "manifest_changed"):
                 with f.method(f.obj, {}, "c" * 64): self.fail()
             self.assertEqual(f.calls, [])
+        self.fixture(action)
+
+    def test_explicit_approved_mode_is_separate_from_loaded_binding_and_records_purge_result(self):
+        def action(f):
+            with f.method(f.obj, {}, "c" * 64, approval_sha="d" * 64) as session:
+                session.verify_pristine(); session.apply_compatibility(); session.verify_retained()
+                result = session.purge_history(); self.assertEqual(result["verification"]["execution_tables_empty"], 9)
+                session.begin_install(); session.verify_retained()
+            sent = [json.loads(x) for x in f.child.stdin.saved.splitlines()]
+            self.assertEqual(sent[0]["moduleChangesSha256"], "e" * 64)
+            self.assertNotIn("policy", sent[0])
+            self.assertEqual([x["action"] for x in sent[1:]], ["verify_pristine", "apply_compatibility", "verify_retained", "purge", "begin_install", "verify_retained", "release"])
+            self.assertTrue(f.obj.task_cleanup_database_released)
+        self.fixture(action, mutation=True)
+
+    def test_actual_readonly_precheck_binds_changes_before_pause_and_removes_own_link(self):
+        def action(f):
+            method = COORD["BaoTaRelease"].verify_task_cleanup_approval
+            observed = []
+            changes = {"scripts/fixture.mjs": {"before": None, "after": "e" * 64}}
+            def run(command, **kw):
+                self.assertIn("--internal-check-approval", command)
+                binding = json.loads(kw["input"])
+                self.assertEqual(binding["moduleChangesSha256"], COORD["task_cleanup_changes_sha"](changes))
+                self.assertNotIn("policy", binding)
+                observed.append(command)
+                return types.SimpleNamespace(returncode=0, stdout=json.dumps({"status": "approval_verified", "build_sha": "a" * 40}))
+            with patch.object(method.__globals__["subprocess"], "run", side_effect=run):
+                release_sha = hashlib.sha256((f.stage.parent / "release.env").read_bytes()).hexdigest()
+                method(f.obj, {}, "c" * 64, changes, release_sha, "d" * 64)
+            self.assertEqual(len(observed), 1)
+            self.assertEqual(f.calls, [])
+            self.assertFalse((f.stage / "backend/node_modules").exists())
+            self.assertEqual(f.obj.task_cleanup_approved_operation["approval_sha"], "d" * 64)
         self.fixture(action)
 
 

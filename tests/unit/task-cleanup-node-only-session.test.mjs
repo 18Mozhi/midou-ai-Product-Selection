@@ -10,9 +10,10 @@ const adapter = "data:text/javascript;base64," + Buffer.from(`
 export const readTaskCleanupNodeBoundary=async db=>{db.probes.push(db);return structuredClone(db.observed);};
 export const compileAccountRetirementProduction=async()=>({plan:{approved:true}});
 export const verifyInstalledAccountRuntime=async(db,plan,count)=>{db.receipts++;if(!plan.approved||count!=='20440')throw Error('receipt mismatch');};
-export const runTaskCompatibility=async(db,opts)=>{await opts.assertWritersStopped();db.actions.push(opts.mode??'verify');if(db.failApply&&opts.mode==='apply')throw Error('uncertain DDL');return {status:opts.mode==='apply'?'compatibility_verified':'verified_pristine_only'};};
+export const runTaskCompatibility=async(db,opts)=>{await opts.assertWritersStopped();db.actions.push(opts.mode??'verify');if(db.failApply&&opts.mode==='apply')throw Error(typeof db.failApply==='string'?db.failApply:'uncertain DDL');return {status:opts.mode==='apply'?'compatibility_verified':'verified_pristine_only'};};
 export const assertTaskHistoryCompatibilityInstalled=async db=>{db.schemas++;};
-export const runCollectionTaskHistoryPurge=async(db,opts)=>{await opts.assertWritersStopped();db.actions.push(opts.mode??'retained');return {status:'verified_only',snapshot:{digest:db.digest}};};
+export const runCollectionTaskHistoryPurge=async(db,opts)=>{await opts.assertWritersStopped();db.actions.push(opts.mode??'retained');if(opts.mode==='purge'){db.purged=true;return {verification:{status:'matched',execution_tables_empty:9},after:{digest:db.digest,remaining:0}};}return {status:'verified_only',snapshot:{digest:db.digest,remaining:db.purged?(db.regrown?1:0):5}};};
+export const verifyTaskCleanupResult=(a,b)=>{if(a.digest!==b.digest)throw Error('retained changed');if(b.remaining!==0)throw Error('execution rows remain');};
 export const compareTaskCleanupPreservation=(a,b)=>{if(a.digest!==b.digest)throw Error('retained changed');};
 `).toString("base64");
 const substituted = new Set(["./task-cleanup-node-only-probe.mjs", "./plan-account-retirement-production.mjs",
@@ -66,10 +67,10 @@ test("loaded binding cannot enable mutation; no policy defaults to verify only",
 });
 test("internal explicit audited policy connects compatibility, retained checks, purge and install fence", async () => {
   const f = fixture(), audit = [];
-  await serve(f, commands("verify_pristine", "apply_compatibility", "verify_retained", "purge", "assert_fence", "verify_retained", "release"),
+  await serve(f, commands("verify_pristine", "apply_compatibility", "verify_retained", "purge", "begin_install", "assert_fence", "verify_retained", "release"),
     { applyCompatibility: true, purgeHistory: true, audit: async x => audit.push(x), journal: {} });
   assert.deepEqual(f.db.actions, ["verify", "apply", "retained", "purge", "retained"]);
-  assert.deepEqual(audit.map(x => x.phase), ["compatibility_intent", "compatibility_verified", "purge_intent", "purged"]);
+  assert.deepEqual(audit.map(x => x.phase), ["compatibility_intent", "compatibility_verified", "purge_intent", "purged", "node_install_intent", "runtime_preservation_verified", "session_verified"]);
   assert.ok(f.db.schemas > 0); assert.ok(f.db.receipts > 0);
 });
 test("uncertain compatibility failure is not replayed and does not send success", async () => {
@@ -101,4 +102,32 @@ test("live boundary drift, pending callbacks and unknown sessions are rejected",
 test("unexpected EOF releases lock but never emits completion", async () => {
   const f = fixture(); await assert.rejects(serve(f, commands("verify_pristine")), /transport_closed/);
   assert.ok(!f.sent.some(x => x.status === "released"));
+});
+test("approved full operation cannot report success after compatibility alone", async () => {
+  const f = fixture();
+  await assert.rejects(serve(f, commands("verify_pristine", "apply_compatibility", "verify_retained", "release"),
+    { applyCompatibility: true, purgeHistory: true, audit: async () => {}, journal: {} }), /operation_incomplete/);
+  assert.ok(!f.sent.some(x => x.status === "released"));
+});
+test("final verification rejects execution rows growing back after a verified purge", async () => {
+  const f = fixture();
+  async function* stream() {
+    yield* commands("verify_pristine", "apply_compatibility", "verify_retained", "purge", "begin_install");
+    f.db.regrown = true;
+    yield* commands("verify_retained", "release");
+  }
+  await assert.rejects(serve(f, stream(), { applyCompatibility: true, purgeHistory: true,
+    audit: async () => {}, journal: {} }), /execution rows remain/);
+  assert.ok(!f.sent.some(x => x.status === "released"));
+});
+test("secondary lock-release failure does not mask unknown commit or cause replay", async () => {
+  const f = fixture(), query = f.db.query.bind(f.db);
+  f.db.failApply = "cleanup_commit_outcome_unknown_do_not_retry";
+  f.db.query = (sql, args) => {
+    if (sql.includes("RELEASE_LOCK(")) throw Error("secondary connection lost");
+    return query(sql, args);
+  };
+  await assert.rejects(serve(f, commands("verify_pristine", "apply_compatibility"),
+    { applyCompatibility: true, audit: async () => {}, journal: {} }), /cleanup_commit_outcome_unknown_do_not_retry/);
+  assert.deepEqual(f.db.actions, ["verify", "apply"]);
 });
