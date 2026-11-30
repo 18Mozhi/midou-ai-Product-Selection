@@ -13,7 +13,8 @@ test("all sources are visible/searchable; actual-check age and monitor refresh s
     page,
     reads = 0,
     writes = 0,
-    deny = false;
+    deny = false,
+    transient = false;
   const errors = [],
     styles = new Map();
   const row = (i) => ({
@@ -154,6 +155,22 @@ test("all sources are visible/searchable; actual-check age and monitor refresh s
         });
         return;
       }
+      if (transient) {
+        await route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({
+            error: {
+              code: "temporary_failure",
+              message: "读取失败",
+              action_hint: "来源读取暂时失败",
+            },
+            request_id: "fixture",
+            trace_id: "fixture",
+          }),
+        });
+        return;
+      }
       const data = Array.from({ length: 24 }, (_, i) => row(i + 1));
       data[2].health_status = "ready";
       data[2].last_checked_at = new Date(Date.now() + 86400000).toISOString();
@@ -270,6 +287,15 @@ test("all sources are visible/searchable; actual-check age and monitor refresh s
     await page.getByRole("button", { name: "刷新来源", exact: true }).waitFor();
     await new Promise((r) => setTimeout(r, 50));
     assert.ok(reads > hiddenReads);
+    transient = true;
+    await page.getByRole("button", { name: "刷新来源", exact: true }).click();
+    await page.getByText(/来源读取暂时失败/).waitFor();
+    await page.clock.fastForward(300001);
+    await page
+      .getByRole("article", { name: "公开来源 01", exact: true })
+      .getByText("检查已过期", { exact: true })
+      .waitFor({ timeout: 5000 });
+    transient = false;
     deny = true;
     await page.getByRole("button", { name: "刷新来源", exact: true }).click();
     await page.getByText("当前无权查看采集来源", { exact: true }).waitFor();

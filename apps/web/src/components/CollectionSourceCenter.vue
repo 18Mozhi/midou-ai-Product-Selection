@@ -225,7 +225,10 @@ async function load() {
     }
   } finally {
     clearTimeout(deadline);
-    if (token === revision) loading.value = false;
+    if (token === revision) {
+      clock.value = Date.now();
+      loading.value = false;
+    }
     schedule();
   }
 }
