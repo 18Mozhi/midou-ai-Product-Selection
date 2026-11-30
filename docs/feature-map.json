@@ -10061,5 +10061,30 @@
     ],
     "docs": ["docs/collection-automatic-intake-control.md"],
     "contract": "Superadmin-only same-platform automatic intake control. GET is read-only. POST requires exact Origin, idempotency and audit; original claim fence/producer lock retained. Enable restores only latest nonempty shutdown schedules and exact paused rule versions with active owners, never pre-existing manually paused rules, failed/dead tasks or source circuits. No new env/schema/dependency/concurrency. Local-only until a separately approved coordinated Node/frontend release; other six-item requirements remain active."
+  },
+  "collectionSourceObservation20261130": {
+    "routes": ["GET /api/v1/platform/provider-adapters/status"],
+    "sourceFiles": [
+      "apps/api/src/provider-health-monitor.ts",
+      "apps/api/src/provider-adapter-service.ts",
+      "apps/api/src/mysql-provider-adapter-repository.ts",
+      "apps/api/src/provider-adapter-routes.ts",
+      "apps/api/src/bootstrap/create-provider-adapter-runtime.ts",
+      "apps/api/src/public-rss-recovery.ts",
+      "apps/api/src/crawler-scheduler-repository.ts",
+      "apps/api/src/server.ts",
+      "apps/web/src/components/CollectionSourceCenter.vue",
+      "packages/config/src/index.ts",
+      "config/env.example",
+      "packages/provider-sources/src/public-collection-policy.ts",
+      "packages/provider-sources/src/adapters/index.ts"
+    ],
+    "testFiles": [
+      "tests/unit/provider-health-monitor.test.mjs",
+      "tests/integration/collection-source-monitor-ui.test.mjs",
+      "tests/m03-03/provider-adapter.test.mjs"
+    ],
+    "docs": ["docs/collection-source-observation.md"],
+    "contract": "Existing API sequential observer uses registered public HTTP contracts, approved unexpired source policy and one advisory lock; never creates collection/browser tasks or recovers sources. Blocked health waits for manual review. Core Amazon/1688 browser probes stay manual. Lightweight authenticated status read has no evidence/task history scan; visible Vue refresh10s with stale/future checks, searchable filtered paging, hidden/unmounted/unauthorized stop. Automatic source recovery checks the intake switch before probes and again under producer lock. Three bounded environment flags; no schema/dependency/collection-concurrency change. Local-only until coordinated Node/config/frontend release and actual source acceptance; complete six-item goal remains active."
   }
 }

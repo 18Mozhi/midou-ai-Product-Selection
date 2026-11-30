@@ -145,7 +145,7 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
           };
           data = { operation_id: "receipt" };
         } else data = state;
-      } else if (!p.endsWith("/provider-adapters")) throw Error("unexpected API:" + p);
+      } else if (!p.endsWith("/provider-adapters/status")) throw Error("unexpected API:" + p);
       await route.fulfill({
         contentType: "application/json",
         body: JSON.stringify({ data, request_id: "owned", trace_id: "owned" }),

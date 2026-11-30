@@ -8,9 +8,10 @@ import type {
 } from "./provider-adapter-service.js";
 import type { ProviderPageCompatibilityObservation } from "@scoutops/contracts";
 import { ProviderAdapterServiceError, toRuntimeProvider } from "./provider-adapter-service.js";
+import { monitoredProviderCodes } from "./provider-health-monitor.js";
 
 const providerColumns =
-  "id,code,name,access_mode,target_url,parser_version,timeout_ms,fields_json,status,circuit_failure_threshold";
+  "id,code,name,access_mode,target_url,parser_version,timeout_ms,fields_json,status,circuit_failure_threshold,version";
 const unknown = (providerId: string): StoredAdapterHealth => ({
   providerId,
   adapterVersion: null,
@@ -172,6 +173,41 @@ const compatibilitySql = (filterProvider: boolean) =>
 export class MySqlProviderAdapterRepository implements ProviderAdapterRepository {
   constructor(private readonly pool: Pool) {}
 
+  async listStatus() {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT ${providerColumns
+        .split(",")
+        .map((s) => "p." + s)
+        .join(",")},` +
+        "p.terms_review_status,p.terms_version,p.terms_permanent,p.terms_expires_at," +
+        "p.updated_at provider_updated_at," +
+        "h.adapter_version,h.health_status,h.last_checked_at,h.last_latency_ms,h.last_error_code," +
+        "h.consecutive_failures health_consecutive_failures,h.version health_version,h.updated_at health_updated_at," +
+        "c.state runtime_circuit_state,c.consecutive_failures runtime_consecutive_failures," +
+        "c.last_error_code runtime_last_error_code,c.opened_at runtime_circuit_opened_at," +
+        "c.recovered_at runtime_last_recovered_at,c.updated_at runtime_circuit_updated_at " +
+        "FROM providers p LEFT JOIN provider_adapter_health h ON h.provider_id=p.id " +
+        "LEFT JOIN provider_runtime_circuits c ON c.provider_id=p.id ORDER BY p.name,p.id",
+    );
+    return rows.map((row) => ({
+      provider: toRuntimeProvider(row),
+      health: health(row, String(row.id)),
+      circuit: runtimeCircuit(row),
+      configurationChanged:
+        row.last_checked_at != null &&
+        new Date(row.last_checked_at).getTime() < new Date(row.provider_updated_at).getTime(),
+      observationMode: !monitoredProviderCodes.includes(String(row.code))
+        ? "manual"
+        : row.status === "draft" ||
+            row.terms_review_status !== "approved" ||
+            !row.terms_version ||
+            (Number(row.terms_permanent) !== 1 &&
+              (!row.terms_expires_at || new Date(row.terms_expires_at).getTime() <= Date.now()))
+          ? "terms_required"
+          : "automatic",
+    }));
+  }
+
   async list() {
     const [[rows], [samples], [compatibility]] = await Promise.all([
       this.pool.query<RowDataPacket[]>(
@@ -271,6 +307,18 @@ export class MySqlProviderAdapterRepository implements ProviderAdapterRepository
       if (replay) {
         await connection.commit();
         return replay;
+      }
+      if (input.provider.definitionVersion !== undefined) {
+        const [definitions] = await connection.query<RowDataPacket[]>(
+          "SELECT version FROM providers WHERE id=? FOR UPDATE",
+          [input.provider.id],
+        );
+        if (Number(definitions[0]?.version) !== input.provider.definitionVersion)
+          throw new ProviderAdapterServiceError(
+            "provider_health_definition_changed",
+            409,
+            "检查期间来源配置已变化；刷新后重新检查，不沿用旧结果。",
+          );
       }
       const [rows] = await connection.query<RowDataPacket[]>(
         "SELECT version,consecutive_failures FROM provider_adapter_health WHERE provider_id=? FOR UPDATE",

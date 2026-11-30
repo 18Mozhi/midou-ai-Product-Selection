@@ -1,4 +1,5 @@
 import type { Pool } from "mysql2/promise";
+import type { RowDataPacket } from "mysql2/promise";
 import type { RuntimeConfig } from "@scoutops/config";
 import type { AuthorizationService } from "@scoutops/authorization";
 import type { ProviderAdapterRegistry } from "@scoutops/provider-adapters";
@@ -18,6 +19,7 @@ import {
 } from "../amazon-public-recovery.js";
 import { lan1688RecoveryTarget } from "../lan-1688-recovery.js";
 import { PublicRssRecovery } from "../public-rss-recovery.js";
+import { ProviderHealthMonitor } from "../provider-health-monitor.js";
 
 export async function resolveAmazonProbeScope(
   pool: Pool,
@@ -45,7 +47,15 @@ export function createProviderAdapterRuntime(
   authorization: AuthorizationService,
 ) {
   const retired = config.app.accountScopeMode === "retired";
-  const captchaHandoff = config.providerAdapters.amazonHandoffRecoveryEnabled &&
+  const mayRecover = async () => {
+    if (!retired) return true;
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT s.id FROM automatic_source_schedules s JOIN users u ON u.id=s.account_id AND u.status='active' WHERE s.is_enabled=1 LIMIT 1",
+    );
+    return Boolean(rows[0]);
+  };
+  const captchaHandoff =
+    config.providerAdapters.amazonHandoffRecoveryEnabled &&
     config.playwright.runTimeoutSeconds >= 600;
   const service = new ProviderAdapterService(
     new MySqlProviderAdapterRepository(pool),
@@ -61,14 +71,21 @@ export function createProviderAdapterRuntime(
               {},
               AUTOMATIC_PROVIDER_SOURCE_HOSTS,
             ),
-            (c) => resolveAmazonProbeScope(pool, authorization, c, config.automaticSources.systemActorId, retired),
+            (c) =>
+              resolveAmazonProbeScope(
+                pool,
+                authorization,
+                c,
+                config.automaticSources.systemActorId,
+                retired,
+              ),
           ).probe(provider, context)
       : undefined,
   );
   const publicRssRecovery = new PublicRssRecovery(
     pool,
     service,
-    new CrawlerSchedulerRepository(pool),
+    new CrawlerSchedulerRepository(pool, retired),
     {
       enabled: config.nodeEnv === "production" && config.providerAdapters.publicRssRecoveryEnabled,
       actorId: config.automaticSources.systemActorId,
@@ -86,11 +103,13 @@ export function createProviderAdapterRuntime(
           ...result,
         }),
       ),
+    undefined,
+    mayRecover,
   );
   const publicAmazonRecovery = new PublicRssRecovery(
     pool,
     service,
-    new CrawlerSchedulerRepository(pool),
+    new CrawlerSchedulerRepository(pool, retired),
     {
       enabled:
         config.nodeEnv === "production" &&
@@ -111,13 +130,17 @@ export function createProviderAdapterRuntime(
           ...result,
         }),
       ),
-    retired ? amazonAccountRecoveryTarget(captchaHandoff)
-      : captchaHandoff ? amazonPublicHandoffRecoveryTarget : amazonPublicRecoveryTarget,
+    retired
+      ? amazonAccountRecoveryTarget(captchaHandoff)
+      : captchaHandoff
+        ? amazonPublicHandoffRecoveryTarget
+        : amazonPublicRecoveryTarget,
+    mayRecover,
   );
   const publicLan1688Recovery = new PublicRssRecovery(
     pool,
     service,
-    new CrawlerSchedulerRepository(pool),
+    new CrawlerSchedulerRepository(pool, retired),
     {
       enabled:
         config.nodeEnv === "production" &&
@@ -139,6 +162,19 @@ export function createProviderAdapterRuntime(
         }),
       ),
     lan1688RecoveryTarget,
+    mayRecover,
   );
-  return { service, publicRssRecovery, publicAmazonRecovery, publicLan1688Recovery };
+  const providerHealthMonitor = new ProviderHealthMonitor(pool, service, {
+    enabled: config.nodeEnv === "production" && config.providerAdapters.healthMonitorEnabled,
+    actorId: config.automaticSources.systemActorId,
+    pollMs: config.providerAdapters.healthMonitorPollMs,
+    intervalMs: config.providerAdapters.healthMonitorIntervalMs,
+  });
+  return {
+    service,
+    publicRssRecovery,
+    publicAmazonRecovery,
+    publicLan1688Recovery,
+    providerHealthMonitor,
+  };
 }

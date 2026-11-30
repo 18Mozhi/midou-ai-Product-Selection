@@ -239,6 +239,7 @@ const providerSourceService = new ProviderSourceService(
 const {
   service: providerAdapterService,
   publicRssRecovery,
+  providerHealthMonitor,
   publicAmazonRecovery,
   publicLan1688Recovery,
 } = createProviderAdapterRuntime(pool, config, providerAdapterRegistry, authorization);
@@ -386,6 +387,7 @@ const app = buildApp({
   },
   providerAdapters: {
     service: providerAdapterService,
+    monitor: providerHealthMonitor,
     authorization,
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",
@@ -561,6 +563,7 @@ const publishRuntimeHeartbeat = async (status: "ready" | "stopped") => {
   });
 };
 app.addHook("onClose", async () => {
+  await providerHealthMonitor.stop();
   if (runtimeHeartbeatTimer) clearInterval(runtimeHeartbeatTimer);
   if (runtimeHealthProbeTimer) clearInterval(runtimeHealthProbeTimer);
   await publicRssRecovery.stop();
@@ -603,6 +606,7 @@ try {
   }, config.runtimeTopology.healthProbeIntervalMs);
   runtimeHealthProbeTimer.unref();
   publicRssRecovery.start();
+  providerHealthMonitor.start();
   publicAmazonRecovery.start();
   publicLan1688Recovery.start();
 } catch (error) {

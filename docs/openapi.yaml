@@ -4153,6 +4153,58 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /platform/provider-adapters/status:
+    get:
+      summary: Read lightweight current source health and embedded observer heartbeat
+      description: Requires provider:configure. One provider/health/circuit metadata join; no task, evidence or credential history scan. Polling this endpoint does not trigger probes or writes. The existing API process separately observes registered public HTTP sources sequentially under one MySQL advisory lock, respects approved unexpired terms, existing robots/HTTP/parser limits, and stops automatic retry for blocked sources. Core Amazon/1688 browser checks remain explicit manual actions. Health observation never creates tasks, changes source status or recovers a circuit. Stale or missing checks are not fresh readiness. Automatic recovery is gated both before probing and under the original producer lock when automatic intake is off; manual audited recovery retains its original contract.
+      security: [{ HttpOnlySession: [] }]
+      responses:
+        "200":
+          description: Safe source statuses plus current API-process monitor metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, request_id, trace_id]
+                properties:
+                  request_id: { type: string }
+                  trace_id: { type: string }
+                  meta:
+                    type: object
+                    properties:
+                      monitor:
+                        type: object
+                        required: [status, interval_ms, last_tick_at, last_probe_at, last_error_code]
+                        properties:
+                          status: { type: string, enum: [running, stopped, disabled, error] }
+                          interval_ms: { type: integer, minimum: 60000 }
+                          last_tick_at: { type: string, format: date-time, nullable: true }
+                          last_probe_at: { type: string, format: date-time, nullable: true }
+                          last_error_code: { type: string, nullable: true, description: Safe fixed error code; no raw URL or error message. }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, code, name, access_mode, provider_status, adapter_registered, health_status, last_checked_at, last_error_code, runtime_circuit_state, runtime_last_error_code, runtime_circuit_opened_at, runtime_recovery_gate_met, monitor_mode, configuration_changed]
+                      properties:
+                        id: { type: string, format: uuid }
+                        code: { type: string }
+                        name: { type: string }
+                        access_mode: { type: string }
+                        provider_status: { type: string, enum: [draft, disabled, enabled] }
+                        adapter_registered: { type: boolean }
+                        health_status: { type: string, enum: [unknown, ready, degraded, blocked] }
+                        last_checked_at: { type: string, format: date-time, nullable: true }
+                        last_error_code: { type: string, nullable: true }
+                        runtime_circuit_state: { type: string, enum: [open, closed] }
+                        runtime_last_error_code: { type: string, nullable: true }
+                        runtime_circuit_opened_at: { type: string, format: date-time, nullable: true }
+                        runtime_recovery_gate_met: { type: boolean }
+                        monitor_mode: { type: string, enum: [automatic, manual, terms_required, unregistered] }
+                        configuration_changed: { type: boolean, description: Provider configuration is newer than the last actual check; previous readiness is not current readiness. }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /platform/provider-adapters:
     get:
       summary: List platform Provider adapter registration, health, runtime error budget and observed page compatibility

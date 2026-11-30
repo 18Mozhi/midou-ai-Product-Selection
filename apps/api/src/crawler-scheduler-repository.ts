@@ -13,7 +13,10 @@ const percentile = (values: number[], ratio: number) =>
   values.length ? values[Math.ceil(values.length * ratio) - 1]! : 0;
 
 export class CrawlerSchedulerRepository implements Contract {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly guardAutomaticIntake = false,
+  ) {}
   async snapshot(now: Date, signal?: AbortSignal) {
     signal?.throwIfAborted();
     const c = await this.pool.getConnection();
@@ -347,6 +350,26 @@ export class CrawlerSchedulerRepository implements Contract {
       route = `/platform/operations/crawler-scheduler/providers/${input.providerId}/recover`;
     try {
       await c.beginTransaction();
+      if (input.automaticRecovery && this.guardAutomaticIntake) {
+        // Same lock order as the explicit administrator switch: never recover
+        // a source after a shutdown commits while a network probe was in flight.
+        const [cutover] = await c.query<RowDataPacket[]>(
+          "SELECT primary_account_id FROM account_ownership_cutover WHERE slot='current' AND contract_version=25 FOR UPDATE",
+        );
+        if (!cutover[0])
+          throw new CrawlerSchedulerError(
+            "collection_intake_account_mode_required",
+            409,
+            "保留来源暂停，核对账号运行模式。",
+          );
+        const [enabled] = await c.query<RowDataPacket[]>(
+          "SELECT s.id FROM automatic_source_schedules s JOIN users u ON u.id=s.account_id AND u.status='active' WHERE s.is_enabled=1 ORDER BY s.id LIMIT 1 LOCK IN SHARE MODE",
+        );
+        if (!enabled[0]) {
+          await c.commit();
+          return { provider_id: input.providerId, recovered: false };
+        }
+      }
       const [replay] = await c.query<RowDataPacket[]>(
         "SELECT result_json FROM crawler_scheduler_operations WHERE actor_id=? AND route=? AND idempotency_key=? LIMIT 1",
         [input.actorId, route, input.idempotencyKey],

@@ -112,6 +112,9 @@ export interface RuntimeConfig {
     crawlerServiceToken: string;
   };
   providerAdapters: {
+    healthMonitorEnabled: boolean;
+    healthMonitorPollMs: number;
+    healthMonitorIntervalMs: number;
     amazonPublicRecoveryEnabled: boolean;
     amazonHandoffRecoveryEnabled: boolean;
     amazonPublicRecoveryPollMs: number;
@@ -605,6 +608,15 @@ export function loadRuntimeConfig(
       crawlerServiceToken: secret(env, "CRAWLER_SERVICE_TOKEN", production && target === "api", 32),
     },
     providerAdapters: {
+      healthMonitorEnabled: text(env, "PROVIDER_HEALTH_MONITOR_ENABLED", "true") === "true",
+      healthMonitorPollMs: integer(env, "PROVIDER_HEALTH_MONITOR_POLL_MS", 1000, 1000, 60000),
+      healthMonitorIntervalMs: integer(
+        env,
+        "PROVIDER_HEALTH_MONITOR_INTERVAL_MS",
+        300000,
+        60000,
+        86400000,
+      ),
       amazonPublicRecoveryEnabled:
         text(env, "AMAZON_PUBLIC_AUTO_RECOVERY_ENABLED", "true") === "true",
       amazonHandoffRecoveryEnabled:

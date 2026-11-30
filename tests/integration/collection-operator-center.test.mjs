@@ -176,8 +176,16 @@ for (const operatorRole of ["admin", "operator"]) {
         let data;
         if (path === "/platform/collection-intake") {
           assert.equal(req.method(), "GET");
-          data = { automatic_enabled:false,enabled_schedules:0,enabled_rules:0,waiting_tasks:0,resume_operation_id:null,restorable_schedules:0,restorable_rules:0 };
-        } else if (path === "/platform/provider-adapters") {
+          data = {
+            automatic_enabled: false,
+            enabled_schedules: 0,
+            enabled_rules: 0,
+            waiting_tasks: 0,
+            resume_operation_id: null,
+            restorable_schedules: 0,
+            restorable_rules: 0,
+          };
+        } else if (path === "/platform/provider-adapters/status") {
           if (denySources) {
             await route.fulfill({
               status: 403,
@@ -293,7 +301,7 @@ for (const operatorRole of ["admin", "operator"]) {
         0,
         "opening the center must never probe, recover or replay automatically",
       );
-      assert.equal(reads.filter((p) => p === "/platform/provider-adapters").length, 1);
+      assert.equal(reads.filter((p) => p === "/platform/provider-adapters/status").length, 1);
       if (operatorRole === "operator") {
         assert.equal(
           await page.getByRole("link", { name: "更新 Amazon Cookie", exact: true }).count(),

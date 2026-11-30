@@ -128,6 +128,9 @@ test("M03-03.A10 runtime limits use validated Baota-configurable bounds", () => 
     PROVIDER_PROXY_CONNECT_TIMEOUT_MS: "5000",
   });
   assert.deepEqual(config.providerAdapters, {
+    healthMonitorEnabled: true,
+    healthMonitorPollMs: 1000,
+    healthMonitorIntervalMs: 300000,
     amazonPublicRecoveryEnabled: true,
     amazonHandoffRecoveryEnabled: false,
     amazonPublicRecoveryPollMs: 60000,
