@@ -10373,5 +10373,18 @@
     "docs/collection-task-progress-layout.md"
   ],
   "contract": "Simplified existing collection route has factual current-page summary,one responsive task record DOM,original status/search/pagination/query/detail lifecycle,empty and no-match states;no fabricated completion percent.Source blocked-login/captcha progress links remain within this platform.No new API/env/dependency/permissions/DB/queue semantics,recovery,replay,release or restart.Legacy non-simplified monitor preserved.Real Vue fixtures cover4 widths,narrow app column,counts,paging,empty states and original3 explicit writes;not production acceptance."
+},
+  "collectionTaskHistoryPurgeTransaction20261201": {
+  "sourceFiles": [
+    "scripts/lib/collection-task-history-purge.mjs",
+    "scripts/lib/task-cleanup-preservation.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-history-purge.md"
+  ],
+  "contract": "Internal post-compatibility component only,no CLI/HTTP/runtime registration.Caller must separately authorize/stop every writer,pin original schema/source,audit intent,and own existing production lock;default verify reads no deletion.Explicit purge validates actual fixed17+12 FK graph,InnoDB/FK-checks,history columns/triggers/indexes,disabled intake/drained work and original lineage assertions;one transaction fingerprints retained DB/files before and after fixed9-table child-first deletion,detaches RESTRICT replay self-link,checks counts and emptiness before COMMIT.Any precommit failure rolls back;lost COMMIT ack remains unknown,no auto retry.No DDL/migration coordinator implementation or formal execution in this stage;candidatev6 false/empty unchanged.No production action,Python/1688/concurrency/source recovery/dead-letter replay."
 }
 }

@@ -134,10 +134,45 @@ export async function captureTaskCompatibilityPreservation(db, options = {}) {
   return capturePreservation(db, options, options.stage);
 }
 
+/** Caller is the stopped-writer coordinator, not an HTTP route. No DDL is
+ * allowed in mutate: MySQL DDL auto-commits and cannot satisfy this boundary. */
+export async function withTaskCleanupPreservationTransaction(db, options, mutate) {
+  if (typeof options?.assertFence !== "function" || typeof mutate !== "function")
+    throw Error("cleanup_preservation_transaction_contract_required");
+  await options.assertFence(db);
+  await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+  await db.query("START TRANSACTION WITH CONSISTENT SNAPSHOT");
+  let committing = false;
+  try {
+    const before = await capturePreservation(db, options, null, true);
+    const mutation = await mutate(before);
+    const after = await capturePreservation(db, options, null, true);
+    const verification = verifyTaskCleanupResult(before, after);
+    await options.assertFence(db);
+    committing = true;
+    await db.commit();
+    return { before, after, verification, mutation };
+  } catch (cause) {
+    // A lost COMMIT acknowledgement can mean the DELETE already committed.
+    // Never label that as a successful rollback or automatically retry it.
+    if (committing) throw new Error("cleanup_commit_outcome_unknown_do_not_retry", { cause });
+    try {
+      await db.rollback();
+    } catch (rollbackCause) {
+      throw new AggregateError(
+        [cause, rollbackCause],
+        "cleanup_rollback_outcome_unknown_keep_writers_stopped",
+      );
+    }
+    throw cause;
+  }
+}
+
 async function capturePreservation(
   db,
   { evidenceRoot, assertFence } = {},
   compatibilityStage,
+  ownedTransaction = false,
 ) {
   if (
     typeof assertFence !== "function" ||
@@ -163,8 +198,10 @@ async function capturePreservation(
     !/^5\.7\./.test(identity.version ?? "")
   )
     throw Error("cleanup_preservation_database_invalid");
-  await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
-  await db.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+  if (!ownedTransaction) {
+    await db.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await db.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+  }
   let snapshot;
   try {
     const [names] = await db.query(
@@ -340,10 +377,10 @@ async function capturePreservation(
         : {}),
     };
   } finally {
-    await db.rollback();
+    if (!ownedTransaction) await db.rollback();
   }
-  // Fresh read, outside the repeatable-read snapshot; otherwise a lost fence
-  // could be hidden by that same consistent snapshot.
+  // The fence must read the actual advisory lock/coordinator state, never a
+  // cached business-table row from this repeatable-read snapshot.
   await assertFence(db);
   return snapshot;
 }

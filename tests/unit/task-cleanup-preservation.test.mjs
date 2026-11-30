@@ -15,6 +15,7 @@ import {
 import {
   taskExecutionTables,
   retainedTaskLinks,
+  buildTaskProvenancePlan,
 } from "../../scripts/lib/collection-task-provenance-plan.mjs";
 import { writeAccountEvidenceFile } from "@scoutops/storage";
 import {
@@ -22,6 +23,9 @@ import {
   captureOriginalBusinessRows,
   compareOriginalBusinessRows,
 } from "../../scripts/lib/account-original-business-rows.mjs";
+
+import { runCollectionTaskHistoryPurge } from "../../scripts/lib/collection-task-history-purge.mjs";
+import { sourcingContextColumns } from "../../scripts/lib/sourcing-task-context-plan.mjs";
 
 const entry = resolve("scripts/lib/task-cleanup-preservation.mjs");
 const code = (
@@ -41,6 +45,7 @@ const {
   captureTaskCompatibilityPreservation: captureCompatibility,
   compareTaskCompatibilityPreservation: compareCompatibility,
   taskCompatibilityAddedColumns: addedColumns,
+  withTaskCleanupPreservationTransaction: preservingTransaction,
 } = await import(
   "data:text/javascript;base64," +
     Buffer.from(
@@ -125,6 +130,7 @@ async function fixture(run) {
                 charset: "utf8mb4",
                 collation: "utf8mb4_unicode_ci",
                 sql_mode: "STRICT_TRANS_TABLES",
+                authenticated_as: "product_scout@localhost",
               },
             ],
           ];
@@ -197,6 +203,11 @@ async function fixture(run) {
           .replace(/ AS BINARY\)/g, " AS BLOB)");
         return [f.sql.prepare(translated).all(...args)];
       },
+      async commit() {
+        calls.push("COMMIT");
+        f.sql.exec("COMMIT");
+        inTransaction = false;
+      },
       async rollback() {
         calls.push("ROLLBACK");
         f.sql.exec("ROLLBACK");
@@ -218,6 +229,7 @@ async function fixture(run) {
       calls,
       options,
       files: () => fences,
+      assertTransactionFence: async () => { fences++; },
       snapshot: () => capture(db, options),
     });
   } finally {
@@ -638,3 +650,303 @@ for (const identity of [
       );
     });
   });
+
+// Transaction-level tests execute the real full retained-row and physical-file
+// fingerprint code, not a fabricated preservation success response.
+test("purge transaction verifies retained rows before COMMIT and never starts a nested snapshot", async () => {
+  await fixture(async (f) => {
+    const options = { ...f.options, assertFence: f.assertTransactionFence };
+    const result = await preservingTransaction(f.db, options, async () => {
+      f.removeTasks();
+      return { changed: 1 };
+    });
+    assert.equal(result.verification.execution_tables_empty, 9);
+    assert.equal(result.verification.verified_files, 1);
+    assert.equal(f.sql.prepare("SELECT count(*) n FROM raw_evidence").get().n, 1);
+    assert.equal(f.sql.prepare("SELECT collection_task_id id FROM raw_evidence").get().id, null);
+    assert.equal(f.calls.filter((x) => x.startsWith("START TRANSACTION")).length, 1);
+    assert.equal(f.calls.filter((x) => x === "COMMIT").length, 1);
+    assert.equal(f.calls.filter((x) => x === "ROLLBACK").length, 0);
+  });
+});
+
+test("purge transaction rolls back deleted tasks if any retained business byte changes", async () => {
+  await fixture(async (f) => {
+    await assert.rejects(
+      preservingTransaction(
+        f.db,
+        { ...f.options, assertFence: f.assertTransactionFence },
+        async () => {
+          f.removeTasks();
+          f.sql.exec("UPDATE business_audit SET message='tampered'");
+        },
+      ),
+      /preservation_mismatch/,
+    );
+    assert.equal(f.sql.prepare("SELECT count(*) n FROM collection_tasks").get().n, 1);
+    assert.equal(
+      f.sql.prepare("SELECT message FROM business_audit").get().message,
+      "original audit",
+    );
+    assert.equal(f.calls.includes("COMMIT"), false);
+    assert.equal(f.calls.filter((x) => x === "ROLLBACK").length, 1);
+  });
+});
+
+test("purge transaction lost COMMIT acknowledgement stays unknown and is never rolled back or retried automatically", async () => {
+  await fixture(async (f) => {
+    const commit = f.db.commit.bind(f.db);
+    f.db.commit = async () => {
+      await commit();
+      throw Error("synthetic ack lost");
+    };
+    await assert.rejects(
+      preservingTransaction(
+        f.db,
+        { ...f.options, assertFence: f.assertTransactionFence },
+        async () => f.removeTasks(),
+      ),
+      /commit_outcome_unknown_do_not_retry/,
+    );
+    assert.equal(f.sql.prepare("SELECT count(*) n FROM collection_tasks").get().n, 0);
+    assert.equal(f.calls.filter((x) => x === "COMMIT").length, 1);
+    assert.equal(f.calls.includes("ROLLBACK"), false);
+  });
+});
+
+async function installedPurgeFixture(f, fault = {}) {
+  const pristine = JSON.parse(
+    await readFile("tests/fixtures/collection-task-provenance-schema.json", "utf8"),
+  );
+  const plan = buildTaskProvenancePlan(pristine);
+  const columns = structuredClone(pristine.columns);
+  for (const [table, field] of retainedTaskLinks) {
+    columns.find((x) => x.table_name === table && x.column_name === field).is_nullable = "YES";
+    columns.push({
+      ...columns.find((x) => x.table_name === table && x.column_name === field),
+      column_name: "historical_" + field,
+    });
+  }
+  for (const [table, name, type, collation] of [
+    ["collection_task_evidence_links", "historical_subquery_target_json", "json", null],
+    ["collection_task_evidence_links", "historical_subquery_ordinal", "smallint(5) unsigned", null],
+    ...Object.entries(sourcingContextColumns).map(([name, type]) => [
+      "sourcing_searches",
+      name,
+      type.startsWith("VARCHAR")
+        ? "varchar(128)"
+        : type.startsWith("CHAR")
+          ? "char(36)"
+          : type.startsWith("JSON")
+            ? "json"
+            : "smallint(5) unsigned",
+      /^(?:VAR)?CHAR/.test(type) ? "ascii_general_ci" : null,
+    ]),
+  ])
+    columns.push({
+      table_name: table,
+      column_name: name,
+      column_type: type,
+      is_nullable: "YES",
+      collation_name: collation,
+    });
+  const fks = structuredClone(pristine.fks);
+  for (const x of fks)
+    if (retainedTaskLinks.some(([t, c]) => t === x.table_name && c === x.column_name))
+      x.delete_rule = "SET NULL";
+  if (fault.fk)
+    fks.find(
+      (x) => x.table_name === "raw_evidence" && x.column_name === "collection_task_id",
+    ).delete_rule = "CASCADE";
+  if (fault.column)
+    columns.find(
+      (x) => x.table_name === "raw_evidence" && x.column_name === "historical_collection_task_id",
+    ).collation_name = "utf8mb4_general_ci";
+  const triggers = plan.forward_statements
+    .filter((x) => x.startsWith("CREATE TRIGGER "))
+    .map((x) => {
+      const m =
+        /^CREATE TRIGGER `([^`]+)` BEFORE (INSERT|UPDATE) ON `([^`]+)` FOR EACH ROW ([\s\S]+)$/.exec(
+          x,
+        );
+      return { name: m[1], event: m[2], table_name: m[3], timing: "BEFORE", body: m[4] };
+    });
+  if (fault.triggerBody) triggers[0].body += " SET NEW.id=OLD.id;";
+  if (fault.trigger)
+    triggers.push({
+      table_name: "collection_tasks",
+      name: "unexpected",
+      event: "DELETE",
+      timing: "AFTER",
+      body: "DELETE FROM raw_evidence",
+    });
+  // Real local FK graph exercises child-first DELETE and the RESTRICT replay
+  // self-link. MySQL metadata/complex lineage SQL below is a named adapter,
+  // not a claim that SQLite validates MySQL5.7 DDL or native metadata visibility.
+  f.sql
+    .exec(`ALTER TABLE collection_tasks ADD COLUMN replay_of_task_id TEXT REFERENCES collection_tasks(id) ON DELETE RESTRICT;
+    INSERT INTO collection_tasks(id,account_id,replay_of_task_id) VALUES('replay','${ids.account}','${ids.task}');
+    ALTER TABLE collection_task_attempts ADD COLUMN task_id TEXT REFERENCES collection_tasks(id) ON DELETE CASCADE;
+    INSERT INTO collection_task_attempts VALUES('attempt','${ids.task}');
+    ALTER TABLE collection_dead_letters ADD COLUMN task_id TEXT REFERENCES collection_tasks(id) ON DELETE CASCADE;
+    ALTER TABLE collection_dead_letters ADD COLUMN attempt_id TEXT REFERENCES collection_task_attempts(id) ON DELETE RESTRICT;
+    INSERT INTO collection_dead_letters VALUES('dead','${ids.task}','attempt');
+    ALTER TABLE browser_collection_jobs ADD COLUMN collection_task_id TEXT REFERENCES collection_tasks(id) ON DELETE CASCADE;
+    ALTER TABLE browser_collection_jobs ADD COLUMN collection_subquery_id TEXT REFERENCES collection_subqueries(id) ON DELETE CASCADE;
+    INSERT INTO browser_collection_jobs VALUES('job','${ids.task}','${ids.subquery}');`);
+  for (const table of [
+    "collection_task_outbox",
+    "collection_task_events",
+    "collection_task_operations",
+    "crawler_scheduler_leases",
+  ]) {
+    f.sql.exec(
+      `ALTER TABLE ${table} ADD COLUMN task_id TEXT REFERENCES collection_tasks(id) ON DELETE CASCADE;INSERT INTO ${table} VALUES('${table}','${ids.task}');`,
+    );
+  }
+  f.sql.exec(
+    "ALTER TABLE collection_task_operations ADD COLUMN result_task_id TEXT REFERENCES collection_tasks(id) ON DELETE CASCADE;",
+  );
+  const query = f.db.query.bind(f.db);
+  const assertions = new Set([
+    ...plan.backfill_assertions,
+    ...plan.post_backfill_lineage_assertions,
+    plan.browser_evidence_preservation.after_purge_assertion,
+  ]);
+  let deletes = 0,
+    writerChecks = 0;
+  f.db.query = async (sql, args = []) => {
+    if (fault.cutover && sql.startsWith("SELECT primary_account_id FROM account_ownership_cutover"))
+      return [[]];
+    if (sql.includes("IS_USED_LOCK("))
+      return [[{ locked: fault.lock ? 0 : 1, other_sessions: fault.session ? 1 : 0 }]];
+    if (sql === "SELECT @@session.foreign_key_checks fk_checks")
+      return [[{ fk_checks: fault.fkChecks ? 0 : 1 }]];
+    if (sql.includes("TABLE_NAME table_name,ENGINE engine"))
+      return [
+        taskExecutionTables.map((table_name) => ({
+          table_name,
+          engine: fault.engine ? "MyISAM" : "InnoDB",
+        })),
+      ];
+    if (sql.includes("FROM information_schema.KEY_COLUMN_USAGE k")) return [fks];
+    if (sql.startsWith("SELECT TABLE_NAME table_name,COLUMN_NAME")) return [columns];
+    if (sql.includes("FROM information_schema.TRIGGERS")) return [triggers];
+    if (sql.includes("FROM information_schema.STATISTICS")) {
+      const index = plan.index_requirements.find((x) => x.table === args[0] && x.name === args[1]);
+      return [
+        index.columns.map((column_name, i) => ({
+          column_name,
+          ordinal: i + 1,
+          non_unique: 1,
+          sub_part: fault.index ? 4 : null,
+          index_type: "BTREE",
+        })),
+      ];
+    }
+    if (sql.includes(") active_leases"))
+      return [
+        [
+          {
+            schedules: 0,
+            rules: 0,
+            active_tasks: fault.active ? 1 : 0,
+            active_browser: 0,
+            active_leases: 0,
+          },
+        ],
+      ];
+    if (assertions.has(sql)) return [[{ mismatches: fault.lineage ? 1 : 0 }]];
+    if (/^(DELETE FROM `|UPDATE collection_tasks SET replay_of_task_id)/.test(sql)) {
+      f.calls.push(sql);
+      const result = f.sql.prepare(sql).run();
+      if (sql.startsWith("DELETE")) deletes++;
+      if (fault.business && deletes === 1)
+        f.sql.exec("UPDATE business_results SET payload_json='tampered'");
+      return [{ affectedRows: Number(result.changes) + (fault.count && deletes === 1 ? 1 : 0) }];
+    }
+    return query(sql, args);
+  };
+  const options = {
+    pristineSchema: pristine,
+    expectedSchemaSha256: plan.schema_sha256,
+    evidenceRoot: f.root,
+    assertWritersStopped: async () => {
+      writerChecks++;
+      if (fault.lostFence && deletes) throw Error("coordinator lost writer fence");
+    },
+  };
+  return { options, deletes: () => deletes, checks: () => writerChecks };
+}
+
+test("purge executor defaults to verification only and performs no DELETE", async () =>
+  fixture(async (f) => {
+    const x = await installedPurgeFixture(f);
+    const result = await runCollectionTaskHistoryPurge(f.db, x.options);
+    assert.equal(result.status, "verified_only");
+    assert.equal(x.deletes(), 0);
+    assert.equal(f.sql.prepare("SELECT count(*) n FROM collection_tasks").get().n, 2);
+    assert.equal(f.calls.includes("COMMIT"), false);
+  }));
+
+test("purge executor clears all9 execution tables with real FK checks, retains business rows/files and commits once", async () =>
+  fixture(async (f) => {
+    const x = await installedPurgeFixture(f);
+    const result = await runCollectionTaskHistoryPurge(f.db, { ...x.options, mode: "purge" });
+    assert.equal(result.verification.execution_tables_empty, 9);
+    assert.equal(result.verification.verified_files, 1);
+    assert.equal(x.deletes(), 9);
+    for (const table of taskExecutionTables)
+      assert.equal(f.sql.prepare(`SELECT count(*) n FROM ${table}`).get().n, 0);
+    assert.equal(
+      f.sql.prepare("SELECT payload_json FROM business_results").get().payload_json,
+      "original result",
+    );
+    assert.equal(
+      f.sql.prepare("SELECT historical_collection_task_id id FROM raw_evidence").get().id,
+      ids.task,
+    );
+    assert.equal(f.calls.filter((x) => x === "COMMIT").length, 1);
+  }));
+
+for (const fault of [
+  "cutover",
+  "lock",
+  "session",
+  "fkChecks",
+  "engine",
+  "fk",
+  "column",
+  "trigger",
+  "triggerBody",
+  "index",
+  "active",
+  "lineage",
+  "count",
+  "business",
+  "lostFence",
+])
+  test(`purge executor refuses or rolls back ${fault} without losing a task`, async () =>
+    fixture(async (f) => {
+      const x = await installedPurgeFixture(f, { [fault]: true });
+      await assert.rejects(runCollectionTaskHistoryPurge(f.db, { ...x.options, mode: "purge" }));
+      assert.equal(f.sql.prepare("SELECT count(*) n FROM collection_tasks").get().n, 2);
+      assert.equal(f.calls.includes("COMMIT"), false);
+      if (["count", "business", "lostFence"].includes(fault))
+        assert.equal(f.calls.filter((x) => x === "ROLLBACK").length, 1);
+      else assert.equal(x.deletes(), 0);
+    }));
+
+for (const invalid of ["mode", "digest", "coordinator"])
+  test(`purge executor rejects invalid ${invalid} before touching a connection`, async () =>
+    fixture(async (f) => {
+      const x = await installedPurgeFixture(f);
+      const options = { ...x.options, mode: "purge" };
+      if (invalid === "mode") options.mode = "force";
+      if (invalid === "digest") options.expectedSchemaSha256 = "0".repeat(64);
+      if (invalid === "coordinator") delete options.assertWritersStopped;
+      const before = f.calls.length;
+      await assert.rejects(runCollectionTaskHistoryPurge(f.db, options));
+      assert.equal(f.calls.length, before);
+      assert.equal(x.deletes(), 0);
+    }));
