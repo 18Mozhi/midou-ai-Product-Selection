@@ -103,4 +103,9 @@ print("SCOUTOPS_RESULT="+json.dumps(result))
 '''
     protocol = runpy.run_path(str(scripts / "baota-amazon-cookie-release.py"))
     with ssh_connection(deploy) as ssh:
+        coordinator = runpy.run_path(str(scripts / "deploy-account-baota.py"))
+        # Startup rejects even an unleased orphan run. An active-lease-only
+        # four-zero sample is not sufficient evidence that API can restart.
+        counts = coordinator["probe_standalone_crawler"](ssh, deploy, scripts)
+        coordinator["require_drained_crawler"](counts)
         return protocol["execute_remote"](ssh, deploy, source)

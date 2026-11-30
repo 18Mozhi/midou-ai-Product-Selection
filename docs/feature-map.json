@@ -10040,6 +10040,6 @@
       "tests/unit/test_baota_collection_intake_release.py"
     ],
     "docs": ["docs/collection-automatic-intake-control.md"],
-    "contract": "One existing account schedule switch gates full/rule intake, old-result competitor children, trend downstream graph and automatic intelligence recovery with current locking reads. Disabled intake does not leave dangling sourcing tasks or alter original facts, source verification, concurrency or ownership. Exact five Worker modules only, original four-zero drain and Node-only restart; no frontend/Python/schema/purge/backup operations. Operator toggle UI and the rest of six-item redesign remain unfinished."
+    "contract": "One existing account schedule switch gates full/rule intake, old-result competitor children, trend downstream graph and automatic intelligence recovery with current locking reads. Disabled intake does not leave dangling sourcing tasks or alter original facts, source verification, concurrency or ownership. Exact five Worker modules only; standalone running-row and live-lease preflight must both be zero before install, plus original four-zero drain and Node-only restart; no frontend/Python/schema/purge/backup operations. Operator toggle UI and the rest of six-item redesign remain unfinished."
   }
 }
