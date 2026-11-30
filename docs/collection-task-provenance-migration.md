@@ -37,6 +37,12 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 ## 证据读取兼容的本地验证
 
+### 删除原任务后的原生去重回归
+
+`node --test tests/unit/evidence-dedupe-after-task-removal.test.mjs` 在内存 SQLite 上执行当前 Worker 的 `findExisting`、`findExistingRecord` 和 `linkExisting` 实际 SQL。原采集任务及子查询删除后，账号当前链（32 字节全零）的既存证据仍能复用；新关联写入本次任务、子查询、请求及账号归属，不改原证据与文件索引。不同账号、来源、非当前历史链或归属不符均拒绝匹配/关联。包装字节变化但规范化事实完全相同时，沿用原文件并审计两个哈希；事实变化则拒绝去重。
+
+这是新增回归覆盖，不是修正已证明有缺陷的运行代码。夹具仅适配十六进制二进制常量、元组数组参数和 SQLite 不支持的锁语法；不覆盖完整 `persist` 租约门、真实文件读取、MySQL 5.7 锁/触发器或正式数据保全。逐关联历史查询快照仍由候选迁移的独立门禁验证，不能由本测试推定已安装。浏览器证据文件在删除作业后的访问与保全指纹仍需独立验证；不得据此执行迁移或清理。
+
 `node --test tests/unit/evidence-task-lineage.test.mjs tests/m03-06/evidence-data-quality.test.mjs`。新增用例在当前本地 Node 22 内置 SQLite 的内存夹具上执行真实仓储 SELECT，再通过原下载服务核对实际合成文件字节/SHA 和两次独立审计。只适配 SQLite 不支持的 FOR UPDATE 与 BINARY 路径排序规则，不改变待测 JOIN/归属谓词。它不是 MySQL 5.7 语法/行锁或正式保全验收；没有创建外部库、测试服务、新依赖或生产 Node 版本要求（运行代码仍为原 Node 20）。
 
 尚未解决的完成判定血缘：`packages/database/src/selection-completion-policy.ts` 使用原子查询 `target_json` 中的 `projection_type`、`opportunity_id`、`main_asin` 及原事件 task_id。仅留任务编号不能替代这条业务证明；后续须沿真实字段合同保全必要业务血缘，不能因删除任务而把原完成商品隐藏，也不能把缺失证明视为通过。目前候选仍拒绝正式执行。
