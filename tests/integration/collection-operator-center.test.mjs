@@ -111,7 +111,10 @@ for (const operatorRole of ["admin", "operator"]) {
                   path.endsWith("CollectionRuntimeSurface.vue") &&
                   process.env.SCOUTOPS_OWNED_COLLECTION_SURFACE
                     ? process.env.SCOUTOPS_OWNED_COLLECTION_SURFACE
-                    : path;
+                    : path.endsWith("CollectionTaskCenter.vue") &&
+                        process.env.SCOUTOPS_OWNED_COLLECTION_TASK_CENTER
+                      ? process.env.SCOUTOPS_OWNED_COLLECTION_TASK_CENTER
+                      : path;
                 const { descriptor } = parse(await readFile(selected, "utf8"), { filename: path });
                 const id = "owned-" + createHash("sha256").update(path).digest("hex").slice(0, 10);
                 const script = compileScript(descriptor, { id, inlineTemplate: true });
@@ -248,6 +251,20 @@ for (const operatorRole of ["admin", "operator"]) {
                 started_at: "2026-11-30T00:00:00Z",
                 finished_at: null,
               },
+              {
+                id: "sub2",
+                provider_name: "1688 搜索",
+                is_required: false,
+                status: "pending",
+                available_result_count: 0,
+                missing_fields: [],
+                error_code: null,
+                result_kind: null,
+                robots_decision: null,
+                retryable: false,
+                started_at: null,
+                finished_at: null,
+              },
             ],
             attempts: [],
             events: [],
@@ -353,6 +370,15 @@ for (const operatorRole of ["admin", "operator"]) {
       await page.getByRole("link", { name: "任务与进度", exact: true }).click();
       await page.getByRole("button", { name: /查看各来源进度/ }).click();
       await page.getByRole("heading", { name: "各来源采集进度", exact: true }).waitFor();
+      assert.equal(
+        await page.getByRole("dialog").getByText("等待开始", { exact: true }).count(),
+        1,
+      );
+      assert.equal(await page.getByRole("dialog").getByText("pending", { exact: true }).count(), 0);
+      assert.equal(
+        await page.getByRole("dialog").getByText("该错误不自动重试", { exact: true }).count(),
+        0,
+      );
       assert.ok(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
         "task progress fits a narrow window",

@@ -187,6 +187,9 @@ const time = (value: string) =>
 const cell = (value: unknown) =>
   value == null ? "—" : typeof value === "object" ? JSON.stringify(value) : String(value);
 const simpleTaskLabels: Record<string, string> = {
+  pending: "等待开始",
+  failed: "采集失败",
+  blocked: "受阻，等待处理",
   draft: "尚未开始",
   scheduled: "等待开始",
   queued: "排队中",
@@ -1041,7 +1044,7 @@ onActivated(() => {
                     {{ item.robots_decision.matched_user_agent || "未命中分组" }}</small
                   >
                 </details>
-                <small class="collection-subquery-retry">{{
+                <small v-if="!simplified || item.error_code" class="collection-subquery-retry">{{
                   subqueryRetryText(detail.task, item.retryable)
                 }}</small>
               </article>
