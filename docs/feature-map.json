@@ -10123,5 +10123,19 @@
       "docs/source-1688-platform-operations.md"
     ],
     "contract": "Same-platform root-only Cookie update and human verification using exact existing fixed221-226 LAN contracts and221 manual actor. Explicit confirmation,Origin,idempotency,audit-before-write,exclusive advisory lock and durable secret-free receipts;unknown/partial results never replay remote writes. Account/session-bound safe JPEG and bounded human events only;no solver,source recovery,task replay,Python/node operations,schema/dependency/env/whitelist expansion. Internal source tabs replace Xingxing redirects. Local-only until coordinated Node/frontend release and actual human acceptance;complete six-item goal remains active."
+  },
+  "collectionTaskProvenanceCandidate20261130": {
+    "sourceFiles": [
+      "scripts/lib/collection-task-provenance-plan.mjs",
+      "scripts/prepare-collection-task-provenance.mjs"
+    ],
+    "testFiles": [
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/fixtures/collection-task-provenance-schema.json"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Offline-only compiler for exact live MySQL5.7 task/subquery/browser-job FK graph. Seventeen retained links receive historical identifier snapshots and nullable SET NULL candidate statements, including browser evidence and parser samples. Unknown graph, inaccessible triggers, partial columns and output collision fail closed. No SQL execution, automatic migration registration, deletion, publication, restart, new dependency or environment flags. Provenance-aware readers, preservation fingerprints and separate production gates remain mandatory; complete six-item goal remains active."
   }
 }

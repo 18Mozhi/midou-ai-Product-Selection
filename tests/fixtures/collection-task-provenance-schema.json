@@ -1,0 +1,1257 @@
+{
+  "identity": {
+    "db": "product_scout",
+    "version": "5.7.44-log"
+  },
+  "read_only": true,
+  "fks": [
+    {
+      "table_name": "automatic_source_schedules",
+      "column_name": "account_id",
+      "constraint_name": "fk_automatic_source_schedule_account",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "automatic_source_schedules",
+      "column_name": "last_task_id",
+      "constraint_name": "fk_automatic_source_schedule_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "SET NULL"
+    },
+    {
+      "table_name": "browser_collection_jobs",
+      "column_name": "crawler_profile_id",
+      "constraint_name": "fk_browser_collection_profile",
+      "parent_table": "crawler_profiles",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "browser_collection_jobs",
+      "column_name": "provider_id",
+      "constraint_name": "fk_browser_collection_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "browser_collection_jobs",
+      "column_name": "crawler_run_id",
+      "constraint_name": "fk_browser_collection_run",
+      "parent_table": "crawler_browser_runs",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "browser_collection_jobs",
+      "column_name": "collection_subquery_id",
+      "constraint_name": "fk_browser_collection_subquery",
+      "parent_table": "collection_subqueries",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "browser_collection_jobs",
+      "column_name": "collection_task_id",
+      "constraint_name": "fk_browser_collection_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "created_by",
+      "constraint_name": "fk_browser_evidence_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "file_asset_id",
+      "constraint_name": "fk_browser_evidence_file",
+      "parent_table": "file_assets",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "browser_job_id",
+      "constraint_name": "fk_browser_evidence_job",
+      "parent_table": "browser_collection_jobs",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "provider_id",
+      "constraint_name": "fk_browser_evidence_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "collection_subquery_id",
+      "constraint_name": "fk_browser_evidence_subquery",
+      "parent_table": "collection_subqueries",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "collection_task_id",
+      "constraint_name": "fk_browser_evidence_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_dead_letters",
+      "column_name": "attempt_id",
+      "constraint_name": "fk_collection_dead_attempt",
+      "parent_table": "collection_task_attempts",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_dead_letters",
+      "column_name": "replayed_by",
+      "constraint_name": "fk_collection_dead_replayer",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_dead_letters",
+      "column_name": "task_id",
+      "constraint_name": "fk_collection_dead_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_subqueries",
+      "column_name": "provider_id",
+      "constraint_name": "fk_collection_subquery_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_subqueries",
+      "column_name": "task_id",
+      "constraint_name": "fk_collection_subquery_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_tasks",
+      "column_name": "account_id",
+      "constraint_name": "fk_collection_task_account",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_tasks",
+      "column_name": "created_by",
+      "constraint_name": "fk_collection_task_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_tasks",
+      "column_name": "replay_of_task_id",
+      "constraint_name": "fk_collection_task_replay",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_task_attempts",
+      "column_name": "task_id",
+      "constraint_name": "fk_collection_attempt_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_task_events",
+      "column_name": "task_id",
+      "constraint_name": "fk_collection_event_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "created_by",
+      "constraint_name": "fk_collection_task_evidence_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "provider_id",
+      "constraint_name": "fk_collection_task_evidence_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "raw_evidence_id",
+      "constraint_name": "fk_collection_task_evidence_raw",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "normalized_record_id",
+      "constraint_name": "fk_collection_task_evidence_record",
+      "parent_table": "normalized_records",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "collection_subquery_id",
+      "constraint_name": "fk_collection_task_evidence_subquery",
+      "parent_table": "collection_subqueries",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "collection_task_id",
+      "constraint_name": "fk_collection_task_evidence_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_task_operations",
+      "column_name": "actor_id",
+      "constraint_name": "fk_collection_operation_actor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "collection_task_operations",
+      "column_name": "result_task_id",
+      "constraint_name": "fk_collection_operation_result",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_task_operations",
+      "column_name": "task_id",
+      "constraint_name": "fk_collection_operation_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "collection_task_outbox",
+      "column_name": "task_id",
+      "constraint_name": "fk_collection_outbox_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "core_collection_projection_runs",
+      "column_name": "collection_task_id",
+      "constraint_name": "fk_core_projection_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "crawler_scheduler_leases",
+      "column_name": "run_id",
+      "constraint_name": "fk_crawler_scheduler_run",
+      "parent_table": "crawler_browser_runs",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "crawler_scheduler_leases",
+      "column_name": "task_id",
+      "constraint_name": "fk_crawler_scheduler_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "data_quality_issues",
+      "column_name": "assigned_account_id",
+      "constraint_name": "fk_quality_issue_assignee_account",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "data_quality_issues",
+      "column_name": "attributed_by",
+      "constraint_name": "fk_quality_issue_attributor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "data_quality_issues",
+      "column_name": "raw_evidence_id",
+      "constraint_name": "fk_quality_issue_evidence",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "data_quality_issues",
+      "column_name": "provider_id",
+      "constraint_name": "fk_quality_issue_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "data_quality_issues",
+      "column_name": "normalized_record_id",
+      "constraint_name": "fk_quality_issue_record",
+      "parent_table": "normalized_records",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "data_quality_issues",
+      "column_name": "resolved_by",
+      "constraint_name": "fk_quality_issue_resolver",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "data_quality_issues",
+      "column_name": "reconciliation_run_id",
+      "constraint_name": "fk_quality_issue_run",
+      "parent_table": "reconciliation_runs",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "erp_product_import_operations",
+      "column_name": "actor_id",
+      "constraint_name": "fk_erp_product_import_actor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "erp_product_import_operations",
+      "column_name": "task_id",
+      "constraint_name": "fk_erp_product_import_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "field_provenance",
+      "column_name": "raw_evidence_id",
+      "constraint_name": "fk_field_provenance_evidence",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "field_provenance",
+      "column_name": "normalized_record_id",
+      "constraint_name": "fk_field_provenance_record",
+      "parent_table": "normalized_records",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "normalized_records",
+      "column_name": "account_id",
+      "constraint_name": "fk_normalized_account",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "normalized_records",
+      "column_name": "created_by",
+      "constraint_name": "fk_normalized_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "normalized_records",
+      "column_name": "raw_evidence_id",
+      "constraint_name": "fk_normalized_evidence",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "normalized_records",
+      "column_name": "provider_id",
+      "constraint_name": "fk_normalized_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "normalized_records",
+      "column_name": "supersedes_record_id",
+      "constraint_name": "fk_normalized_supersedes",
+      "parent_table": "normalized_records",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "opportunity_evidence_links",
+      "column_name": "opportunity_id",
+      "constraint_name": "fk_opportunity_evidence_opportunity",
+      "parent_table": "opportunities",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "opportunity_evidence_links",
+      "column_name": "raw_evidence_id",
+      "constraint_name": "fk_opportunity_evidence_raw",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "opportunity_rule_matches",
+      "column_name": "opportunity_id",
+      "constraint_name": "fk_opportunity_rule_match_opportunity",
+      "parent_table": "opportunities",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "opportunity_rule_matches",
+      "column_name": "monitoring_rule_id",
+      "constraint_name": "fk_opportunity_rule_match_rule",
+      "parent_table": "trend_monitoring_rules",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "opportunity_rule_matches",
+      "column_name": "topic_id",
+      "constraint_name": "fk_opportunity_rule_match_topic",
+      "parent_table": "trend_topics",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "opportunity_score_jobs",
+      "column_name": "opportunity_id",
+      "constraint_name": "fk_score_job_opportunity",
+      "parent_table": "opportunities",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "opportunity_score_jobs",
+      "column_name": "score_rule_id",
+      "constraint_name": "fk_score_job_rule",
+      "parent_table": "score_rules",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "opportunity_score_jobs",
+      "column_name": "trigger_task_id",
+      "constraint_name": "fk_score_job_trigger_task",
+      "parent_table": "tasks",
+      "parent_column": "id",
+      "delete_rule": "SET NULL"
+    },
+    {
+      "table_name": "provider_parser_samples",
+      "column_name": "created_by",
+      "constraint_name": "fk_provider_parser_sample_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_parser_samples",
+      "column_name": "browser_job_id",
+      "constraint_name": "fk_provider_parser_sample_job",
+      "parent_table": "browser_collection_jobs",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_parser_samples",
+      "column_name": "provider_id",
+      "constraint_name": "fk_provider_parser_sample_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_parser_samples",
+      "column_name": "reviewed_by",
+      "constraint_name": "fk_provider_parser_sample_reviewer",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_parser_sample_operations",
+      "column_name": "actor_id",
+      "constraint_name": "fk_provider_parser_sample_operation_actor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_parser_sample_operations",
+      "column_name": "replay_run_id",
+      "constraint_name": "fk_provider_parser_sample_operation_run",
+      "parent_table": "provider_parser_sample_replay_runs",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "provider_parser_sample_operations",
+      "column_name": "sample_id",
+      "constraint_name": "fk_provider_parser_sample_operation_sample",
+      "parent_table": "provider_parser_samples",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "provider_parser_sample_replay_runs",
+      "column_name": "created_by",
+      "constraint_name": "fk_provider_parser_replay_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_parser_sample_replay_runs",
+      "column_name": "provider_id",
+      "constraint_name": "fk_provider_parser_replay_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_parser_sample_replay_runs",
+      "column_name": "sample_id",
+      "constraint_name": "fk_provider_parser_replay_sample",
+      "parent_table": "provider_parser_samples",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "provider_refresh_operations",
+      "column_name": "actor_id",
+      "constraint_name": "fk_provider_refresh_actor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_refresh_operations",
+      "column_name": "task_id",
+      "constraint_name": "fk_provider_refresh_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "provider_source_operations",
+      "column_name": "actor_id",
+      "constraint_name": "fk_provider_source_operation_actor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_source_operations",
+      "column_name": "provider_id",
+      "constraint_name": "fk_provider_source_operation_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_source_operations",
+      "column_name": "replay_run_id",
+      "constraint_name": "fk_provider_source_operation_replay",
+      "parent_table": "provider_source_replay_runs",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "provider_source_replay_runs",
+      "column_name": "created_by",
+      "constraint_name": "fk_provider_source_replay_actor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_source_replay_runs",
+      "column_name": "provider_id",
+      "constraint_name": "fk_provider_source_replay_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "provider_source_replay_runs",
+      "column_name": "task_id",
+      "constraint_name": "fk_provider_source_replay_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "account_id",
+      "constraint_name": "fk_raw_evidence_account",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "created_by",
+      "constraint_name": "fk_raw_evidence_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "file_asset_id",
+      "constraint_name": "fk_raw_evidence_file",
+      "parent_table": "file_assets",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "provider_id",
+      "constraint_name": "fk_raw_evidence_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "collection_subquery_id",
+      "constraint_name": "fk_raw_evidence_subquery",
+      "parent_table": "collection_subqueries",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "collection_task_id",
+      "constraint_name": "fk_raw_evidence_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "selection_journeys",
+      "column_name": "created_by",
+      "constraint_name": "fk_selection_journey_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "selection_journeys",
+      "column_name": "opportunity_id",
+      "constraint_name": "fk_selection_journey_opportunity",
+      "parent_table": "opportunities",
+      "parent_column": "id",
+      "delete_rule": "SET NULL"
+    },
+    {
+      "table_name": "selection_journeys",
+      "column_name": "provider_id",
+      "constraint_name": "fk_selection_journey_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "selection_journeys",
+      "column_name": "task_id",
+      "constraint_name": "fk_selection_journey_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "selection_journey_decisions",
+      "column_name": "actor_id",
+      "constraint_name": "fk_selection_decision_actor",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "selection_journey_decisions",
+      "column_name": "journey_id",
+      "constraint_name": "fk_selection_decision_journey",
+      "parent_table": "selection_journeys",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "selection_journey_decisions",
+      "column_name": "opportunity_id",
+      "constraint_name": "fk_selection_decision_opportunity",
+      "parent_table": "opportunities",
+      "parent_column": "id",
+      "delete_rule": "SET NULL"
+    },
+    {
+      "table_name": "selection_journey_decisions",
+      "column_name": "selected_raw_evidence_id",
+      "constraint_name": "fk_selection_decision_selected_evidence",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "SET NULL"
+    },
+    {
+      "table_name": "selection_journey_events",
+      "column_name": "journey_id",
+      "constraint_name": "fk_selection_event_journey",
+      "parent_table": "selection_journeys",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "selection_journey_operations",
+      "column_name": "journey_id",
+      "constraint_name": "fk_selection_operation_journey",
+      "parent_table": "selection_journeys",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "selection_journey_outbox",
+      "column_name": "journey_id",
+      "constraint_name": "fk_selection_outbox_journey",
+      "parent_table": "selection_journeys",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "sourcing_candidates",
+      "column_name": "raw_evidence_id",
+      "constraint_name": "fk_sourcing_candidate_evidence",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "sourcing_candidates",
+      "column_name": "normalized_record_id",
+      "constraint_name": "fk_sourcing_candidate_record",
+      "parent_table": "normalized_records",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "sourcing_candidates",
+      "column_name": "search_id",
+      "constraint_name": "fk_sourcing_candidate_search",
+      "parent_table": "sourcing_searches",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "sourcing_comparisons",
+      "column_name": "anchor_quote_id",
+      "constraint_name": "fk_sourcing_comparison_anchor_quote",
+      "parent_table": "supplier_quotes",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "sourcing_comparisons",
+      "column_name": "created_by",
+      "constraint_name": "fk_sourcing_comparison_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "sourcing_projection_jobs",
+      "column_name": "search_id",
+      "constraint_name": "fk_sourcing_projection_search",
+      "parent_table": "sourcing_searches",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "sourcing_purchase_tasks",
+      "column_name": "created_by",
+      "constraint_name": "fk_sourcing_purchase_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "sourcing_purchase_tasks",
+      "column_name": "quote_id",
+      "constraint_name": "fk_sourcing_purchase_quote",
+      "parent_table": "supplier_quotes",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "sourcing_searches",
+      "column_name": "created_by",
+      "constraint_name": "fk_sourcing_search_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "sourcing_searches",
+      "column_name": "collection_task_id",
+      "constraint_name": "fk_sourcing_search_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "supplier_quotes",
+      "column_name": "candidate_id",
+      "constraint_name": "fk_supplier_quote_candidate",
+      "parent_table": "sourcing_candidates",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "supplier_quotes",
+      "column_name": "confirmed_by",
+      "constraint_name": "fk_supplier_quote_confirmer",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "tasks",
+      "column_name": "account_id",
+      "constraint_name": "fk_tasks_account",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "tasks",
+      "column_name": "assignee_id",
+      "constraint_name": "fk_tasks_assignee",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "tasks",
+      "column_name": "collection_task_id",
+      "constraint_name": "fk_tasks_collection_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "SET NULL"
+    },
+    {
+      "table_name": "tasks",
+      "column_name": "created_by",
+      "constraint_name": "fk_tasks_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "tasks",
+      "column_name": "deleted_by",
+      "constraint_name": "fk_tasks_deleted_by",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "task_comments",
+      "column_name": "created_by",
+      "constraint_name": "fk_task_comments_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "task_comments",
+      "column_name": "task_id",
+      "constraint_name": "fk_task_comments_task",
+      "parent_table": "tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "task_events",
+      "column_name": "task_id",
+      "constraint_name": "fk_task_events_task",
+      "parent_table": "tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "task_operations",
+      "column_name": "task_id",
+      "constraint_name": "fk_task_operations_task",
+      "parent_table": "tasks",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "trend_monitoring_rules",
+      "column_name": "account_id",
+      "constraint_name": "fk_trend_rule_account",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "trend_monitoring_rules",
+      "column_name": "created_by",
+      "constraint_name": "fk_trend_rule_creator",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "trend_monitoring_rules",
+      "column_name": "last_collection_task_id",
+      "constraint_name": "fk_trend_rule_last_collection_task",
+      "parent_table": "collection_tasks",
+      "parent_column": "id",
+      "delete_rule": "SET NULL"
+    },
+    {
+      "table_name": "trend_monitoring_rules",
+      "column_name": "updated_by",
+      "constraint_name": "fk_trend_rule_updater",
+      "parent_table": "users",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "trend_projection_jobs",
+      "column_name": "normalized_record_id",
+      "constraint_name": "fk_trend_projection_record",
+      "parent_table": "normalized_records",
+      "parent_column": "id",
+      "delete_rule": "CASCADE"
+    },
+    {
+      "table_name": "trend_signals",
+      "column_name": "raw_evidence_id",
+      "constraint_name": "fk_trend_signal_evidence",
+      "parent_table": "raw_evidence",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "trend_signals",
+      "column_name": "provider_id",
+      "constraint_name": "fk_trend_signal_provider",
+      "parent_table": "providers",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "trend_signals",
+      "column_name": "normalized_record_id",
+      "constraint_name": "fk_trend_signal_record",
+      "parent_table": "normalized_records",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    },
+    {
+      "table_name": "trend_signals",
+      "column_name": "topic_id",
+      "constraint_name": "fk_trend_signal_topic",
+      "parent_table": "trend_topics",
+      "parent_column": "id",
+      "delete_rule": "RESTRICT"
+    }
+  ],
+  "columns": [
+    {
+      "table_name": "automatic_source_schedules",
+      "column_name": "last_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "YES",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "browser_collection_jobs",
+      "column_name": "collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "browser_collection_jobs",
+      "column_name": "collection_subquery_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "collection_subquery_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "browser_evidence_artifacts",
+      "column_name": "browser_job_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_dead_letters",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_subqueries",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_tasks",
+      "column_name": "replay_of_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "YES",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_task_attempts",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_task_events",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_task_evidence_links",
+      "column_name": "collection_subquery_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_task_operations",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_task_operations",
+      "column_name": "result_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "collection_task_outbox",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "core_collection_projection_runs",
+      "column_name": "collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "crawler_scheduler_leases",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "YES",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "erp_product_import_operations",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "opportunity_score_jobs",
+      "column_name": "trigger_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "YES",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "provider_parser_samples",
+      "column_name": "browser_job_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "provider_refresh_operations",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "provider_source_replay_runs",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "raw_evidence",
+      "column_name": "collection_subquery_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "selection_journeys",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "sourcing_searches",
+      "column_name": "collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "tasks",
+      "column_name": "collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "YES",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "task_comments",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "task_events",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "task_operations",
+      "column_name": "task_id",
+      "column_type": "char(36)",
+      "is_nullable": "NO",
+      "collation_name": "ascii_general_ci"
+    },
+    {
+      "table_name": "trend_monitoring_rules",
+      "column_name": "last_collection_task_id",
+      "column_type": "char(36)",
+      "is_nullable": "YES",
+      "collation_name": "ascii_general_ci"
+    }
+  ],
+  "triggers": [],
+  "trigger_metadata_visible": true,
+  "column_effects": [
+    {
+      "table_name": "backup_recovery_runs",
+      "column_name": "updated_at",
+      "extra": "on update CURRENT_TIMESTAMP(3)",
+      "generation_expression": ""
+    },
+    {
+      "table_name": "deployment_release_write_samples",
+      "column_name": "seq_id",
+      "extra": "auto_increment",
+      "generation_expression": ""
+    },
+    {
+      "table_name": "realtime_events",
+      "column_name": "id",
+      "extra": "auto_increment",
+      "generation_expression": ""
+    }
+  ]
+}
