@@ -10429,5 +10429,18 @@
     "docs/runbooks/task-cleanup-live-boundary-adapter.md"
   ],
   "contract": "Actual readonly Linux/proc/file/SQL collector and SHA-bound Node subprocess adapter wired to existing coordinator Node-only callbacks and package closure;reuse real owned4-zero/Worker-version drain,Python PID/source/spool/connection guard,no synthetic zero substitution.Historical authorized Python restart PID/transport+immutable11-module source reused;21 Node hashes freshly match receipts;new probe actually ran in formal readonly transaction withpauseOwner null,not stopping proof.Old dual-writer CLI/database-session/full installer unchanged;Node-only install/locked DB coordination and formal approvals still pending.No production upload/control/mutation,Python/1688/AI/concurrency change,source recovery or dead-letter replay."
-}
+},
+  "taskCleanupNodeOnlyInstall20261201": {
+    "sourceFiles": [
+      "scripts/baota-account-runtime-install.py",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_node_only_install.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-node-only-install.md"
+    ],
+    "contract": "Internal existing-coordinator Node-only per-module overlay with manifest/build/current/target SHA bindings,canonical fixed paths,mount/dependency/config/Python/frontend protection,exclusive metadata journal and same-held-session fence before every replacement.No CLI,backup,automatic restart or partial replay.New modules require approved absence.No production execution.Node-only dedicated DB session,activation BUILD_SHA transition,formal gates and six-item acceptance remain pending."
+  }
 }

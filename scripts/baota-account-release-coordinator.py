@@ -387,6 +387,20 @@ try {
             fence()
         self.parts["install"]["install_fixed_runtime"](self.stage_path, self.build_sha, self.previous, database, proof)
 
+    def install_task_cleanup_node_only(self, database, changes, manifest_sha):
+        # Never accept the legacy account session: it requires Python stopped.
+        # The dedicated session must check the live boundary INLINE on its held
+        # DB connection before every file replacement, without opening collect().
+        boundary = getattr(self, "task_cleanup_boundary", None)
+        if (boundary is None or boundary.identity is None or not self.claim_drain.pause_attempted or
+                getattr(database, "kind", None) != "task_cleanup_node_only" or
+                not callable(getattr(database, "task_cleanup_fence", None))):
+            raise RuntimeError("task_cleanup_node_install_session_required")
+        return self.parts["install"]["install_task_cleanup_node_only"](
+            self.stage_path, self.build_sha, changes, manifest_sha,
+            lambda: database.task_cleanup_fence(boundary.identity),
+        )
+
     def reload_routes(self):
         previous = self.inc.read_bytes()
         self.inc.write_text(self.routes, encoding="utf-8")
