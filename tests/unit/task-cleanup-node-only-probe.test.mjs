@@ -201,4 +201,3 @@ for (const fault of ["symlink", "pidDrift", "db"])
     const f = fixture({ [fault]: true });
     await assert.rejects(f.read(f.db));
   });
-
