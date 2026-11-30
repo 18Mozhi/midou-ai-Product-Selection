@@ -10247,5 +10247,17 @@
       "docs/openapi.yaml"
     ],
     "contract": "Native readonly journey history retains original task/decision/evidence with exact sealed owner and live-parent conflict checks;deleted task status is null, no synthetic execution or write route. Fixed parser sample DTO/history IDs shared across list/load/operation receipt/review;no new candidate from deleted jobs,stored snapshots unchanged;self-review/version/idempotency/platform audit preserved. Both existing historical FK columns require exact installed char36nullableASCII metadata. Actual native producer owner registration is verified before sourcing insert;no Worker runtime changes. Local synthetic SQLite/Fastify tests are not production/MySQL5.7 locking acceptance. Candidatev5 unchanged and non-executable;remaining producers,dedupe,browser-artifact reads,fingerprints and live gates pending;no release,restart,DB changes,concurrency,source recovery or dead-letter replay."
-  }
+  },
+  "retainedBrowserEvidenceFileVerification20261130": {
+  "sourceFiles": [
+    "scripts/verify-account-evidence-files.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/retained-browser-evidence-files.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Internal native account-path evidence byte verification requires independently verified expected account; exact account/asset/content.bin path, original SHA/size/realpath/hardlink/change checks shared with unchanged legacy verifier. Synthetic candidate SET NULL cascade retains two independent browser assets and original IDs; not MySQL DDL/trigger/live data acceptance. Existing CLI isolation gates unchanged and not executed. No new API/download permission/config/runtime service/release/restart/database write;full retained ownership/reference fingerprint and formal gates still required."
+}
 }

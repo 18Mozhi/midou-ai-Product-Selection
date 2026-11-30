@@ -37,6 +37,14 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 ## 证据读取兼容的本地验证
 
+### 浏览器证据文件的账号目录校验
+
+`scripts/verify-account-evidence-files.mjs` 新增内部导出 `checkNativeAccountEvidenceFile(root, assetRow, expectedAccountId, onChunk)`。`expectedAccountId` 必须由调用方从已核实的保留归属取得，不能直接信任资产输入；函数本身不签发下载授权，也不验证数据库归属账本。路径只接受该账号、该资产的固定 `accounts/<account>/evidence/<asset>/content.bin`，复用原有文件大小、SHA-256、普通文件、硬链接、真实路径及读取前后元数据检查。旧组织目录校验入口及旧 CLI 的隔离库边界不变；本次不启用该旧 CLI、不创建隔离目录或备份。
+
+`node --test tests/unit/retained-browser-evidence-files.test.mjs` 覆盖合成候选外键 `SET NULL` 语义下的两类浏览器证据：删除原任务后作业和子查询消失，两个独立资产、原账号、历史编号和实际文件字节仍保持；并覆盖跨账号/资产路径、路径穿越、大小/哈希、硬链接、丢失文件与流回调失败。SQLite 只是外键行为夹具，不代表 MySQL DDL/触发器或生产文件已核验。
+
+现有 API 读取中，解析样本固定快照的历史查看已单独保全；可新增样本候选仍要求真实成功作业，不应从已删除作业制造候选。数据质量下载入口以 `raw_evidence` 为对象，并非浏览器附件下载入口，本次不冒用它或新增下载权限。后续正式清理门禁仍须接入独立的完整保留归属、引用清单和实际文件校验；仅函数通过不能替代正式验收。
+
 ### 删除原任务后的原生去重回归
 
 `node --test tests/unit/evidence-dedupe-after-task-removal.test.mjs` 在内存 SQLite 上执行当前 Worker 的 `findExisting`、`findExistingRecord` 和 `linkExisting` 实际 SQL。原采集任务及子查询删除后，账号当前链（32 字节全零）的既存证据仍能复用；新关联写入本次任务、子查询、请求及账号归属，不改原证据与文件索引。不同账号、来源、非当前历史链或归属不符均拒绝匹配/关联。包装字节变化但规范化事实完全相同时，沿用原文件并审计两个哈希；事实变化则拒绝去重。
