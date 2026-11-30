@@ -1,4 +1,5 @@
 import { createAuthRuntime } from "./bootstrap/create-auth-runtime.js";
+import { CollectionIntakeService } from "./collection-intake-service.js";
 import { createProviderAdapterRuntime } from "./bootstrap/create-provider-adapter-runtime.js";
 import { buildApp } from "./app.js";
 import { readFile } from "node:fs/promises";
@@ -389,6 +390,14 @@ const app = buildApp({
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",
     webOrigin: config.app.webOrigin,
+  },
+  collectionIntake: {
+    service: new CollectionIntakeService(pool),
+    authorization,
+    auth: localAuth,
+    secureCookie: config.nodeEnv === "production",
+    webOrigin: config.app.webOrigin,
+    accountReadRehearsal: crawlerWritesIsolated,
   },
   crawlerRuntime: {
     accountReadRehearsal: crawlerWritesIsolated,

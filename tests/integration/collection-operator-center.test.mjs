@@ -174,7 +174,10 @@ for (const operatorRole of ["admin", "operator"]) {
         if (req.method() === "GET") reads.push(path);
         else writes.push({ path, method: req.method(), body: req.postDataJSON() });
         let data;
-        if (path === "/platform/provider-adapters") {
+        if (path === "/platform/collection-intake") {
+          assert.equal(req.method(), "GET");
+          data = { automatic_enabled:false,enabled_schedules:0,enabled_rules:0,waiting_tasks:0,resume_operation_id:null,restorable_schedules:0,restorable_rules:0 };
+        } else if (path === "/platform/provider-adapters") {
           if (denySources) {
             await route.fulfill({
               status: 403,

@@ -10041,5 +10041,25 @@
     ],
     "docs": ["docs/collection-automatic-intake-control.md"],
     "contract": "One existing account schedule switch gates full/rule intake, old-result competitor children, trend downstream graph and automatic intelligence recovery with current locking reads. Disabled intake does not leave dangling sourcing tasks or alter original facts, source verification, concurrency or ownership. Exact five Worker modules only; standalone running-row and live-lease preflight must both be zero before install, plus original four-zero drain and Node-only restart; no frontend/Python/schema/purge/backup operations. Operator toggle UI and the rest of six-item redesign remain unfinished."
+  },
+  "collectionIntakeAdminControl20261130": {
+    "routes": ["GET /api/v1/platform/collection-intake", "POST /api/v1/platform/collection-intake"],
+    "sourceFiles": [
+      "apps/api/src/collection-intake-control.ts",
+      "apps/api/src/collection-intake-service.ts",
+      "apps/api/src/collection-intake-routes.ts",
+      "apps/api/src/app.ts",
+      "apps/api/src/server.ts",
+      "apps/web/src/components/CollectionIntakeControl.vue",
+      "apps/web/src/components/CollectionRuntimeSurface.vue",
+      "apps/web/src/components/ConfirmDialog.vue"
+    ],
+    "testFiles": [
+      "tests/unit/collection-intake-shutdown.test.mjs",
+      "tests/unit/collection-intake-toggle.test.mjs",
+      "tests/integration/collection-intake-toggle-ui.test.mjs"
+    ],
+    "docs": ["docs/collection-automatic-intake-control.md"],
+    "contract": "Superadmin-only same-platform automatic intake control. GET is read-only. POST requires exact Origin, idempotency and audit; original claim fence/producer lock retained. Enable restores only latest nonempty shutdown schedules and exact paused rule versions with active owners, never pre-existing manually paused rules, failed/dead tasks or source circuits. No new env/schema/dependency/concurrency. Local-only until a separately approved coordinated Node/frontend release; other six-item requirements remain active."
   }
 }

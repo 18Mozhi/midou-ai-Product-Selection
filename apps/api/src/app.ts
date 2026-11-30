@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { registerCollectionIntakeRoutes, type CollectionIntakeRouteOptions } from "./collection-intake-routes.js";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import type { ErrorEnvelope, SuccessEnvelope } from "@scoutops/contracts";
 import { ApiError, normalizeCorrelationId, type ReadinessCheck } from "./api-foundation.js";
@@ -190,6 +191,7 @@ export interface BuildAppOptions {
   providerRegistry?: ProviderRegistryRouteOptions;
   credentialAssets?: CredentialAssetRouteOptions;
   providerAdapters?: ProviderAdapterRouteOptions;
+  collectionIntake?: CollectionIntakeRouteOptions;
   crawlerRuntime?: CrawlerRuntimeRouteOptions;
   collectionTasks?: CollectionTaskRouteOptions;
   dataQuality?: DataQualityRouteOptions;
@@ -396,6 +398,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   if (options.providerRegistry) registerProviderRegistryRoutes(app, options.providerRegistry);
   if (options.credentialAssets) registerCredentialAssetRoutes(app, options.credentialAssets);
   if (options.providerAdapters) registerProviderAdapterRoutes(app, options.providerAdapters);
+  if (options.collectionIntake) registerCollectionIntakeRoutes(app, options.collectionIntake);
   if (options.crawlerRuntime) registerCrawlerRuntimeRoutes(app, options.crawlerRuntime);
   if (options.collectionTasks) registerCollectionTaskRoutes(app, options.collectionTasks);
   if (options.dataQuality) registerDataQualityRoutes(app, options.dataQuality);

@@ -4027,6 +4027,132 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /platform/collection-intake:
+    get:
+      summary: Read automatic collection switch and original shutdown restore receipt
+      description: Requires platform:superadmin. Read-only. Latest nonempty audited shutdown supplies the restore set; repeated empty shutdowns do not hide it. Counts are facts, not source health or task completion. Does not enable, probe, recover, replay or delete anything.
+      security: [{ HttpOnlySession: [] }]
+      responses:
+        "200":
+          description: Current switch and safe restore summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, trace_id]
+                properties:
+                  request_id: { type: string }
+                  trace_id: { type: string }
+                  data:
+                    type: object
+                    required:
+                      [
+                        automatic_enabled,
+                        enabled_schedules,
+                        enabled_rules,
+                        waiting_tasks,
+                        resume_operation_id,
+                        restorable_schedules,
+                        restorable_rules,
+                      ]
+                    properties:
+                      automatic_enabled: { type: boolean }
+                      enabled_schedules: { type: integer, minimum: 0 }
+                      enabled_rules: { type: integer, minimum: 0 }
+                      waiting_tasks: { type: integer, minimum: 0 }
+                      resume_operation_id: { type: string, format: uuid, nullable: true }
+                      restorable_schedules: { type: integer, minimum: 0 }
+                      restorable_rules: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Explicit audited administrator enable or disable of automatic collection
+      description: Requires platform:superadmin, exact configured Origin and Idempotency-Key. False disables existing schedules, pauses enabled rules and cancels queued/scheduled tasks only after existing work drains. True requires the current nonempty shutdown resume_operation_id and restores only that receipt's schedule IDs and exact paused rule versions with active owners; changed/deleted rows reject atomically. Same actor/key replays its receipt; changed intent is a conflict. Rehearsal writes fail closed. Never changes concurrency, source circuits, Cookie, schema or evidence; never replays dead letters or deletes task history. This is not the separately gated permanent purge.
+      security: [{ HttpOnlySession: [] }]
+      parameters:
+        - { name: Origin, in: header, required: true, schema: { type: string } }
+        - {
+            name: Idempotency-Key,
+            in: header,
+            required: true,
+            schema: { type: string, minLength: 1, maxLength: 255 },
+          }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled, reason]
+              properties:
+                enabled: { type: boolean }
+                reason: { type: string, minLength: 2, maxLength: 500 }
+                resume_operation_id:
+                  {
+                    type: string,
+                    format: uuid,
+                    description: Required when enabled is true; returned by GET.,
+                  }
+      responses:
+        "200":
+          description: Original audited operation receipt, with replayed true for an identical retry
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, trace_id]
+                properties:
+                  request_id: { type: string }
+                  trace_id: { type: string }
+                  data:
+                    type: object
+                    required: [operation_id, automatic_enabled, reason]
+                    properties:
+                      operation_id: { type: string, format: uuid }
+                      automatic_enabled: { type: boolean }
+                      reason: { type: string }
+                      replayed: { type: boolean }
+                      enabled_schedules: { type: integer }
+                      resumed_rules: { type: integer }
+                      source_operation_id: { type: string, format: uuid }
+                      replayed_tasks: { type: integer, enum: [0] }
+                      recovered_sources: { type: integer, enum: [0] }
+                      disabled_schedules: { type: integer }
+                      paused_rules: { type: integer }
+                      cancelled_tasks: { type: integer }
+                      deleted_tasks: { type: integer, enum: [0] }
+                      previous_schedules:
+                        {
+                          type: array,
+                          items:
+                            {
+                              type: object,
+                              properties:
+                                {
+                                  id: { type: string, format: uuid },
+                                  account_id: { type: string, format: uuid },
+                                },
+                            },
+                        }
+                      previous_rules:
+                        {
+                          type: array,
+                          items:
+                            {
+                              type: object,
+                              properties:
+                                {
+                                  id: { type: string, format: uuid },
+                                  account_id: { type: string, format: uuid },
+                                  paused_version: { type: integer },
+                                },
+                            },
+                        }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /platform/provider-adapters:
     get:
       summary: List platform Provider adapter registration, health, runtime error budget and observed page compatibility

@@ -87,7 +87,9 @@ function keydown(event: KeyboardEvent) {
   }
   if (event.key !== "Tab" || !dialog.value) return;
   const focusable = [
-    ...dialog.value.querySelectorAll<HTMLElement>("button:not([disabled]),input:not([disabled])"),
+    ...dialog.value.querySelectorAll<HTMLElement>(
+      "button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled])",
+    ),
   ];
   if (!focusable.length) return;
   const first = focusable[0],
@@ -124,6 +126,7 @@ function keydown(event: KeyboardEvent) {
           <strong>影响范围</strong>
           <p>{{ impact }}</p>
         </aside>
+        <slot />
         <aside v-if="statusMessage" class="confirm-status" data-tone="danger" role="status">
           <strong>本次操作未完成</strong>
           <p>
