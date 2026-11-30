@@ -10287,5 +10287,18 @@
     "docs/collection-task-provenance-migration.md"
   ],
   "contract": "Internal post-compatibility/pre-purge versus post-purge fingerprint:all BASE TABLES and all retained columns,only fixed nine execution-row contents excluded and17 proven live FK expressions canonicalized to immutable history IDs;account/provider/history_chain/result/payload/audit/file bytes remain checked.Original composite PK keyset batching250;no PK/prefix index or partial backfill fails closed.Actual evidence file owner,path,size,SHA and preexisting-deleted-missing observation recorded;no payload or row IDs returned.Preservation matching does not prove deletion:verifyTaskCleanupResult additionally requires nine actual execution counts zero.Dedicated idle readonly connection and independently enforced whole-project fence mandatory,fresh fence check after rollback.Not pre-DDL preservation,MySQL/performance/live acceptance or an authorized executor.No CLI,dependency,API,config,release,restart,DB write or purge."
+},
+  "taskCompatibilityOriginalPreservation20261130": {
+  "sourceFiles": [
+    "scripts/lib/task-cleanup-preservation.mjs",
+    "scripts/lib/sourcing-task-context-plan.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Separate before/after compatibility-installation protocol hashes every original row in every BASE TABLE,including nine execution tables;only exact candidate-added history columns and17 approved nullable FK schema changes normalized.No live-pointer canonicalization or deletion allowed at this phase.Partial column installation,original payload/account/provider/history-chain/audit/execution mutation,unknown schema change or phase/protocol substitution fails closed.New-column type/context/lineage gates remain independent.Production readonly metadata observed224 full-PK tables,no prefix keys,native file account shape,original128 audit fields,and3 absent proposed index names;not a full scan,MySQL migration,performance or file acceptance.No DB writes,permissions,upload,release,restart,config,API or dependencies."
 }
 }

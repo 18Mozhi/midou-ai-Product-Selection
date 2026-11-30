@@ -10,8 +10,28 @@ import {
   checkNativeAccountEvidenceFile,
 } from "../verify-account-evidence-files.mjs";
 import { browserEvidenceFileSchemaPrecondition } from "./browser-evidence-preservation.mjs";
+import { sourcingContextColumns } from "./sourcing-task-context-plan.mjs";
 
 const protocol = "task-cleanup-preservation-v1";
+const compatibilityProtocol = "task-compatibility-preservation-v1";
+export const taskCompatibilityAddedColumns = Object.freeze(
+  Object.fromEntries(
+    [...new Set(retainedTaskLinks.map((x) => x[0]))].map((table) => [
+      table,
+      Object.freeze([
+        ...retainedTaskLinks
+          .filter((x) => x[0] === table)
+          .map((x) => "historical_" + x[1]),
+        ...(table === "collection_task_evidence_links"
+          ? ["historical_subquery_target_json", "historical_subquery_ordinal"]
+          : []),
+        ...(table === "sourcing_searches"
+          ? Object.keys(sourcingContextColumns)
+          : []),
+      ]),
+    ]),
+  ),
+);
 const identifier = /^[a-z][a-z0-9_]*$/;
 const sha = /^[a-f0-9]{64}$/;
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -104,9 +124,20 @@ async function captureFiles(db, root) {
  * Capture AFTER compatibility backfill, BEFORE purge, then again AFTER purge.
  * Only metadata/row hashes leave MySQL; no payloads, row IDs or file paths in result.
  */
-export async function captureTaskCleanupPreservation(
+export async function captureTaskCleanupPreservation(db, options) {
+  return capturePreservation(db, options, null);
+}
+
+export async function captureTaskCompatibilityPreservation(db, options = {}) {
+  if (!["before", "after"].includes(options.stage))
+    throw Error("compatibility_preservation_stage_required");
+  return capturePreservation(db, options, options.stage);
+}
+
+async function capturePreservation(
   db,
   { evidenceRoot, assertFence } = {},
+  compatibilityStage,
 ) {
   if (
     typeof assertFence !== "function" ||
@@ -123,9 +154,10 @@ export async function captureTaskCleanupPreservation(
   )
     throw Error("cleanup_preservation_root_invalid");
   await assertFence(db);
-  const [[identity]] = await db.query(`SELECT DATABASE() db,VERSION() version,
-    @@session.time_zone time_zone,@@session.character_set_connection charset,
-    @@session.collation_connection collation,@@session.sql_mode sql_mode`);
+  const [[identity]] =
+    await db.query(`SELECT DATABASE() AS \`db\`,VERSION() AS \`version\`,
+    @@session.time_zone AS \`time_zone\`,@@session.character_set_connection AS \`charset\`,
+    @@session.collation_connection AS \`collation\`,@@session.sql_mode AS \`sql_mode\``);
   if (
     identity?.db !== "product_scout" ||
     !/^5\.7\./.test(identity.version ?? "")
@@ -156,10 +188,41 @@ export async function captureTaskCleanupPreservation(
       execution_rows[table] = count;
     }
     const tables = {};
-    for (const table of all.filter((x) => !taskExecutionTables.includes(x))) {
-      const [metadata] = await db.query(
+    for (const table of all.filter(
+      (x) => compatibilityStage || !taskExecutionTables.includes(x),
+    )) {
+      const [installed] = await db.query(
         "SHOW FULL COLUMNS FROM " + quote(table),
       );
+      const added = taskCompatibilityAddedColumns[table] ?? [];
+      if (
+        compatibilityStage &&
+        added.some(
+          (name) =>
+            installed.some((c) => c.Field === name) !==
+            (compatibilityStage === "after"),
+        )
+      )
+        throw Error("compatibility_preservation_column_stage_invalid:" + table);
+      const links = retainedTaskLinks.filter((x) => x[0] === table);
+      if (
+        compatibilityStage === "after" &&
+        links.some(
+          ([, name]) => installed.find((c) => c.Field === name)?.Null !== "YES",
+        )
+      )
+        throw Error(
+          "compatibility_preservation_nullable_shape_invalid:" + table,
+        );
+      const metadata = compatibilityStage
+        ? installed
+            .filter((c) => !added.includes(c.Field))
+            .map((c) =>
+              links.some((x) => x[1] === c.Field)
+                ? { ...c, Null: "APPROVED_DETACHABLE" }
+                : c,
+            )
+        : installed;
       const fields = metadata.map((x) => x.Field);
       if (
         !fields.length ||
@@ -183,13 +246,15 @@ export async function captureTaskCleanupPreservation(
         new Set(pk.map((x) => x.Column_name)).size !== pk.length
       )
         throw Error("cleanup_preservation_primary_key_invalid:" + table);
-      const links = retainedTaskLinks.filter((x) => x[0] === table);
-      for (const [, field] of links) {
+      for (const [, field] of compatibilityStage === "before" ? [] : links) {
         const historical = "historical_" + field;
-        if (!fields.includes(field) || !fields.includes(historical))
+        if (
+          !installed.some((c) => c.Field === field) ||
+          !installed.some((c) => c.Field === historical)
+        )
           throw Error("cleanup_preservation_backfill_required:" + table);
         const [[row]] = await db.query(
-          `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (COALESCE(${quote(field)},${quote(historical)}) <=> ${quote(historical)})`,
+          `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${compatibilityStage ? quote(field) : `COALESCE(${quote(field)},${quote(historical)})`} <=> ${quote(historical)})`,
         );
         if (Number(row?.mismatches) !== 0)
           throw Error("cleanup_preservation_history_conflict:" + table);
@@ -198,9 +263,10 @@ export async function captureTaskCleanupPreservation(
         .slice()
         .sort()
         .map((field) => {
-          const value = links.some((x) => x[1] === field)
-            ? `COALESCE(t.${quote(field)},t.${quote("historical_" + field)})`
-            : `t.${quote(field)}`;
+          const value =
+            !compatibilityStage && links.some((x) => x[1] === field)
+              ? `COALESCE(t.${quote(field)},t.${quote("historical_" + field)})`
+              : `t.${quote(field)}`;
           return `HEX(CAST(${value} AS BINARY))`;
         });
       const digest = createHash("sha256");
@@ -263,12 +329,15 @@ export async function captureTaskCleanupPreservation(
     }
     const files = await captureFiles(db, root);
     snapshot = {
-      protocol,
+      protocol: compatibilityStage ? compatibilityProtocol : protocol,
       identity_sha256: hash(json(identity)),
       all_tables: all,
       tables,
       files,
       execution_rows,
+      ...(compatibilityStage
+        ? { compatibility_phase: compatibilityStage }
+        : {}),
     };
   } finally {
     await db.rollback();
@@ -280,8 +349,21 @@ export async function captureTaskCleanupPreservation(
 }
 
 export function compareTaskCleanupPreservation(before, after) {
+  return comparePreservation(before, after, false);
+}
+
+export function compareTaskCompatibilityPreservation(before, after) {
+  if (
+    before?.compatibility_phase !== "before" ||
+    after?.compatibility_phase !== "after"
+  )
+    throw Error("compatibility_preservation_phase_invalid");
+  return comparePreservation(before, after, true);
+}
+
+function comparePreservation(before, after, compatibility) {
   const valid = (s) =>
-    s?.protocol === protocol &&
+    s?.protocol === (compatibility ? compatibilityProtocol : protocol) &&
     sha.test(s.identity_sha256 ?? "") &&
     Array.isArray(s.all_tables) &&
     new Set(s.all_tables).size === s.all_tables.length &&
@@ -289,7 +371,9 @@ export function compareTaskCleanupPreservation(before, after) {
     required.every((x) => s.all_tables.includes(x)) &&
     json(Object.keys(s.tables ?? {}).sort()) ===
       json(
-        s.all_tables.filter((x) => !taskExecutionTables.includes(x)).sort(),
+        s.all_tables
+          .filter((x) => compatibility || !taskExecutionTables.includes(x))
+          .sort(),
       ) &&
     Object.values(s.tables).every(
       (t) =>
@@ -319,7 +403,11 @@ export function compareTaskCleanupPreservation(before, after) {
     throw Error("cleanup_preservation_snapshot_invalid");
   const retained = (s) =>
     Object.fromEntries(
-      Object.entries(s).filter(([key]) => key !== "execution_rows"),
+      Object.entries(s).filter(([key]) =>
+        compatibility
+          ? key !== "compatibility_phase"
+          : key !== "execution_rows",
+      ),
     );
   if (json(retained(before)) !== json(retained(after)))
     throw Error("cleanup_preservation_mismatch");

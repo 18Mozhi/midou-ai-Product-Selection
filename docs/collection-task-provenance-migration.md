@@ -37,6 +37,16 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 ## 证据读取兼容的本地验证
 
+### 安装兼容字段前后：独立的原数据保全阶段
+
+`captureTaskCompatibilityPreservation(connection, { evidenceRoot, assertFence, stage })` 必须分别以 `stage: 'before'` 和 `'after'` 采样，由 `compareTaskCompatibilityPreservation(before, after)` 比较。它覆盖**全部 BASE TABLE 的全部原有行，包括九张执行表**，此时不允许清理任何任务、队列或执行历史，也不把活动外键规范化为历史编号。账号、Provider、history_chain、载荷、原引用、结果、审计、实际文件和执行计数全部保持。
+
+唯一允许的结构差异是候选精确列出的新增历史字段（17 个引用及原查询/找货快照字段）以及那 17 个原活动外键变为可空；其他原字段、类型、主键、空值规则、表集合变化仍拒绝。before 阶段若发现任何候选历史字段已存在、after 阶段缺少任何一个、原活动引用被清空或不等于历史引用，均拒绝继续，不能把半完成 DDL 当作全新安装。新字段的正确类型、原查询快照内容和四项归属门禁仍须单独回读核验，原数据指纹不能替代它们。
+
+两种指纹使用不同 protocol 和阶段标记，兼容安装的 before/after 不能冒充任务清理的 before/after，反过来也不允许。采样连接与停写约束沿用下节：独立空闲连接、只读一致性事务、事务外重新检查围栏；本库既不安装 DDL，也不删除任务。
+
+本次通过固定 Ed25519 指纹、本项目 Windows 凭据引用及 `product_scout@127.0.0.1` 只读事务核对正式 MySQL 5.7.44：224 张 BASE TABLE 均有主键且无前缀主键；file_assets 的 account_id 为非空 ASCII char(36)、historical_context 为 JSON；collection_tasks 的 request_id/trace_id 均为非空 ASCII varchar(128)；三个候选历史索引名均未占用。该结果仅证明这次元数据观察，不代表迁移时可跳过重新核对，更不是全表哈希、文件读取或性能验收。未读取业务正文、修改权限、上传文件或执行数据库写入。
+
 ### 兼容回填完成后、任务清理前后的保全指纹
 
 新增内部库 `scripts/lib/task-cleanup-preservation.mjs`，不注册 CLI、数据库客户端或自动执行入口。它只能使用调用方提供的**独立空闲只读连接**和覆盖全项目写入方的停写围栏；不能传入正在执行写事务的连接，否则 MySQL 的 START TRANSACTION 可能提交已有事务。围栏由正式协调器独立维护，本库的回调不是授权，也不能代替排空、权限或维护窗口确认。无法围住所有写入方时拒绝执行，不擅自停止 Python 或其他服务。
@@ -49,7 +59,7 @@ node scripts/prepare-collection-task-provenance.mjs SCHEMA_JSON NEW_PLAN_JSON
 
 只读事务结束并 ROLLBACK 后，才再次从新视图验证停写围栏，避免在同一个 REPEATABLE READ 快照中漏看围栏丢失。清理验收指纹期间不得新增业务/审计行；新增清理回执须在该保全核验之后由正式协调器按获批事务边界追加，不改原审计。本库没有删除、迁移或授权能力，不能直接作为正式执行器。
 
-验证：`node --test tests/unit/task-cleanup-preservation.test.mjs`。实际内存 SQL、复合主键跨页、独立文件字节及篡改用例证明清理专用合同；对照旧账号迁移指纹，确认不能复用其“忽略账号/history_chain、保留 collection_tasks”的不同目的。SQLite 只适配元数据、事务、MySQL 哈希函数及 `<=>`/BINARY 方言，不代表 MySQL 5.7 执行、性能、全库实际主键或正式文件验收。还须单独验证**安装兼容字段前后**的原数据不变；本节快照从兼容回填完成后开始，不冒称覆盖前置 DDL。候选 v6 仍禁止正式执行。
+验证：`node --test tests/unit/task-cleanup-preservation.test.mjs`。实际内存 SQL、复合主键跨页、独立文件字节及篡改用例证明清理专用合同；对照旧账号迁移指纹，确认不能复用其“忽略账号/history_chain、保留 collection_tasks”的不同目的。SQLite 只适配元数据、事务、MySQL 哈希函数及 `<=>`/BINARY 方言，不代表 MySQL 5.7 执行、性能或正式文件验收。安装兼容字段前后的原数据保全使用上节独立 protocol；本节清理快照从兼容回填完成后开始，不冒称覆盖前置 DDL。候选 v6 仍禁止正式执行。
 
 ### 浏览器证据归属与引用门禁（候选 v6）
 

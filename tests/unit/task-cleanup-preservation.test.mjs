@@ -38,12 +38,34 @@ const {
   captureTaskCleanupPreservation: capture,
   compareTaskCleanupPreservation: compare,
   verifyTaskCleanupResult: verifyResult,
+  captureTaskCompatibilityPreservation: captureCompatibility,
+  compareTaskCompatibilityPreservation: compareCompatibility,
+  taskCompatibilityAddedColumns: addedColumns,
 } = await import(
   "data:text/javascript;base64," +
     Buffer.from(
       code + "\n//# sourceURL=scoutops-cleanup-preservation-fixture.mjs\n",
     ).toString("base64")
 );
+
+function beforeCompatibility(f) {
+  for (const [table, names] of Object.entries(addedColumns)) {
+    const fields = f.sql
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .map((x) => x.name);
+    for (const name of names)
+      if (fields.includes(name))
+        f.sql.exec(`ALTER TABLE ${table} DROP COLUMN ${name}`);
+  }
+}
+function installCompatibility(f) {
+  for (const [table, names] of Object.entries(addedColumns))
+    for (const name of names)
+      f.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
+  for (const [table, field] of retainedTaskLinks)
+    f.sql.exec(`UPDATE ${table} SET historical_${field}=${field}`);
+}
 
 async function fixture(run) {
   const f = evidenceQueryFixture();
@@ -460,6 +482,143 @@ test("missing table hashes, malformed file counts and identity drift fail closed
     );
   });
 });
+test("compatibility snapshots preserve every original table including execution rows across approved additions", async () => {
+  await fixture(async (f) => {
+    beforeCompatibility(f);
+    const before = await captureCompatibility(f.db, {
+      ...f.options,
+      stage: "before",
+    });
+    for (const name of taskExecutionTables) assert.ok(before.tables[name]);
+    installCompatibility(f);
+    const after = await captureCompatibility(f.db, {
+      ...f.options,
+      stage: "after",
+    });
+    assert.equal(compareCompatibility(before, after).status, "matched");
+    assert.throws(() => compareCompatibility(before, before), /phase_invalid/);
+    assert.throws(() => compareCompatibility(after, after), /phase_invalid/);
+    assert.throws(() => verifyResult(before, after), /snapshot_invalid/);
+  });
+});
+
+for (const [name, sql] of [
+  ["task account", `UPDATE collection_tasks SET account_id='${ids.other}'`],
+  [
+    "query provider",
+    `UPDATE collection_subqueries SET provider_id='${id(99)}'`,
+  ],
+  [
+    "original history chain",
+    `UPDATE raw_evidence SET history_chain=X'${"02".repeat(32)}'`,
+  ],
+  [
+    "original payload",
+    `UPDATE normalized_records SET payload_json='{"title":"changed"}'`,
+  ],
+  ["audit", `UPDATE business_audit SET message='changed'`],
+  [
+    "unexpected new field",
+    `ALTER TABLE business_results ADD COLUMN unexpected TEXT`,
+  ],
+  ["execution history removal", `DELETE FROM collection_task_events`],
+])
+  test(`compatibility fingerprint refuses ${name}`, async () => {
+    await fixture(async (f) => {
+      beforeCompatibility(f);
+      f.sql.exec(
+        "INSERT INTO collection_task_events(id) VALUES('original-event')",
+      );
+      const before = await captureCompatibility(f.db, {
+        ...f.options,
+        stage: "before",
+      });
+      installCompatibility(f);
+      f.sql.exec(sql);
+      const after = await captureCompatibility(f.db, {
+        ...f.options,
+        stage: "after",
+      });
+      assert.throws(
+        () => compareCompatibility(before, after),
+        /preservation_mismatch/,
+      );
+    });
+  });
+
+test("compatibility field-presence, phase and original-pointer checks fail closed", async () => {
+  await fixture(async (f) => {
+    await assert.rejects(
+      captureCompatibility(f.db, f.options),
+      /stage_required/,
+    );
+    await assert.rejects(
+      captureCompatibility(f.db, { ...f.options, stage: "before" }),
+      /column_stage_invalid/,
+    );
+    beforeCompatibility(f);
+    await assert.rejects(
+      captureCompatibility(f.db, { ...f.options, stage: "after" }),
+      /column_stage_invalid/,
+    );
+    installCompatibility(f);
+    f.sql.exec("UPDATE raw_evidence SET collection_task_id=NULL");
+    await assert.rejects(
+      captureCompatibility(f.db, { ...f.options, stage: "after" }),
+      /history_conflict/,
+    );
+  });
+});
+
+test("only approved nullable-FK schema changes are normalized; unrelated schema drift is retained", async () => {
+  await fixture(async (f) => {
+    beforeCompatibility(f);
+    const query = f.db.query.bind(f.db);
+    let phase = "before",
+      unrelated = false;
+    f.db.query = async (sql, args) => {
+      const result = await query(sql, args);
+      if (sql === "SHOW FULL COLUMNS FROM `raw_evidence`")
+        return [
+          result[0].map((c) =>
+            c.Field === "collection_task_id"
+              ? { ...c, Null: phase === "before" ? "NO" : "YES" }
+              : c,
+          ),
+        ];
+      if (sql === "SHOW FULL COLUMNS FROM `business_results`")
+        return [
+          result[0].map((c) =>
+            c.Field === "account_id"
+              ? { ...c, Null: unrelated ? "YES" : "NO" }
+              : c,
+          ),
+        ];
+      return result;
+    };
+    const before = await captureCompatibility(f.db, {
+      ...f.options,
+      stage: "before",
+    });
+    installCompatibility(f);
+    phase = "after";
+    const after = await captureCompatibility(f.db, {
+      ...f.options,
+      stage: "after",
+    });
+    assert.equal(compareCompatibility(before, after).status, "matched");
+    unrelated = true;
+    const drift = await captureCompatibility(f.db, {
+      ...f.options,
+      stage: "after",
+    });
+    assert.throws(
+      () => compareCompatibility(before, drift),
+      /preservation_mismatch/,
+    );
+  });
+});
+
 for (const identity of [
   { db: "other", version: "5.7.44" },
   { db: "product_scout", version: "8.0.0" },
