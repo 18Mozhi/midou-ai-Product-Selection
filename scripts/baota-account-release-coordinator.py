@@ -650,7 +650,9 @@ try {
             process.stdin.write((json.dumps(binding) + "\n").encode())
             process.stdin.flush()
             session = TaskCleanupProcess(process, boundary.identity)
-            session.receive("fenced", 30)
+            # Complete historical/native ownership scan, not just lock acquisition.
+            # EOF fails closed; the approved window is rechecked by the fence.
+            session.receive("fenced", None)
             unlink_owned_modules()  # All static modules and mysql2 have loaded.
             modules_linked = False
             yield session

@@ -12,6 +12,7 @@ import {
   taskExecutionTables,
 } from "./lib/collection-task-provenance-plan.mjs";
 import { runTaskCompatibility } from "./lib/task-compatibility-runner.mjs";
+import { verifyAccountRuntimeOwnership } from "./lib/account-runtime-ownership.mjs";
 import {
   runCollectionTaskHistoryPurge,
   assertTaskHistoryCompatibilityInstalled,
@@ -161,6 +162,14 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
   };
   let failure = null;
   try {
+    await fence();
+    const [[cutover]] = await db.query(
+      "SELECT source_run_id FROM account_ownership_cutover WHERE slot='current' AND contract_version=25",
+    );
+    const ownership = await verifyAccountRuntimeOwnership(db, cutover?.source_run_id, {
+      assertWritersStopped: fence,
+    });
+    reject(ownership.status !== "runtime_ownership_verified", "runtime_ownership_unverified");
     await fence();
     await send({ status: "fenced" });
     for await (const cmd of commands) {

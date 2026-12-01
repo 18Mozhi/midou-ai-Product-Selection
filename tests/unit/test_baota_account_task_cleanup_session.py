@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 
 SCRIPTS = pathlib.Path(__file__).parents[2] / "scripts"
-COORD = runpy.run_path(str(SCRIPTS / "baota-account-release-coordinator.py"))
+COORD = runpy.run_path(os.environ.get("SCOUTOPS_TASK_COORDINATOR_SOURCE", str(SCRIPTS / "baota-account-release-coordinator.py")))
 INSTALL = runpy.run_path(str(SCRIPTS / "baota-account-runtime-install.py"))
 
 
@@ -65,6 +65,8 @@ class TaskCleanupSessionTest(unittest.TestCase):
                 self.assertTrue((stage / "backend/node_modules").is_symlink())
                 calls.append(command); return child
             def receive(session, expected, timeout):
+                if expected == "fenced" and session.process.stdout.tell() == 0:
+                    self.assertIsNone(timeout, "full ownership scan must not inherit the old 30-second handshake timeout")
                 value = json.loads(session.process.stdout.readline())
                 self.assertEqual(value["status"], expected)
                 return value

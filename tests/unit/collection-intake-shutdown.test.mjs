@@ -26,16 +26,26 @@ const input = {
   traceId: "owned-trace",
   reason: "管理员关闭自动采集",
 };
-function fixture({ active = 0, auditFailure = false, replay = false } = {}) {
-  let state = { schedules: 3, rules: 2, pending: 4, events: 0, audits: 0 },
-    saved;
+function fixture({
+  active = 0,
+  auditFailure = false,
+  replay = false,
+  ownerFailure = false,
+  pending = 4,
+} = {}) {
+  let state = { schedules: 3, rules: 2, pending, events: 0, audits: 0 },
+    saved,
+    ownerRows = [],
+    savedOwners;
   const commands = [];
   const c = {
     state: () => state,
+    owners: () => ownerRows,
     commands,
     destroy() {},
     async beginTransaction() {
       saved = { ...state };
+      savedOwners = [...ownerRows];
       commands.push("BEGIN");
     },
     async commit() {
@@ -43,6 +53,7 @@ function fixture({ active = 0, auditFailure = false, replay = false } = {}) {
     },
     async rollback() {
       state = { ...saved };
+      ownerRows = [...savedOwners];
       commands.push("ROLLBACK");
     },
     async query(sql, params = []) {
@@ -50,7 +61,8 @@ function fixture({ active = 0, auditFailure = false, replay = false } = {}) {
       if (sql.includes("GET_LOCK")) return [[{ acquired: 1 }]];
       if (sql.includes("RELEASE_LOCK")) return [[{ released: 1 }]];
       if (sql.startsWith("SELECT id FROM users")) return [[{ id: input.actorId }]];
-      if (sql.includes("primary_account_id")) return [[{ primary_account_id: input.actorId }]];
+      if (sql.startsWith("SELECT primary_account_id"))
+        return [[{ primary_account_id: input.actorId }]];
       if (sql.startsWith("SELECT metadata"))
         return [
           replay
@@ -99,8 +111,15 @@ function fixture({ active = 0, auditFailure = false, replay = false } = {}) {
         return [{ affectedRows: n }];
       }
       if (sql.startsWith("INSERT INTO collection_task_events")) {
-        state.events += state.pending;
-        return [{ affectedRows: state.pending }];
+        state.events += params[0].length;
+        return [{ affectedRows: params[0].length }];
+      }
+      if (sql.startsWith("INSERT INTO account_owned_records")) {
+        assert.match(sql, /o.source_table='collection_tasks'.*o.account_id=t.account_id/);
+        assert.match(sql, /e.id IN \(\?\)/);
+        if (ownerFailure) return [{ affectedRows: 0 }];
+        ownerRows.push(...params[0]);
+        return [{ affectedRows: params[0].length }];
       }
       if (sql.startsWith("UPDATE collection_tasks")) {
         const n = state.pending;
@@ -153,4 +172,23 @@ test("same operation ID cannot repeat cancellation or write another receipt", as
     c.commands.some((x) => x.startsWith("UPDATE ")),
     false,
   );
+});
+
+test("bulk cancellation registers each exact event through its task, in bounded batches", async () => {
+  const c = fixture({ pending: 501 });
+  await disableCollectionIntake(c, input);
+  assert.equal(c.owners().length, 501);
+  assert.equal(new Set(c.owners()).size, 501);
+  assert.equal(
+    c.commands.filter((s) => s.startsWith("INSERT INTO account_owned_records")).length,
+    3,
+  );
+});
+
+test("missing event parent ownership rolls back the entire cancellation transaction", async () => {
+  const c = fixture({ ownerFailure: true });
+  await assert.rejects(disableCollectionIntake(c, input), /event_owner_mismatch/);
+  assert.deepEqual(c.state(), { schedules: 3, rules: 2, pending: 4, events: 0, audits: 0 });
+  assert.deepEqual(c.owners(), []);
+  assert.ok(c.commands.includes("ROLLBACK"));
 });
