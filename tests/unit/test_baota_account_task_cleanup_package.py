@@ -5,11 +5,13 @@ import json
 import os
 import pathlib
 import runpy
+import shutil
 import sys
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
+import types
 
 
 SCRIPTS = pathlib.Path(__file__).parents[2] / "scripts"
@@ -107,6 +109,64 @@ class TaskCleanupNodePackageTest(unittest.TestCase):
             self.assertEqual(error.exception.code, 2)
         self.assertIn("exact operation/approval", errors.getvalue())
 
+    def test_actual_entry_checks_old_health_before_upload_and_new_health_after_completion(self):
+        for healthy in (False, True):
+            with self.subTest(healthy=healthy), tempfile.TemporaryDirectory(prefix="scoutops-cleanup-entry-") as d:
+                root = pathlib.Path(d)
+                packet, manifest = self.archive(root)
+                op = operation()
+                name = "apps/worker/dist/index.js"
+                op["changes"] = {name: {"before": "f" * 64, "after": manifest["files"]["backend/" + name]}}
+                path = root / "operation.json"
+                path.write_bytes(json.dumps(op).encode())
+                old = "1" * 40
+                events = []
+                def build(repo, plan, output):
+                    shutil.copyfile(packet, output)
+                    events.append("local_build")
+                    return {"build_sha": BUILD, "runtime_scope": "node_only"}
+                observed = {"backend_files": {k[len("backend/"):]: v for k, v in manifest["files"].items() if k.startswith("backend/")},
+                    "release_sha256": op["release_before_sha256"]}
+                observed["backend_files"][name] = "f" * 64
+                def remote(ssh, source, **kwargs):
+                    if source == "identity": return {"build_sha": old, "migration_version": PACKAGE["MIGRATION"]}
+                    self.assertEqual(source, LOCAL["TASK_CLEANUP_FILE_PROBE"])
+                    return observed
+                def health(sha):
+                    events.append("old_health" if sha == old else "new_health")
+                    if sha == old and not healthy: raise RuntimeError("fixture_runtime_degraded")
+                    return {"ready": True}
+                def execute(command, **kwargs):
+                    events.append("coordinator")
+                    sent = io.StringIO()
+                    sent.channel = types.SimpleNamespace(shutdown_write=lambda: None)
+                    out = io.BytesIO(b'SCOUTOPS_RESULT={"status":true}\n')
+                    out.channel = types.SimpleNamespace(recv_exit_status=lambda: 0)
+                    return sent, out, io.BytesIO()
+                @contextlib.contextmanager
+                def ssh(config):
+                    yield types.SimpleNamespace(exec_command=execute)
+                deploy = {"HOST": "192.168.1.220", "PROJECT_ROOT": "/www/wwwroot/ai选品",
+                    "CREDENTIAL_TARGET": "ssh@192.168.1.220:22/root", "PANEL_PYTHON": "/panel/python",
+                    "remote_python": remote, "production_identity_source": lambda: "identity",
+                    "verify_production_sha_history": lambda *a: None, "verify_public": health}
+                def load(path):
+                    if str(path).endswith("account-release-package.py"): return {"build_node_only_archive": build, "MIGRATION": PACKAGE["MIGRATION"]}
+                    if str(path).endswith("baota-account-release-coordinator.py"): return COORD
+                    self.assertTrue(str(path).endswith("deploy-baota.py"))
+                    return deploy
+                fn = LOCAL["execute_task_cleanup"]
+                with patch.object(fn.__globals__["runpy"], "run_path", side_effect=load), patch.dict(fn.__globals__,
+                        project_ssh=ssh, transfer_exclusive=lambda *a: events.append("upload"), remote_source=lambda *a: "fixed fixture coordinator"):
+                    if healthy:
+                        result = fn(root, old, PLAN, path, SHA(path.read_bytes()), "e" * 64)
+                        self.assertTrue(result["status"])
+                        self.assertEqual(events, ["local_build", "old_health", "upload", "coordinator", "new_health"])
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "fixture_runtime_degraded"):
+                            fn(root, old, PLAN, path, SHA(path.read_bytes()), "e" * 64)
+                        self.assertEqual(events, ["local_build", "old_health"])
+
     def test_real_producer_emits_scoped_manifest_and_reopens_node_only_bytes(self):
         with tempfile.TemporaryDirectory(prefix="scoutops-node-packet-") as d:
             root = pathlib.Path(d).resolve(); (root / "package.json").write_text('{"version":"0.1.0"}')
@@ -153,7 +213,9 @@ import contextlib
 class BaoTaRelease:
  def __init__(self,args,parts): self.build_sha=args['build'];self.calls=[];self.phase='fixture'
  @contextlib.contextmanager
- def lock(self,**kw):yield
+ def lock(self,**kw):
+  assert kw == {'allow_existing':True};self.calls.append('original_project_lock');yield
+ def verify_task_cleanup_baseline_journal(self):self.calls.append('baseline_journal')
  def stage_task_cleanup(self):self.calls.append('node_only_stage')
  def prepare_task_cleanup_boundary(self,*a):self.calls.append('boundary')
  def cleanup_task_cleanup(self):return {'status':'node_candidate_removed'}
@@ -166,7 +228,7 @@ def coordinate_account_release(*a):raise AssertionError('legacy full release mus
             output = io.StringIO()
             with contextlib.redirect_stdout(output): exec(LOCAL["remote_source"](root, args), {})
             result = LOCAL["extract_result"](output.getvalue())
-            self.assertEqual(result["calls"], ["node_only_stage", "boundary", "approved_cleanup"])
+            self.assertEqual(result["calls"], ["original_project_lock", "baseline_journal", "node_only_stage", "boundary", "approved_cleanup"])
             self.assertEqual(result["cleanup"]["status"], "node_candidate_removed")
 
     def test_stage_route_binds_only_node_verifier_and_candidate_inode(self):
