@@ -37,11 +37,24 @@ Python `verify_task_cleanup_approval` 在暂停前调用真实只读 Node 子进
 
 ## 验证与后续
 
+### 已有正式发布日志的连续性
+
+正式入口在上传包或暂停之前额外复用原严格 `verify_public(previous)` 健康门禁，成功后仍核对新版本健康；现有依赖导致的 `degraded` 不能在迁移/永久删除之后才发现，也不作为例外放行。
+
+显式 `--task-cleanup-node-only` 复用原项目文件锁，不再把“已有正常发布日志”直接等同于中断。只有这个显式分支允许锁内检查已有日志；普通账号首次发布仍拒绝已有状态，旧恢复分支不变。
+
+候选在固定暂存区解包之前，协调器只读核对 `config/account-release-state.json`：路径必须规范、私有普通单链接文件、归属当前执行身份、完整 UTF-8/JSONL 且不超过 64KiB；每条保持原 phase/build_sha/plan_sha 结构，最后一条必须精确为本次 previous SHA、原账号计划 SHA 和 `runtime_ready`。只放行已确认的正常终态；部分发布、版本漂移、缺失、异常权限或格式均拒绝，不删除日志或重建历史。上传包本身仍受原预检约束，这一步不签发发布或迁移授权。
+
+独立批准通过后、暂停前，再核对同一份原字节，然后只追加三个真实阶段：`task_cleanup_prepared`；持锁迁移/清理/安装和最终保全读回完成且数据库会话释放后，追加 `task_cleanup_database_verified`；最后只有原 Node-only 启动、Worker/路由/四零及自身暂停解除已通过，才追加新版本的 `runtime_ready`。每次追加前后核对受限文件及精确字节前缀，逐次 fsync/readback，不重写任何旧记录，不产生备份。
+
+这让后续静态发布能读到真实新 Node 身份，而不是继续拿旧版 `runtime_ready` 或把中途失败误当完成。异常/断连/追加回执不明仍停止推进，已有非就绪阶段不能自动重放；[前端同版本全后端校验](account-same-version-frontend.md)、公开健康与六项业务验收仍独立保留，不因日志就绪而跳过。没有新增 CLI 参数、环境变量、公开 API、数据库结构或采集并发配置；只在下一次已授权的正式协调发布时生效，本地修复不需要重启。
+
 ```powershell
 node --test tests/unit/task-cleanup-approved-policy.test.mjs tests/unit/task-cleanup-node-only-session.test.mjs tests/unit/task-cleanup-node-only-probe.test.mjs tests/unit/task-compatibility-runner.test.mjs tests/unit/collection-task-history-purge.test.mjs
 python -B -m unittest discover -s tests/unit -p "test_baota_account_*.py"
 python -B tests/unit/test_baota_task_cleanup_boundary.py
 python -B tests/unit/test_account_release_package.py
+python -B tests/unit/test_baota_account_task_cleanup_journal.py
 ```
 
 测试使用真实临时文件、排他创建、摘要链、兼容日志与真实 CLI 只读子进程；Windows权限/软链元数据、业务连接和服务操作由显式模型替代。原兼容、保全和清理引擎另跑定向测试。不得称为真实 MySQL5.7迁移/生产发布验收。临时目录和子进程测试后清理，无常驻服务。

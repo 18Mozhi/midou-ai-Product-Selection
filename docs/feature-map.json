@@ -10523,5 +10523,36 @@
       "docs/runbooks/account-runtime-ownership.md"
     ],
     "contract": "Keep the original immutable cutover audit unchanged. Under actual same-connection production lock and stopped-writer fence, independently reconcile sealed history plus all native ledger growth and verify each new account/parent/provider/current-history chain before the cleanup session handshake. Unknown tables, unexplained historical errors or invalid native ownership refuse before DDL/purge. Read-only, no account adoption or seal/data mutation, no public API/Python/1688/concurrency changes. Local tests are not production acceptance."
+  },
+  "taskCleanupJournalContinuity20261201": {
+    "sourceFiles": [
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_task_cleanup_package.py",
+      "tests/unit/test_baota_account_task_cleanup_release.py",
+      "tests/unit/test_baota_account_task_cleanup_journal.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-approved-coordination.md"
+    ],
+    "contract": "Explicit Node-only cleanup reuses the original project lock only after strict private original runtime_ready journal/previous build/account-plan verification. Keep all historical bytes; approval precedes pause and append-only prepared/database-verified/runtime-ready transitions use fsync and exact readback. Ready requires actual Node activation and released held DB session. Partial, drifted, malformed or untrusted state refuses without replay; legacy/default cutover remains unchanged. No production grant, health waiver, new service, API, DB/concurrency/Python/1688 change."
+  },
+  "accountSameVersionFrontend20261201": {
+    "sourceFiles": [
+      "scripts/baota-account-static-release.py",
+      "scripts/deploy-account-baota.py",
+      "scripts/account-release-package.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_same_version_frontend.py",
+      "tests/unit/test_baota_account_static_release.py",
+      "tests/unit/test_baota_account_static_overlay.py"
+    ],
+    "docs": [
+      "docs/runbooks/account-same-version-frontend.md"
+    ],
+    "contract": "Existing frontend-only entry gains exact same clean/pushed-main Node SHA handling with original source gates and emitted Node-only inventory proof, actual private ready journal/version, complete fixed backend SHA/identity and unchanged stable assets before/after. Exact same-source helper ZIP is SHA-required only here; other stable overwrites remain forbidden. Full metadata travels through pinned SSH stdin. Strict public health, no degraded exemption, no Node/Python/AI/1688/concurrency/DB mutation or automatic recovery. Local tests not live Cookie acceptance."
   }
 }

@@ -145,6 +145,8 @@ def coordinate_task_cleanup_release(steps, pristine_schema, schema_sha, changes,
     """Explicit approved full cleanup; never called by a legacy/default CLI."""
     changes = json.loads(json.dumps(changes))
     steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha)
+    steps.verify_task_cleanup_baseline_journal()
+    steps.journal_task_cleanup("task_cleanup_prepared")
     steps.claim_drain.pause()
     steps._panel("quiesce_node_only")
     with steps.task_cleanup_database_session(pristine_schema, schema_sha, approval_sha=approval_sha) as database:
@@ -156,10 +158,12 @@ def coordinate_task_cleanup_release(steps, pristine_schema, schema_sha, changes,
         installed = steps.install_task_cleanup_node_only(database, changes, steps.staged_manifest_sha)
         identity = steps.complete_task_cleanup_node_identity(database, installed, release_sha)
         database.verify_retained()
+    steps.journal_task_cleanup("task_cleanup_database_verified")
     # Recheck explicit window/approval at the complete fixed runtime, not the
     # partially consumed candidate dependency tree. No DB connection is opened.
     steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha, fixed=True)
     steps.activate_task_cleanup_node_only()
+    steps.journal_task_cleanup("runtime_ready")
     return {"status": True, "phase": "task_cleanup_runtime_ready", "build_sha": steps.build_sha,
             "release_sha256": identity["release_sha256"], "purge": purged["verification"],
             "task_cleanup_complete": True, "collection_management_complete": False}
@@ -393,6 +397,60 @@ class BaoTaRelease:
             os.fsync(file.fileno())
         self.log.chmod(0o600)
         self.phase = phase
+
+    def read_task_cleanup_runtime_journal(self):
+        import stat
+
+        if self.log != ROOT / "config/account-release-state.json" or self.log.resolve(strict=True) != self.log:
+            raise RuntimeError("task_cleanup_runtime_journal_path_invalid")
+        fd = os.open(self.log, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(file.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or
+                    stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or
+                    not 0 < info.st_size <= 65536):
+                raise RuntimeError("task_cleanup_runtime_journal_untrusted")
+            raw = file.read(65537)
+        if len(raw) != info.st_size or not raw.endswith(b"\n"):
+            raise RuntimeError("task_cleanup_runtime_journal_incomplete")
+        return raw
+
+    def verify_task_cleanup_baseline_journal(self):
+        raw = self.read_task_cleanup_runtime_journal()
+        try:
+            rows = [json.loads(line) for line in raw.splitlines()]
+        except (ValueError, UnicodeError):
+            raise RuntimeError("task_cleanup_runtime_journal_invalid") from None
+        if (not rows or any(not isinstance(row, dict) or set(row) != {"phase", "build_sha", "plan_sha"}
+                or not re.fullmatch(r"[a-z_]+", str(row["phase"]))
+                or not re.fullmatch(r"[a-f0-9]{40}", str(row["build_sha"]))
+                or not re.fullmatch(r"[a-f0-9]{64}", str(row["plan_sha"])) for row in rows) or
+                rows[-1] != {"phase": "runtime_ready", "build_sha": self.previous, "plan_sha": self.plan}):
+            raise RuntimeError("task_cleanup_baseline_runtime_not_ready")
+        if getattr(self, "task_cleanup_journal_raw", raw) != raw:
+            raise RuntimeError("task_cleanup_runtime_journal_changed")
+        self.task_cleanup_journal_raw = raw
+        self.task_cleanup_journal_step = 0
+        self.phase = "runtime_ready"  # Append, never recreate the existing historical journal.
+
+    def journal_task_cleanup(self, phase):
+        phases = ("task_cleanup_prepared", "task_cleanup_database_verified", "runtime_ready")
+        step = getattr(self, "task_cleanup_journal_step", -1)
+        if (step not in range(len(phases)) or phase != phases[step] or
+                self.read_task_cleanup_runtime_journal() != self.task_cleanup_journal_raw):
+            raise RuntimeError("task_cleanup_runtime_journal_transition_invalid")
+        if phase == "runtime_ready" and (getattr(self, "task_cleanup_runtime_ready", False) is not True or
+                getattr(self, "task_cleanup_database_released", False) is not True):
+            raise RuntimeError("task_cleanup_runtime_journal_activation_unverified")
+        expected = self.task_cleanup_journal_raw + (json.dumps({"phase": phase,
+            "build_sha": self.build_sha, "plan_sha": self.plan}) + "\n").encode()
+        if len(expected) > 65536:
+            raise RuntimeError("task_cleanup_runtime_journal_capacity_exceeded")
+        self.journal(phase)
+        if self.read_task_cleanup_runtime_journal() != expected:
+            raise RuntimeError("task_cleanup_runtime_journal_readback_failed")
+        self.task_cleanup_journal_raw = expected
+        self.task_cleanup_journal_step += 1
 
     def stage(self):
         checked = self._panel("inspect")

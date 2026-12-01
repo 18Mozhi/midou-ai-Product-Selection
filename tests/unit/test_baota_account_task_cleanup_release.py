@@ -20,6 +20,8 @@ class Steps:
         self.events.append(name)
         if self.fault == name: raise RuntimeError(name)
     def verify_task_cleanup_approval(self, *args, fixed=False): self.event("approval_fixed" if fixed else "approval_precheck")
+    def verify_task_cleanup_baseline_journal(self): self.event("baseline_journal")
+    def journal_task_cleanup(self, phase): self.event(phase)
     def _panel(self, action): self.event(action)
     @contextlib.contextmanager
     def task_cleanup_database_session(self, *args, approval_sha=None):
@@ -44,9 +46,9 @@ class TaskCleanupReleaseTest(unittest.TestCase):
 
     def test_full_real_coordinator_order_never_uses_legacy_installer_or_python(self):
         steps = Steps(); result = self.run_steps(steps)
-        self.assertEqual(steps.events, ["approval_precheck", "pause", "quiesce_node_only", "lock", "pristine",
+        self.assertEqual(steps.events, ["approval_precheck", "baseline_journal", "task_cleanup_prepared", "pause", "quiesce_node_only", "lock", "pristine",
             "compatibility", "retained", "purge", "install_intent", "install", "identity", "retained", "unlock",
-            "approval_fixed", "activate_own_resume"])
+            "task_cleanup_database_verified", "approval_fixed", "activate_own_resume", "runtime_ready"])
         self.assertTrue(result["task_cleanup_complete"])
         self.assertFalse(result["collection_management_complete"])
 
@@ -56,13 +58,22 @@ class TaskCleanupReleaseTest(unittest.TestCase):
         self.assertEqual(steps.events, ["approval_precheck"])
 
     def test_any_partial_failure_keeps_pause_and_never_auto_restarts_or_replays(self):
-        for fault in ("compatibility", "purge", "install", "identity", "approval_fixed"):
+        for fault in ("compatibility", "purge", "install", "identity", "task_cleanup_database_verified", "approval_fixed", "activate_own_resume"):
             with self.subTest(fault=fault):
                 steps = Steps(fault)
                 with self.assertRaisesRegex(RuntimeError, fault): self.run_steps(steps)
-                self.assertNotIn("activate_own_resume", steps.events)
+                if fault != "activate_own_resume": self.assertNotIn("activate_own_resume", steps.events)
+                self.assertNotIn("runtime_ready", steps.events)
                 self.assertEqual(steps.events.count(fault), 1)
                 self.assertIn("unlock", steps.events)
+
+    def test_invalid_baseline_or_prepared_journal_cannot_pause(self):
+        for fault in ("baseline_journal", "task_cleanup_prepared"):
+            with self.subTest(fault=fault):
+                steps = Steps(fault)
+                with self.assertRaisesRegex(RuntimeError, fault): self.run_steps(steps)
+                self.assertNotIn("pause", steps.events)
+                self.assertNotIn("lock", steps.events)
 
 
 if __name__ == "__main__": unittest.main()

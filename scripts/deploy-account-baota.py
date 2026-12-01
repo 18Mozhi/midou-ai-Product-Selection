@@ -40,12 +40,13 @@ c=namespaces["coordinator"]
 steps=c["BaoTaRelease"](args,namespaces)
 try:
     suffix=bool(args.get("interrupted"))
-    with steps.lock(allow_existing=suffix):
+    with steps.lock(allow_existing=suffix or args.get("task_cleanup") is True):
         if args.get("task_cleanup"):
             if suffix or args.get("runtime_recovery"):
                 raise RuntimeError("task_cleanup_legacy_route_conflict")
             operation=c["validate_task_cleanup_operation"](args["operation"],steps.build_sha)
             steps.sealed_records=operation["sealed_records"]
+            steps.verify_task_cleanup_baseline_journal()
             steps.stage_task_cleanup()
             steps.prepare_task_cleanup_boundary(operation["python_hashes"],operation["python_identity"])
             result=c["coordinate_task_cleanup_release"](steps,operation["pristine_schema"],operation["schema_sha256"],
@@ -290,6 +291,10 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
             deploy["verify_production_sha_history"](repo, previous, build)
             observed = deploy["remote_python"](ssh, TASK_CLEANUP_FILE_PROBE, timeout=60)
             assert_task_cleanup_module_delta(operation, manifest, observed)
+            # A known runtime dependency failure must not be discovered only
+            # after irreversible migration/purge. Reuse the original strict
+            # public gate before uploading or pausing; no degraded exemption.
+            deploy["verify_public"](previous)
             destination = deploy["PROJECT_ROOT"] + "/config/account-upload-" + build + ".tar.gz"
             transfer_exclusive(ssh, archive, destination)
             source = remote_source(scripts, dict(task_cleanup=True, build=build, previous=previous, plan=plan,
