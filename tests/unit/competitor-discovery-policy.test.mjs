@@ -66,7 +66,7 @@ test("new details, competitor discovery and opportunity sourcing wake the same s
     const queued = calls.find(({ sql }) =>
       sql.startsWith("INSERT INTO automatic_selection_evaluations"),
     );
-    assert.deepEqual(queued.params.slice(0, 3), ["opportunity", "org", "workspace"]);
+    assert.deepEqual(queued.params.slice(-3), ["opportunity", "org", "workspace"]);
     assert.match(queued.sql, /status=IF\(status='leased',status,'queued'\)/);
   }
   let writes = 0;
@@ -124,8 +124,23 @@ async function project(
   } = {},
 ) {
   const calls = [];
+  const createdTasks = new Set(["task"]);
   const query = async (sql, args = []) => {
     calls.push({ sql, args });
+    if (sql.startsWith("INSERT INTO collection_tasks ")) {
+      createdTasks.add(args[0]);
+      return [{ affectedRows: 1 }];
+    }
+    if (sql.startsWith("INSERT INTO collection_subqueries "))
+      return [{ affectedRows: createdTasks.has(args.at(-1)) ? 1 : 0 }];
+    if (sql.startsWith("SHOW COLUMNS"))
+      return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
+    if (
+      sql.startsWith("SELECT slot FROM account_ownership_cutover") ||
+      sql.startsWith("SELECT cut.primary_account_id")
+    )
+      return [[]];
+    if (sql.startsWith("SELECT control_schedule.id")) return [[{ id: "owned-enabled-intake" }]];
     if (
       sql.includes("FROM collection_tasks t") ||
       sql.startsWith("SELECT id,organization_id") ||
@@ -151,7 +166,7 @@ async function project(
         ],
       ];
     if (sql.startsWith("SELECT id FROM core_collection_projection_runs")) return [[]];
-    if (sql.startsWith("SELECT payload_json FROM opportunity_events")) {
+    if (sql.startsWith("SELECT payload_json FROM ") && sql.includes("opportunity_events")) {
       if (!proof) return [[]];
       const context = await readCompetitorClassificationContext(
         { query },
@@ -207,7 +222,7 @@ async function project(
       ];
     if (sql.startsWith("SELECT id,market FROM opportunities"))
       return [[{ id: opportunity, market: "US" }]];
-    if (sql.startsWith("SELECT id,external_id,product_url FROM competitors"))
+    if (sql.startsWith("SELECT id,external_id,product_url"))
       return [[{ id: opportunity, external_id: asin(1), product_url: facts(1).canonical_url }]];
     if (sql.startsWith("SELECT id,opportunity_id FROM competitors"))
       return [
@@ -244,7 +259,7 @@ test("discovery persists ten unique competitors and schedules their real detail 
   assert.equal(result.discovery_status, "minimum_met");
   const targets = calls
     .filter((c) => c.sql.startsWith("INSERT INTO collection_subqueries"))
-    .map((c) => JSON.parse(c.args[5]));
+    .map((c) => JSON.parse(c.args[3]));
   assert.equal(targets.length, 10);
   const identities = calls.filter((c) =>
     c.sql.startsWith("SELECT id,opportunity_id FROM competitors"),

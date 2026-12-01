@@ -128,6 +128,26 @@ export async function checkEvidenceFile(root, row, onChunk) {
     segments[4] !== "evidence"
   )
     return "scope_path_mismatch";
+  return checkEvidenceFileBytes(root, row, segments, onChunk);
+}
+
+// Internal verification seam only: callers must establish expectedAccountId from
+// the retained ownership ledger. This grants no download or database permission.
+export async function checkNativeAccountEvidenceFile(root, row, expectedAccountId, onChunk) {
+  if (
+    typeof expectedAccountId !== "string" ||
+    !uuid.test(expectedAccountId) ||
+    row.account_id !== expectedAccountId ||
+    typeof row.id !== "string" ||
+    !uuid.test(row.id)
+  )
+    return "scope_path_mismatch";
+  const expectedPath = `accounts/${expectedAccountId}/evidence/${row.id}/content.bin`;
+  if (row.relative_path !== expectedPath) return "scope_path_mismatch";
+  return checkEvidenceFileBytes(root, row, expectedPath.split("/"), onChunk);
+}
+
+async function checkEvidenceFileBytes(root, row, segments, onChunk) {
   if (
     typeof row.content_sha256 !== "string" ||
     !/^[0-9a-f]{64}$/i.test(row.content_sha256) ||

@@ -75,6 +75,17 @@ class IntakeReleaseTest(unittest.TestCase):
             self.assertEqual(T["prepare_amazon"]("root", "manifest", "read", "intake_switch"), "owned")
         self.assertEqual(seen, [("root", "manifest", "read")])
 
+    def test_startup_orphan_preflight_is_required_before_remote_install(self):
+        source = (ROOT / "scripts/baota-collection-intake-release.py").read_text(encoding="utf-8")
+        self.assertLess(source.index('counts = coordinator["probe_standalone_crawler"]'),
+                        source.index('return protocol["execute_remote"]'))
+        self.assertIn('coordinator["require_drained_crawler"](counts)', source)
+        coordinator = runpy.run_path(str(ROOT / "scripts/deploy-account-baota.py"))
+        for counts in [{"running": 1, "leases": 0}, {"running": 0, "leases": 1}]:
+            with self.subTest(counts=counts), self.assertRaisesRegex(RuntimeError, "not_drained"):
+                coordinator["require_drained_crawler"](counts)
+        coordinator["require_drained_crawler"]({"running": 0, "leases": 0})
+
     def test_wrong_baseline_arguments_fail_before_any_ssh(self):
         with self.assertRaisesRegex(RuntimeError, "baseline_argument_mismatch"):
             R["publish"](ROOT, "wrong", "wrong", {}, None)

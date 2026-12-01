@@ -13,13 +13,16 @@ export const accountRecoveryWorkJoins =
   "JOIN account_owned_records query_owner ON query_owner.source_table='collection_subqueries' AND query_owner.source_id=q.id AND query_owner.account_id=t.account_id " +
   "AND (task_owner.reason='exclusive_owner' OR (task_owner.reason IN ('shared','unassigned') AND t.account_id=recovery_cut.primary_account_id)) " +
   "AND (query_owner.reason='exclusive_owner' OR (query_owner.reason IN ('shared','unassigned') AND t.account_id=recovery_cut.primary_account_id)) ";
-export const pendingRecoveryTaskSql = "t.status IN ('scheduled','queued','retry_scheduled','rate_limited')";
+export const pendingRecoveryTaskSql =
+  "t.status IN ('scheduled','queued','retry_scheduled','rate_limited')";
 export const accountAmazonRecoveryScopeSql =
   "SELECT t.account_id FROM providers p JOIN collection_subqueries q ON q.provider_id=p.id " +
   accountRecoveryWorkJoins +
   "JOIN users recovery_actor ON recovery_actor.id=t.created_by AND recovery_actor.status='active' " +
-  "WHERE t.id=? AND recovery_actor.id=? AND " + sourcePolicies.amazon_product +
-  " AND p.status='enabled' AND " + pendingRecoveryTaskSql;
+  "WHERE t.id=? AND recovery_actor.id=? AND " +
+  sourcePolicies.amazon_product +
+  " AND p.status='enabled' AND " +
+  pendingRecoveryTaskSql;
 
 /** Code-owned source policies, never an HTTP supplied identifier. */
 export function pendingTaskRecoveryCandidatesSql(
@@ -54,9 +57,9 @@ export function pendingTaskRecoveryCandidatesSql(
     (options.accountScope
       ? accountRecoveryWorkJoins
       : "JOIN collection_tasks t ON t.id=q.task_id AND t.organization_id=q.organization_id " +
-    "AND t.workspace_id=q.workspace_id AND t.created_by=recovery_actor.id " +
-    "JOIN organizations o ON o.id=t.organization_id AND o.status='active' " +
-    "JOIN workspaces w ON w.id=t.workspace_id AND w.organization_id=t.organization_id AND w.status='active' ") +
+        "AND t.workspace_id=q.workspace_id AND t.created_by=recovery_actor.id " +
+        "JOIN organizations o ON o.id=t.organization_id AND o.status='active' " +
+        "JOIN workspaces w ON w.id=t.workspace_id AND w.organization_id=t.organization_id AND w.status='active' ") +
     `WHERE ${policy} AND p.status='enabled' ` +
     (options.accountScope ? "AND t.created_by=recovery_actor.id " : "") +
     "AND p.terms_review_status='approved' AND CHAR_LENGTH(p.terms_version)>0 " +

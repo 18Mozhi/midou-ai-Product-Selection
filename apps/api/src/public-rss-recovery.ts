@@ -54,6 +54,7 @@ export class PublicRssRecovery {
     private readonly onError: (code: string) => void = () => {},
     private readonly onObservation: (result: Result) => void = () => {},
     private readonly target?: PublicSourceRecoveryTarget,
+    private readonly mayRecover?: () => Promise<boolean>,
   ) {}
 
   processOnce(): Promise<Result> {
@@ -101,6 +102,7 @@ export class PublicRssRecovery {
   }
 
   private async run(): Promise<Result> {
+    if (this.mayRecover && !(await this.mayRecover())) return { status: "disabled" };
     const now = this.now();
     const cooledAt = new Date(now.getTime() - this.options.cooldownMs);
     const [rows] = await this.pool.query<RowDataPacket[]>(

@@ -11,6 +11,15 @@ export interface ProviderAdapterRouteOptions {
   auth: LocalAuthService;
   secureCookie: boolean;
   webOrigin: string;
+  monitor?: {
+    snapshot(): {
+      status: string;
+      interval_ms: number;
+      last_tick_at: string | null;
+      last_probe_at: string | null;
+      last_error_code: string | null;
+    };
+  };
 }
 const ids = (request: FastifyRequest) => ({
   requestId: request.headers["x-request-id"]!.toString(),
@@ -42,6 +51,22 @@ export function registerProviderAdapterRoutes(
     await actor(request);
     reply.header("cache-control", "private, no-store");
     return envelope(await options.service.list(), request);
+  });
+  app.get("/api/v1/platform/provider-adapters/status", async (request, reply) => {
+    await actor(request);
+    reply.header("cache-control", "private, no-store");
+    return {
+      ...envelope(await options.service.status(), request),
+      meta: {
+        monitor: options.monitor?.snapshot() ?? {
+          status: "disabled",
+          interval_ms: 300000,
+          last_tick_at: null,
+          last_probe_at: null,
+          last_error_code: null,
+        },
+      },
+    };
   });
   app.post("/api/v1/platform/provider-adapters/:providerId/health-check", async (request) => {
     if (request.headers.origin !== options.webOrigin)

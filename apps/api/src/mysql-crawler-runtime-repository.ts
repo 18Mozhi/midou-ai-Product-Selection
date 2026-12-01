@@ -223,14 +223,20 @@ export class MySqlCrawlerRuntimeRepository implements CrawlerRuntimeRepository {
     };
   }
   async acquire(input: Parameters<CrawlerRuntimeRepository["acquire"]>[0]) {
-    if (input.accountId !== undefined && (
-      input.leaseOwner !== "amazon-public-health" ||
-      this.accountAmazonHealth?.actorId !== input.actorId ||
-      this.accountAmazonHealth.profileId !== input.profileId ||
-      (input.automaticTaskId === undefined
-        ? !this.accountAmazonHealth.manual || input.accountId !== input.actorId
-        : Boolean(this.accountAmazonHealth.manual))
-    )) throw new CrawlerRuntimeError("automatic_recovery_scope_unavailable", 409, "来源探针的系统身份或档案不可用。");
+    if (
+      input.accountId !== undefined &&
+      (input.leaseOwner !== "amazon-public-health" ||
+        this.accountAmazonHealth?.actorId !== input.actorId ||
+        this.accountAmazonHealth.profileId !== input.profileId ||
+        (input.automaticTaskId === undefined
+          ? !this.accountAmazonHealth.manual || input.accountId !== input.actorId
+          : Boolean(this.accountAmazonHealth.manual)))
+    )
+      throw new CrawlerRuntimeError(
+        "automatic_recovery_scope_unavailable",
+        409,
+        "来源探针的系统身份或档案不可用。",
+      );
     for (let attempt = 0; ; attempt++) {
       try {
         const result = await this.claimConnection((c, paused) =>
@@ -255,8 +261,10 @@ export class MySqlCrawlerRuntimeRepository implements CrawlerRuntimeRepository {
     paused: boolean,
   ) {
     const accountHealth = input.accountId !== undefined;
-    const route = !accountHealth ? "/internal/crawler-runtime/acquire"
-      : input.automaticTaskId ? "/internal/crawler-runtime/account-amazon-health"
+    const route = !accountHealth
+      ? "/internal/crawler-runtime/acquire"
+      : input.automaticTaskId
+        ? "/internal/crawler-runtime/account-amazon-health"
         : "/internal/crawler-runtime/account-amazon-manual-health";
     let committed = false;
     try {
@@ -283,10 +291,17 @@ export class MySqlCrawlerRuntimeRepository implements CrawlerRuntimeRepository {
           input.automaticTaskId
             ? accountAmazonRecoveryScopeSql + " AND t.account_id=? LIMIT 1 LOCK IN SHARE MODE"
             : "SELECT u.id FROM users u JOIN account_ownership_cutover cut " +
-              "ON cut.slot='current' AND cut.contract_version=25 WHERE u.id=? AND u.status='active' LIMIT 1 LOCK IN SHARE MODE",
-          input.automaticTaskId ? [input.automaticTaskId, input.actorId, input.accountId] : [input.actorId],
+                "ON cut.slot='current' AND cut.contract_version=25 WHERE u.id=? AND u.status='active' LIMIT 1 LOCK IN SHARE MODE",
+          input.automaticTaskId
+            ? [input.automaticTaskId, input.actorId, input.accountId]
+            : [input.actorId],
         );
-        if (!work[0]) throw new CrawlerRuntimeError("automatic_recovery_scope_unavailable", 409, "待采集任务的账号归属已变化。");
+        if (!work[0])
+          throw new CrawlerRuntimeError(
+            "automatic_recovery_scope_unavailable",
+            409,
+            "待采集任务的账号归属已变化。",
+          );
       }
       await c.query(
         "DELETE FROM crawler_scheduler_leases WHERE slot_type='crawler' AND expires_at<=?",
@@ -308,32 +323,34 @@ export class MySqlCrawlerRuntimeRepository implements CrawlerRuntimeRepository {
       const [scope] = await c.query<RowDataPacket[]>(
         accountHealth
           ? "SELECT p.provider_id,p.updated_by,a.expires_at FROM crawler_profiles p JOIN credential_assets a ON " +
-            "a.id=p.credential_asset_id JOIN providers v ON v.id=p.provider_id WHERE p.id=? AND p.status='active' " +
-            "AND a.status='active' AND ((a.kind='cookie_bundle' AND a.provider_id=p.provider_id) OR (a.kind='browser_profile' AND a.fingerprint=?)) AND v.code='amazon_product' " +
-            "AND v.access_mode='public_page' AND (v.status='enabled'" +
-            (this.accountAmazonHealth?.manual && input.automaticTaskId === undefined
-              ? " OR v.status='disabled'" : "") +
-            ") AND v.terms_review_status='approved' " +
-            "AND CHAR_LENGTH(v.terms_version)>0 AND (v.terms_permanent=1 OR v.terms_expires_at>?) LIMIT 1 FOR UPDATE"
-          :
-        [
-          "SELECT p.provider_id,p.updated_by,a.expires_at FROM crawler_profiles p JOIN credential_assets a ON ",
-          "a.id=p.credential_asset_id JOIN providers v ON v.id=p.provider_id JOIN workspaces w ON w.id=? AND ",
-          "w.organization_id=? AND w.status='active' WHERE p.id=? AND p.status='active' AND a.status='active' ",
-          "AND a.kind IN ('browser_profile','cookie_bundle') AND (v.status='enabled'",
-          publicHealth
-            ? " OR (v.status='disabled' AND v.code='amazon_product' AND v.access_mode='public_page' AND p.id=? AND ((a.kind='cookie_bundle' AND a.provider_id=p.provider_id) OR (a.kind='browser_profile' AND a.fingerprint=?)) AND v.terms_review_status='approved' AND CHAR_LENGTH(v.terms_version)>0 AND (v.terms_permanent=1 OR v.terms_expires_at>?))"
-            : "",
-          ") LIMIT 1 FOR UPDATE",
-        ].join(""),
-        accountHealth ? [input.profileId, anonymousAmazonFingerprint(), input.now] : [
-          input.workspaceId,
-          input.organizationId,
-          input.profileId,
-          ...(publicHealth
-            ? [this.amazonHealthProfileId, anonymousAmazonFingerprint(), input.now]
-            : []),
-        ],
+              "a.id=p.credential_asset_id JOIN providers v ON v.id=p.provider_id WHERE p.id=? AND p.status='active' " +
+              "AND a.status='active' AND ((a.kind='cookie_bundle' AND a.provider_id=p.provider_id) OR (a.kind='browser_profile' AND a.fingerprint=?)) AND v.code='amazon_product' " +
+              "AND v.access_mode='public_page' AND (v.status='enabled'" +
+              (this.accountAmazonHealth?.manual && input.automaticTaskId === undefined
+                ? " OR v.status='disabled'"
+                : "") +
+              ") AND v.terms_review_status='approved' " +
+              "AND CHAR_LENGTH(v.terms_version)>0 AND (v.terms_permanent=1 OR v.terms_expires_at>?) LIMIT 1 FOR UPDATE"
+          : [
+              "SELECT p.provider_id,p.updated_by,a.expires_at FROM crawler_profiles p JOIN credential_assets a ON ",
+              "a.id=p.credential_asset_id JOIN providers v ON v.id=p.provider_id JOIN workspaces w ON w.id=? AND ",
+              "w.organization_id=? AND w.status='active' WHERE p.id=? AND p.status='active' AND a.status='active' ",
+              "AND a.kind IN ('browser_profile','cookie_bundle') AND (v.status='enabled'",
+              publicHealth
+                ? " OR (v.status='disabled' AND v.code='amazon_product' AND v.access_mode='public_page' AND p.id=? AND ((a.kind='cookie_bundle' AND a.provider_id=p.provider_id) OR (a.kind='browser_profile' AND a.fingerprint=?)) AND v.terms_review_status='approved' AND CHAR_LENGTH(v.terms_version)>0 AND (v.terms_permanent=1 OR v.terms_expires_at>?))"
+                : "",
+              ") LIMIT 1 FOR UPDATE",
+            ].join(""),
+        accountHealth
+          ? [input.profileId, anonymousAmazonFingerprint(), input.now]
+          : [
+              input.workspaceId,
+              input.organizationId,
+              input.profileId,
+              ...(publicHealth
+                ? [this.amazonHealthProfileId, anonymousAmazonFingerprint(), input.now]
+                : []),
+            ],
       );
       if (!scope[0])
         throw new CrawlerRuntimeError(
@@ -393,7 +410,8 @@ export class MySqlCrawlerRuntimeRepository implements CrawlerRuntimeRepository {
       }
       await insertCrawlerRun(c, {
         id: input.runId,
-        ...(input.accountId !== undefined ? { accountId: input.accountId }
+        ...(input.accountId !== undefined
+          ? { accountId: input.accountId }
           : { organizationId: input.organizationId, workspaceId: input.workspaceId }),
         providerId: String(scope[0].provider_id),
         profileId: input.profileId,
@@ -421,18 +439,23 @@ export class MySqlCrawlerRuntimeRepository implements CrawlerRuntimeRepository {
         ],
       );
       const legacySchedulerLease = await crawlerSchedulerLeaseHasLegacyScope(c);
-      await appendCrawlerSchedulerLease(c, legacySchedulerLease, input.accountId !== undefined ? null : input, {
-        slotType: "crawler",
-        slotKey: "single-host",
-        taskId: null,
-        runId: input.runId,
-        owner: input.leaseOwner,
-        tokenHash: input.leaseTokenHash,
-        now: input.now,
-        expiresAt: input.expiresAt,
-        requestId: input.requestId,
-        traceId: input.traceId,
-      });
+      await appendCrawlerSchedulerLease(
+        c,
+        legacySchedulerLease,
+        input.accountId !== undefined ? null : input,
+        {
+          slotType: "crawler",
+          slotKey: "single-host",
+          taskId: null,
+          runId: input.runId,
+          owner: input.leaseOwner,
+          tokenHash: input.leaseTokenHash,
+          now: input.now,
+          expiresAt: input.expiresAt,
+          requestId: input.requestId,
+          traceId: input.traceId,
+        },
+      );
       await this.event(c, input, "acquired", input.runId);
       await c.query(
         "INSERT INTO crawler_browser_run_operations (id,actor_id,route,idempotency_key,run_id,created_at) VALUES (?,?,?,?,?,?)",

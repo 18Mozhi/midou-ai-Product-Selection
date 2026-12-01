@@ -114,7 +114,10 @@ export const nativeTrendDiscoveredCandidatesSql =
 /** Bound scans stay lock-free; every insert rechecks the current exact source. */
 export async function enqueueNativeTrendProjection(pool: Pool, now: Date) {
   for (const [sql, candidates] of [
-    [ordinarySource, "SELECT n.id,n.account_id " + ordinarySource + " ORDER BY n.created_at,n.id LIMIT 100"],
+    [
+      ordinarySource,
+      "SELECT n.id,n.account_id " + ordinarySource + " ORDER BY n.created_at,n.id LIMIT 100",
+    ],
     [discoveredSource, nativeTrendDiscoveredCandidatesSql],
   ] as const) {
     const [rows] = await pool.query<RowDataPacket[]>(candidates);

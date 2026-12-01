@@ -49,8 +49,12 @@ test("competition provenance fails closed and must bind detail task, product and
     "l_detail.raw_evidence_id=s.evidence_id",
     "l_detail.normalized_record_id",
     "s.competitor_id",
-    "q_detail.organization_id=s.organization_id",
-    "q_detail.workspace_id=s.workspace_id",
+    "JOIN collection_tasks t_detail ON t_detail.id=q_detail.task_id",
+    "n_detail.organization_id=t_detail.organization_id",
+    "n_detail.workspace_id=t_detail.workspace_id",
+    "c_detail.organization_id=t_detail.organization_id",
+    "c_detail.workspace_id=t_detail.workspace_id",
+    "q_detail.task_id=CONVERT(SUBSTRING(s.source_ref_id,12,36) USING ascii)",
     "'competitor_snapshot'",
     "(dp|gp/product)",
   ])
@@ -86,8 +90,9 @@ test("API and worker share a scoped Amazon identity prerequisite instead of a mo
     /trend_monitoring_rules|opportunity_rule_matches|recommendation_min_source_count/,
   );
   for (const fact of [
-    "n_primary.organization_id=l_primary.organization_id",
-    "n_primary.workspace_id=l_primary.workspace_id",
+    "n_primary.organization_id=o.organization_id",
+    "n_primary.workspace_id=o.workspace_id",
+    "n_primary.raw_evidence_id=l_primary.raw_evidence_id",
     "l_primary.opportunity_id=o.id",
     "n_primary.status IN ('active','superseded')",
     "n_primary_current.status='active'",

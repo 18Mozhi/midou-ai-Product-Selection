@@ -44,7 +44,9 @@ export class Lan1688HealthAdapter implements ProviderAdapter {
       if (signal.aborted) throw signal.reason;
       const failure = classifyProviderAdapterFailure(error);
       return {
-        status: ["captcha","login_required"].includes(failure.code) ? ("blocked" as const) : failure.status,
+        status: ["captcha", "login_required"].includes(failure.code)
+          ? ("blocked" as const)
+          : failure.status,
         latencyMs: Date.now() - started,
         errorCode: failure.code,
         message:

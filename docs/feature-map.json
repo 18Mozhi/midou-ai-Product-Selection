@@ -10020,7 +10020,7 @@
       "tests/unit/test_baota_amazon_cookie_release.py"
     ],
     "docs": ["docs/platform-collection-operator-center.md", "docs/openapi.yaml"],
-    "contract": "Four daily source/task-progress/Cookie/manual-verification entries reuse existing APIs and permissions. Retire only quota, API coverage, backup, release, topology and capacity frontend routes; retain backend quota/history/audit. Shared-node 1688 Cookie remains in Xingxing, Amazon save and explicit binding remain separate. No automatic recovery, replay, restart or database change."
+    "contract": "Four daily source/task-progress/Cookie/manual-verification entries reuse existing APIs and permissions. Retire only quota, API coverage, backup, release, topology and capacity frontend routes; retain backend quota/history/audit. Shared-node 1688 Cookie and human verification now use the local-only source1688PlatformOperations20261130 gateway; Amazon save and explicit binding remain separate. No automatic recovery, replay, restart or database change."
   },
   "collectionAutomaticIntakeGate20261130": {
     "sourceFiles": [
@@ -10040,6 +10040,468 @@
       "tests/unit/test_baota_collection_intake_release.py"
     ],
     "docs": ["docs/collection-automatic-intake-control.md"],
-    "contract": "One existing account schedule switch gates full/rule intake, old-result competitor children, trend downstream graph and automatic intelligence recovery with current locking reads. Disabled intake does not leave dangling sourcing tasks or alter original facts, source verification, concurrency or ownership. Exact five Worker modules only, original four-zero drain and Node-only restart; no frontend/Python/schema/purge/backup operations. Operator toggle UI and the rest of six-item redesign remain unfinished."
+    "contract": "One existing account schedule switch gates full/rule intake, old-result competitor children, trend downstream graph and automatic intelligence recovery with current locking reads. Disabled intake does not leave dangling sourcing tasks or alter original facts, source verification, concurrency or ownership. Exact five Worker modules only; standalone running-row and live-lease preflight must both be zero before install, plus original four-zero drain and Node-only restart; no frontend/Python/schema/purge/backup operations. Operator toggle UI and the rest of six-item redesign remain unfinished."
+  },
+  "collectionIntakeAdminControl20261130": {
+    "routes": ["GET /api/v1/platform/collection-intake", "POST /api/v1/platform/collection-intake"],
+    "sourceFiles": [
+      "apps/api/src/collection-intake-control.ts",
+      "apps/api/src/collection-intake-service.ts",
+      "apps/api/src/collection-intake-routes.ts",
+      "apps/api/src/app.ts",
+      "apps/api/src/server.ts",
+      "apps/web/src/components/CollectionIntakeControl.vue",
+      "apps/web/src/components/CollectionRuntimeSurface.vue",
+      "apps/web/src/components/ConfirmDialog.vue"
+    ],
+    "testFiles": [
+      "tests/unit/collection-intake-shutdown.test.mjs",
+      "tests/unit/collection-intake-toggle.test.mjs",
+      "tests/integration/collection-intake-toggle-ui.test.mjs"
+    ],
+    "docs": ["docs/collection-automatic-intake-control.md"],
+    "contract": "Superadmin-only same-platform automatic intake control. GET is read-only. POST requires exact Origin, idempotency and audit; original claim fence/producer lock retained. Enable restores only latest nonempty shutdown schedules and exact paused rule versions with active owners, never pre-existing manually paused rules, failed/dead tasks or source circuits. No new env/schema/dependency/concurrency. Local-only until a separately approved coordinated Node/frontend release; other six-item requirements remain active."
+  },
+  "collectionSourceObservation20261130": {
+    "routes": ["GET /api/v1/platform/provider-adapters/status"],
+    "sourceFiles": [
+      "apps/api/src/provider-health-monitor.ts",
+      "apps/api/src/provider-adapter-service.ts",
+      "apps/api/src/mysql-provider-adapter-repository.ts",
+      "apps/api/src/provider-adapter-routes.ts",
+      "apps/api/src/bootstrap/create-provider-adapter-runtime.ts",
+      "apps/api/src/public-rss-recovery.ts",
+      "apps/api/src/crawler-scheduler-repository.ts",
+      "apps/api/src/server.ts",
+      "apps/web/src/components/CollectionSourceCenter.vue",
+      "packages/config/src/index.ts",
+      "config/env.example",
+      "packages/provider-sources/src/public-collection-policy.ts",
+      "packages/provider-sources/src/adapters/index.ts"
+    ],
+    "testFiles": [
+      "tests/unit/provider-health-monitor.test.mjs",
+      "tests/integration/collection-source-monitor-ui.test.mjs",
+      "tests/m03-03/provider-adapter.test.mjs"
+    ],
+    "docs": ["docs/collection-source-observation.md"],
+    "contract": "Existing API sequential observer uses registered public HTTP contracts, approved unexpired source policy and one advisory lock; never creates collection/browser tasks or recovers sources. Blocked health waits for manual review. Core Amazon/1688 browser probes stay manual. Lightweight authenticated status read has no evidence/task history scan; visible Vue refresh10s with continuously advancing stale/future checks even after read failures, searchable filtered paging, hidden/unmounted/unauthorized stop. Automatic source recovery checks the intake switch before probes and again under producer lock. Three bounded environment flags; no schema/dependency/collection-concurrency change. Local-only until coordinated Node/config/frontend release and actual source acceptance; complete six-item goal remains active."
+  },
+  "source1688PlatformOperations20261130": {
+    "routes": [
+      "GET /api/v1/platform/source-1688/nodes/{nodeId}/accounts",
+      "GET /api/v1/platform/source-1688/verification",
+      "POST /api/v1/platform/source-1688/verification",
+      "GET /api/v1/platform/source-1688/verification/{claimId}",
+      "POST /api/v1/platform/source-1688/verification/{claimId}/events",
+      "POST /api/v1/platform/source-1688/verification/{claimId}/cancel",
+      "POST /api/v1/platform/source-1688/cookies",
+      "GET /api/v1/platform/source-1688/operations",
+      "GET /api/v1/platform/source-1688/operations/{operationId}",
+      "POST /api/v1/platform/source-1688/operations/{operationId}/finalize"
+    ],
+    "sourceFiles": [
+      "apps/api/src/source-1688-operator.ts",
+      "apps/api/src/source-1688-routes.ts",
+      "apps/api/src/app.ts",
+      "apps/api/src/server.ts",
+      "apps/web/src/components/Source1688Operations.vue",
+      "apps/web/src/components/ProviderRuntimeSurface.vue",
+      "apps/web/src/components/CollectionVerificationCenter.vue",
+      "apps/web/src/components/CollectionRuntimeSurface.vue",
+      "apps/web/src/components/CollectionSourceCenter.vue",
+      "apps/web/src/components/CredentialAssetCenter.vue",
+      "apps/web/src/source-1688-operator-action.ts"
+    ],
+    "testFiles": [
+      "tests/unit/source-1688-platform.test.mjs",
+      "tests/unit/source-1688-operator-action.test.mjs",
+      "tests/helpers/source-1688-fixture.mjs",
+      "tests/integration/source-1688-platform-ui.test.mjs"
+    ],
+    "docs": [
+      "docs/source-1688-platform-operations.md"
+    ],
+    "contract": "Same-platform root-only Cookie update and human verification using exact existing fixed221-226 LAN contracts and221 manual actor. Explicit confirmation,Origin,idempotency,audit-before-write,exclusive advisory lock and durable secret-free receipts;unknown/partial results never replay remote writes. Account/session-bound safe JPEG and bounded human events only;no solver,source recovery,task replay,Python/node operations,schema/dependency/env/whitelist expansion. Internal source tabs replace Xingxing redirects. Local-only until coordinated Node/frontend release and actual human acceptance;complete six-item goal remains active."
+  },
+  "collectionTaskProvenanceCandidate20261130": {
+    "sourceFiles": [
+      "scripts/lib/collection-task-provenance-plan.mjs",
+      "scripts/prepare-collection-task-provenance.mjs"
+    ],
+    "testFiles": [
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/fixtures/collection-task-provenance-schema.json"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Offline-only compiler for exact live MySQL5.7 task/subquery/browser-job FK graph. Seventeen retained links receive historical identifier snapshots and nullable SET NULL candidate statements, including browser evidence and parser samples. Unknown graph, inaccessible triggers, partial columns and output collision fail closed. No SQL execution, automatic migration registration, deletion, publication, restart, new dependency or environment flags. Provenance-aware readers, preservation fingerprints and separate production gates remain mandatory; complete six-item goal remains active."
+  },
+  "evidenceTaskHistoryReadCompatibility20261130": {
+    "sourceFiles": [
+      "apps/api/src/evidence-task-lineage.ts",
+      "apps/api/src/mysql-data-quality-repository.ts",
+      "scripts/lib/collection-task-provenance-plan.mjs"
+    ],
+    "testFiles": [
+      "tests/unit/evidence-task-lineage.test.mjs",
+      "tests/helpers/evidence-lineage-query-fixture.mjs",
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/m03-06/evidence-data-quality.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md",
+      "docs/openapi.yaml"
+    ],
+    "contract": "Local-only data-quality evidence list/detail/file-owner/download-grant/download audit compatibility for the paired historical task/subquery fields. Exact original IDs, retained sealed task/subquery/evidence owners, account/provider consistency and normalized history_chain; live conflicting parents cannot use historical fallback. Old schema unchanged, partial metadata fails closed, no shape cache. Existing file bytes/SHA/path/account signing and two audits retained. Offline candidate now requires zero post-backfill ownership/provider/parent mismatches and preserved ownership indexes. SQLite in-memory predicate fixtures on existing local Node22 are not MySQL DDL/locks or production acceptance; production Node20/dependencies/env/API routes/concurrency unchanged. Other business readers and full preservation/purge remain unfinished."
+  },
+  "competitorQueryProvenanceRead20261130": {
+    "sourceFiles": [
+      "apps/api/src/competitor-task-lineage.ts",
+      "apps/api/src/mysql-competitor-repository.ts",
+      "scripts/lib/collection-task-provenance-plan.mjs"
+    ],
+    "testFiles": [
+      "tests/unit/competitor-query-lineage.test.mjs",
+      "tests/helpers/competitor-query-lineage-fixture.mjs",
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/unit/competitor-discovery-policy.test.mjs",
+      "tests/unit/competitor-opportunity-identity.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Local-only native competitor detail/public-signal continuity using exact per-evidence-link original query JSON/ordinal, not the deduplicated raw capture request. Full six-column layout required; paired IDs/account/provider/history-chain/sealed-owner and unchanged original detail identity predicates remain mandatory. Live conflicting queries cannot fall through. Paused provider preserves history without reporting enabled. Candidate adds no task execution archive, deletion or API exposure;full shared completion/sourcing/journey/parser and producer/dedupe preservation gates remain pending. Existing legacy projection fixture contracts updated to current scoped INSERT SELECT/owner/intake/event relation without weakening ASIN/cardinality checks. No production schema,publication,restart,dependency,env or concurrency changes."
+  },
+  "selectionQueryHistoryReads20261130": {
+    "status": "implemented_local_not_released",
+    "sourceFiles": [
+      "apps/api/src/historical-business-reads.ts",
+      "apps/api/src/mysql-opportunity-repository.ts",
+      "apps/api/src/server.ts"
+    ],
+    "testFiles": [
+      "tests/unit/historical-business-reads.test.mjs",
+      "tests/helpers/selection-history-query-fixture.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Native schema-derived per-link query history for existing selection proofs;retain five-independent-competitor minimum,exact classification task/query/mainASIN/title/fingerprints/latest receipt and account/provider/history-chain fences. Source/evidence timeline survives task removal without synthetic execution nodes. Old schema unchanged;partial schema fails closed;query/execute/transaction connection bindings retained;no producer/task-API rewriting. Local fixtures are not MySQL5.7 execution-plan/locking evidence. Sourcing/primary/journey/parser/producers/dedupe/index and preservation gates remain pending;candidate v4 non-executable;no publication,restart,DB writes,concurrency,source recovery or dead-letter replay."
+  },
+  "sourcingTaskHistoryRead20261130": {
+    "status": "implemented_local_candidate_not_released",
+    "sourceFiles": [
+      "apps/api/src/sourcing-task-lineage.ts",
+      "apps/api/src/mysql-sourcing-repository.ts",
+      "apps/api/src/server.ts",
+      "scripts/lib/sourcing-task-context-plan.mjs",
+      "scripts/lib/collection-task-provenance-plan.mjs",
+      "apps/api/src/historical-business-reads.ts"
+    ],
+    "testFiles": [
+      "tests/unit/sourcing-task-lineage.test.mjs",
+      "tests/helpers/sourcing-history-query-fixture.mjs",
+      "tests/unit/collection-task-provenance-plan.test.mjs",
+      "tests/fixtures/collection-task-provenance-schema.json",
+      "tests/m04-06/account-sourcing-read-rehearsal.test.mjs",
+      "tests/m04-06/sourcing.test.mjs",
+      "tests/unit/sourcing-price-description.test.mjs",
+      "tests/unit/sourcing-circuit-retry.test.mjs",
+      "tests/unit/historical-business-reads.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md"
+    ],
+    "contract": "Preserve native sourcing list/page/detail/image/quote reads using original task request/trace and first original owned1688 image query target/ordinal;account/provider/independent history-chain and live conflict fences remain. No synthetic task progress after deletion. Exact7column and3ordered nonprefix BTREE capability;old schema unchanged,partial schema fails closed. Offline candidatev5 adds minimal original provenance and explicit index-name absence/readback gates;no DB execution. Producer ordering,target refresh,journey/parser,dedupe/preservation and MySQL EXPLAIN/capacity gates remain pending;production_executable=false;no release,restart,queue replay,concurrency or source recovery."
+  },
+  "retainedJourneyParserHistory20261130": {
+    "status": "implemented_local_not_released",
+    "sourceFiles": [
+      "apps/api/src/retained-business-history.ts",
+      "apps/api/src/provider-parser-sample-view.ts",
+      "apps/api/src/mysql-selection-journey-repository.ts",
+      "apps/api/src/mysql-provider-source-repository.ts",
+      "apps/api/src/mysql-provider-source-sample-repository.ts",
+      "apps/api/src/mysql-provider-source-sample-review-repository.ts",
+      "apps/api/src/server.ts"
+    ],
+    "apiRoutes": [
+      "GET /api/v1/selection-journeys/:id",
+      "GET /api/v1/platform/provider-sources/:providerId/parser-samples"
+    ],
+    "testFiles": [
+      "tests/unit/retained-business-history.test.mjs",
+      "tests/helpers/retained-business-history-fixture.mjs",
+      "tests/unit/trend-projection-account-owner.test.mjs",
+      "tests/m07-06/account-selection-journey-history.test.mjs",
+      "tests/m03-07/parser-sample-parent-scope.test.mjs",
+      "tests/m03-07/provider-sources.test.mjs",
+      "tests/m07-06/selection-acceptance.test.mjs",
+      "tests/m07-06/selection-deadline-sql.test.mjs",
+      "tests/unit/selection-journey-adoption-gates.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-task-provenance-migration.md",
+      "docs/openapi.yaml"
+    ],
+    "contract": "Native readonly journey history retains original task/decision/evidence with exact sealed owner and live-parent conflict checks;deleted task status is null, no synthetic execution or write route. Fixed parser sample DTO/history IDs shared across list/load/operation receipt/review;no new candidate from deleted jobs,stored snapshots unchanged;self-review/version/idempotency/platform audit preserved. Both existing historical FK columns require exact installed char36nullableASCII metadata. Actual native producer owner registration is verified before sourcing insert;no Worker runtime changes. Local synthetic SQLite/Fastify tests are not production/MySQL5.7 locking acceptance. Candidatev5 unchanged and non-executable;remaining producers,dedupe,browser-artifact reads,fingerprints and live gates pending;no release,restart,DB changes,concurrency,source recovery or dead-letter replay."
+  },
+  "retainedBrowserEvidenceFileVerification20261130": {
+  "sourceFiles": [
+    "scripts/verify-account-evidence-files.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/retained-browser-evidence-files.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Internal native account-path evidence byte verification requires independently verified expected account; exact account/asset/content.bin path, original SHA/size/realpath/hardlink/change checks shared with unchanged legacy verifier. Synthetic candidate SET NULL cascade retains two independent browser assets and original IDs; not MySQL DDL/trigger/live data acceptance. Existing CLI isolation gates unchanged and not executed. No new API/download permission/config/runtime service/release/restart/database write;full retained ownership/reference fingerprint and formal gates still required."
+},
+  "browserEvidenceLineagePreservation20261130": {
+  "sourceFiles": [
+    "scripts/lib/browser-evidence-preservation.mjs",
+    "scripts/lib/collection-task-provenance-plan.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/browser-evidence-preservation.test.mjs",
+    "tests/unit/collection-task-provenance-plan.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Offline candidatev6 adds fourth whole-browser-reference mismatch assertion;exact live/history task-query-job pairing,provider,retained artifact/task/query/file account and reason,asset native owner/category/size/SHA.Independent native file schema precondition rejects absent/partial/invalid metadata;after-purge predicate rejects retained owner or surviving-parent conflicts.Original-field fingerprints and actual bytes remain separate mandatory gates;metadata/predicate tests are not live acceptance.Production executable false,deletion statements empty;no API/config/dependency/DB/restart/publication."
+},
+  "taskCleanupPreservationFingerprint20261130": {
+  "sourceFiles": [
+    "scripts/lib/task-cleanup-preservation.mjs",
+    "scripts/lib/collection-task-provenance-plan.mjs",
+    "scripts/verify-account-evidence-files.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Internal post-compatibility/pre-purge versus post-purge fingerprint:all BASE TABLES and all retained columns,only fixed nine execution-row contents excluded and17 proven live FK expressions canonicalized to immutable history IDs;account/provider/history_chain/result/payload/audit/file bytes remain checked.Original composite PK keyset batching250;no PK/prefix index or partial backfill fails closed.Actual evidence file owner,path,size,SHA and preexisting-deleted-missing observation recorded;no payload or row IDs returned.Preservation matching does not prove deletion:verifyTaskCleanupResult additionally requires nine actual execution counts zero.Dedicated idle readonly connection and independently enforced whole-project fence mandatory,fresh fence check after rollback.Not pre-DDL preservation,MySQL/performance/live acceptance or an authorized executor.No CLI,dependency,API,config,release,restart,DB write or purge."
+},
+  "taskCompatibilityOriginalPreservation20261130": {
+  "sourceFiles": [
+    "scripts/lib/task-cleanup-preservation.mjs",
+    "scripts/lib/sourcing-task-context-plan.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Separate before/after compatibility-installation protocol hashes every original row in every BASE TABLE,including nine execution tables;only exact candidate-added history columns and17 approved nullable FK schema changes normalized.No live-pointer canonicalization or deletion allowed at this phase.Partial column installation,original payload/account/provider/history-chain/audit/execution mutation,unknown schema change or phase/protocol substitution fails closed.New-column type/context/lineage gates remain independent.Production readonly metadata observed224 full-PK tables,no prefix keys,native file account shape,original128 audit fields,and3 absent proposed index names;not a full scan,MySQL migration,performance or file acceptance.No DB writes,permissions,upload,release,restart,config,API or dependencies."
+},
+  "erpImportRetainedTaskReceipt20261130": {
+  "sourceFiles": [
+    "apps/api/src/erp-import-task-history.ts",
+    "apps/api/src/erp-product-import-service.ts"
+  ],
+  "apiRoutes": [
+    "POST /api/v1/imports/erp-products"
+  ],
+  "testFiles": [
+    "tests/unit/erp-import-task-history.test.mjs",
+    "tests/unit/erp-product-import.test.mjs"
+  ],
+  "docs": [
+    "docs/openapi.yaml",
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Account-only existing ERP receipt read survives deleted original task with exact installed nullable ASCII char36 live/history capability.Original actor/idempotency/result task ID,sealed retained task owner/reason/cutover and any surviving native parent remain mandatory;live/history conflicts refuse;legacy/uninstalled query unchanged.No new import/task,write,retry or dead-letter replay;same response schema,201 not execution claim.Local actual SQL and HTTP injection are not MySQL locks/live acceptance.No release/restart/migration/config/dependency."
+},
+  "retainedBusinessTaskPreservationGate20261130": {
+  "sourceFiles": [
+    "apps/api/src/mysql-business-task-repository.ts",
+    "docs/collection-task-preservation-gates.json"
+  ],
+  "apiRoutes": [
+    "GET /api/v1/tasks",
+    "GET /api/v1/tasks/:taskId"
+  ],
+  "testFiles": [
+    "tests/unit/retained-business-task-preservation.test.mjs",
+    "tests/m05-01/account-business-task-read-rehearsal.test.mjs",
+    "tests/m05-01/account-business-task-write-rehearsal.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-provenance-migration.md"
+  ],
+  "contract": "Existing native business-task SQL/HTTP retains list/detail/comments/assignee/progress/events and original own operation receipts after collection-task removal;active collection pointer null is intentional,original ID remains in DB history.Foreign action/comment/update/remove stays denied before receipt lookup.No runtime bug found or patched.17-relation matrix names actual consumers/producers and separate local evidence versus remaining formal gates;complete/executable false,deletion statements empty.No new API/config/dependency/runtime source/release/restart/DB write/source recovery/dead-letter replay."
+},
+  "browserCookieHelperPermissionPopup20261201": {
+  "sourceFiles": [
+    "apps/web/src/components/CredentialAssetCenter.vue",
+    "browser-helper/scoutops-browser-helper/manifest.json",
+    "browser-helper/scoutops-browser-helper/content-bridge.js",
+    "browser-helper/scoutops-browser-helper/service-worker.js",
+    "browser-helper/scoutops-browser-helper/permissions.html",
+    "browser-helper/scoutops-browser-helper/permissions.js",
+    "browser-helper/scoutops-browser-helper/permissions.css",
+    "scripts/browser-helper-archive.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/browser-helper-permission-flow.test.mjs",
+    "tests/unit/browser-helper-contract.test.mjs",
+    "tests/integration/browser-helper-popup.test.mjs",
+    "tests/integration/credential-cookie-kind.test.mjs",
+    "tests/integration/amazon-cookie-session-ui.test.mjs"
+  ],
+  "docs": [
+    "docs/browser-helper-cookie-workflow.md"
+  ],
+  "contract": "Local helper1.0.3:1500ms no-secret handshake separates absent/old/reload/permission/15s-read-timeout states;document-local5min origin-only intent survives worker restart without storage and can only be read by own permission popup.Plan rechecks real trusted tab and exact HTTPS origin;only explicit popup button requests unchanged optional origin permissions,no Cookie read/save on authorization.Read/save/Amazon binding remain separate manual actions.Package6 reviewed files exact to source;no token or Cookie echo,new permissions,whitelist,proxy,DB,concurrency,restart,source recovery or dead-letter replay.Synthetic VM and browser DOM tests not native Chrome permission or real user acceptance;no publication."
+},
+  "collectionTaskProgressLayout20261201": {
+  "sourceFiles": [
+    "apps/web/src/components/CollectionTaskCenter.vue"
+  ],
+  "testFiles": [
+    "tests/integration/collection-operator-center.test.mjs",
+    "tests/unit/collection-task-page-preview.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-progress-layout.md"
+  ],
+  "contract": "Simplified existing collection route has factual current-page summary,one responsive task record DOM,original status/search/pagination/query/detail lifecycle,empty and no-match states;no fabricated completion percent.Source blocked-login/captcha progress links remain within this platform.No new API/env/dependency/permissions/DB/queue semantics,recovery,replay,release or restart.Legacy non-simplified monitor preserved.Real Vue fixtures cover4 widths,narrow app column,counts,paging,empty states and original3 explicit writes;not production acceptance."
+},
+  "collectionTaskHistoryPurgeTransaction20261201": {
+  "sourceFiles": [
+    "scripts/lib/collection-task-history-purge.mjs",
+    "scripts/lib/task-cleanup-preservation.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-history-purge.md"
+  ],
+  "contract": "Internal post-compatibility component only,no CLI/HTTP/runtime registration.Caller must separately authorize/stop every writer,pin original schema/source,audit intent,and own existing production lock;default verify reads no deletion.Explicit purge validates actual fixed17+12 FK graph,InnoDB/FK-checks,history columns/triggers/indexes,disabled intake/drained work and original lineage assertions;one transaction fingerprints retained DB/files before and after fixed9-table child-first deletion,detaches RESTRICT replay self-link,checks counts and emptiness before COMMIT.Any precommit failure rolls back;lost COMMIT ack remains unknown,no auto retry.No DDL/migration coordinator implementation or formal execution in this stage;candidatev6 false/empty unchanged.No production action,Python/1688/concurrency/source recovery/dead-letter replay."
+},
+  "collectionTaskCompatibilityRunner20261201": {
+  "sourceFiles": [
+    "scripts/lib/task-compatibility-runner.mjs",
+    "scripts/lib/collection-task-history-purge.mjs"
+  ],
+  "testFiles": [
+    "tests/unit/task-compatibility-runner.test.mjs",
+    "tests/unit/task-cleanup-preservation.test.mjs"
+  ],
+  "docs": [
+    "docs/collection-task-compatibility-runner.md"
+  ],
+  "contract": "Local internal fixed70-statement compatibility runner,verify default,no external SQL or runtime/CLI registration.Requires original source/schema pin,real stopped-writer coordinator and existing lock/native25/disabled drained intake;fresh original metadata and TRIGGER visibility,all metadata transitions compiled before DDL,original before/after DB/file hashes.Exclusive0600 JSONL append/fsync/readback logs started/verified;executeMigrationStatement retries disabled;every step exact live metadata readback.No auto replay partial/completed runs,no DDL rollback claim,no automatic purge.Candidatev6 false/empty and production untouched.RealMySQL5.7/catalog normalization/permission/lock/capacity and Node-only coordinator acceptance still pending;no Python/1688/AI/concurrency/source recovery/dead-letter replay."
+},
+  "taskCleanupNodeOnlyWriterBoundary20261201": {
+  "sourceFiles": [
+    "scripts/baota-account-cutover-control.py"
+  ],
+  "testFiles": [
+    "tests/unit/test_baota_account_cutover_control.py"
+  ],
+  "docs": [
+    "docs/runbooks/task-cleanup-node-only-boundary.md"
+  ],
+  "contract": "Readonly fixed-node samples show disabled intake/waiting/leases zero,20440 retained tasks,idle same Python,whole11-module LF hashes matching and11 visibleDB sessions attributed Node/API7+Worker4,Python/unattributed0.Not a stopped-writer or release proof.Local pure fresh4-zero/owned-pause/source/Python-process/descendant/spool/DB-attribution guard supports internal callback-gated quiesce_node_only/activate_node_only:only Node panel stop/start,Python PID unchanged,explicit resume callback and original health/scope checks,no auto restart/recovery/replay.Old dual-writer coordinator unchanged,CLI inspect-only.Real collector/coordinator/Node-only install/start and MySQL/same-version approvals remain pending;no production mutation,Python/1688/AI/concurrency change."
+},
+  "taskCleanupLiveBoundaryAdapter20261201": {
+  "sourceFiles": [
+    "scripts/task-cleanup-node-only-probe.mjs",
+    "scripts/baota-task-cleanup-boundary.py",
+    "scripts/baota-account-release-coordinator.py",
+    "scripts/deploy-account-baota.py",
+    "scripts/account-release-package.py"
+  ],
+  "testFiles": [
+    "tests/unit/task-cleanup-node-only-probe.test.mjs",
+    "tests/unit/test_baota_task_cleanup_boundary.py"
+  ],
+  "docs": [
+    "docs/runbooks/task-cleanup-live-boundary-adapter.md"
+  ],
+  "contract": "Actual readonly Linux/proc/file/SQL collector and SHA-bound Node subprocess adapter wired to existing coordinator Node-only callbacks and package closure;reuse real owned4-zero/Worker-version drain,Python PID/source/spool/connection guard,no synthetic zero substitution.Historical authorized Python restart PID/transport+immutable11-module source reused;21 Node hashes freshly match receipts;new probe actually ran in formal readonly transaction withpauseOwner null,not stopping proof.Old dual-writer CLI/database-session/full installer unchanged;Node-only install/locked DB coordination and formal approvals still pending.No production upload/control/mutation,Python/1688/AI/concurrency change,source recovery or dead-letter replay."
+},
+  "taskCleanupNodeOnlyInstall20261201": {
+    "sourceFiles": [
+      "scripts/baota-account-runtime-install.py",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_node_only_install.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-node-only-install.md"
+    ],
+    "contract": "Internal existing-coordinator Node-only per-module overlay with manifest/build/current/target SHA bindings,canonical fixed paths,mount/dependency/config/Python/frontend protection,exclusive metadata journal and same-held-session fence before every replacement.No CLI,backup,automatic restart or partial replay.New modules require approved absence.No production execution.Node-only dedicated DB session,activation BUILD_SHA transition,formal gates and six-item acceptance remain pending."
+  },
+  "taskCleanupHeldSession20261201": {
+    "sourceFiles": [
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/baota-account-release-coordinator.py",
+      "scripts/account-release-package.py"
+    ],
+    "testFiles": [
+      "tests/unit/task-cleanup-node-only-session.test.mjs",
+      "tests/unit/test_baota_account_task_cleanup_session.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-held-session.md"
+    ],
+    "contract": "Actual dedicated held-lock stdio session wired to existing coordinator and per-module installer;inline real process/file/lease/owner boundary on same DB connection,original production lock and121receipt/ownership checks,full retained readback after install.Default verify-only CLI cannot grant DDL/purge from loaded binding.Internal explicit audited policy connects existing compatibility/purge engines;no real migration/control/release executed.Node activation identity and complete formal orchestration/gates remain open."
+  },
+  "taskCleanupNodeActivationIdentity20261201": {
+    "sourceFiles": [
+      "scripts/baota-account-runtime-install.py",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_node_identity.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-node-activation-identity.md"
+    ],
+    "contract": "Read-only complete backend inventory must exactly equal frozen candidate manifest before restricted existing public Node release identity update;unknown config lines preserved byte-for-byte,exclusive metadata-only journal/no backup,own temporary new config only.Existing held-session and per-module install wired through actual post-compatibility Node runtime driver;final retained readback+released-session+full identity required before original Node-only activation/four-zero/own resume.No production execution and no migration/purge authorization;complete six-item acceptance remains open."
+  },
+  "taskCleanupApprovedCoordination20261201": {
+    "sourceFiles": [
+      "scripts/lib/task-cleanup-approved-policy.mjs",
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/task-cleanup-approved-policy.test.mjs",
+      "tests/unit/task-cleanup-node-only-session.test.mjs",
+      "tests/unit/test_baota_account_task_cleanup_release.py",
+      "tests/unit/test_baota_account_task_cleanup_session.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-approved-coordination.md"
+    ],
+    "contract": "Independent private SHA-pinned explicit approval/preflight and active window,exclusive hash-chained metadata audit+compatibility journals;defaultverify staysclosed,loadedbodycannotselect/escalatemode.Actual internal coordinator links same-connection compatibility->verifiedpurge->install intent->Node-onlyoverlay/identity->retained/emptyreadback->lockrelease->windowrecheck->Nodeactivation/ownresume;unknowncommit notmasked orreplayed.No productiongrantfile issued or commandexecuted.Node-onlypackage/transport/formalreadonlypreflight and allsix productionacceptances remainpending."
+  },
+  "taskCleanupNodePackage20261201": {
+    "sourceFiles": [
+      "scripts/account-release-package.py",
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-account-release-coordinator.py",
+      "scripts/baota-account-runtime-install.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_baota_account_task_cleanup_package.py",
+      "tests/unit/test_baota_account_node_only_install.py"
+    ],
+    "docs": [
+      "docs/runbooks/task-cleanup-node-package.md"
+    ],
+    "contract": "Actual only-Node producer/strict scope+hash verifier/stage/explicit fixed-host SSH entry wired to approved coordinator,clean pushedmain source and Node-only build,canonicalUTF8LF.Closed typed operation and independent approval,exact live whole-backend delta before upload,noFrontend/Python or dependency/runtimeenv writes.Only compiledjs/dts,mjs and3observed publicassets.Exclusive candidate/upload cleanup only after verified Node runtime,full owner/inode/hash/mount/accounting checks;never audit/runtime/baseline removal.Real readonly1018file hash sample,540CRLF-only raw metadata differences and3publicassets;dirty/cached pathshape inspection notdeployable.No upload/restart/DDL/purge or grant/preflight issuance;real clean candidate/MySQLpreflight and all6productionacceptance pending."
   }
 }

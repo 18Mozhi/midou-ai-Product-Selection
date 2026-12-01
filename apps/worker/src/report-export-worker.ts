@@ -159,7 +159,14 @@ export class ReportExportWorker {
       const now = this.now();
       const [rows] = await c.query<RowDataPacket[]>(
           `SELECT * FROM report_exports WHERE id=? AND version=?${account ? " AND account_id=?" : ""} AND ${exportClaimEligible} FOR UPDATE`,
-          [candidate.id, candidate.version, ...(account ? [candidate.account_id] : []), now, now, now],
+          [
+            candidate.id,
+            candidate.version,
+            ...(account ? [candidate.account_id] : []),
+            now,
+            now,
+            now,
+          ],
         ),
         row = rows[0];
       if (!row) {

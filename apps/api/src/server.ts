@@ -1,4 +1,9 @@
 import { createAuthRuntime } from "./bootstrap/create-auth-runtime.js";
+import { readInstalledQueryHistory } from "./historical-business-reads.js";
+import { readInstalledSourcingHistory } from "./sourcing-task-lineage.js";
+import { readInstalledTaskReferenceHistory } from "./retained-business-history.js";
+import { CollectionIntakeService } from "./collection-intake-service.js";
+import { Source1688Operator, withSource1688Lock } from "./source-1688-operator.js";
 import { createProviderAdapterRuntime } from "./bootstrap/create-provider-adapter-runtime.js";
 import { buildApp } from "./app.js";
 import { readFile } from "node:fs/promises";
@@ -97,6 +102,25 @@ const accountApiMode = await resolveAccountApiMode(config, pool).catch(async (er
 });
 const accountReadRehearsal = accountApiMode !== "legacy";
 const crawlerWritesIsolated = accountApiMode === "rehearsal";
+const queryHistoryReads =
+  accountApiMode === "retired" &&
+  (await readInstalledQueryHistory(pool).catch(async (error) => {
+    await pool.end().catch(() => {});
+    throw error;
+  }));
+const sourcingHistoryReads =
+  accountApiMode === "retired" &&
+  (await readInstalledSourcingHistory(pool, queryHistoryReads).catch(async (error) => {
+    await pool.end().catch(() => {});
+    throw error;
+  }));
+const taskReferenceHistoryReads = await readInstalledTaskReferenceHistory(
+  pool,
+  queryHistoryReads,
+).catch(async (error) => {
+  await pool.end().catch(() => {});
+  throw error;
+});
 const redisClient = createRedisConnection(config);
 redisClient.on("error", () => {});
 const redisStore = new ScopedRedisStore(redisClient);
@@ -233,11 +257,16 @@ for (const adapter of createBuiltinSourceAdapters(
 ))
   providerAdapterRegistry.register(adapter);
 const providerSourceService = new ProviderSourceService(
-  new MySqlProviderSourceRepository(pool, Boolean(config.providerAdapters.lan1688Token)),
+  new MySqlProviderSourceRepository(
+    pool,
+    Boolean(config.providerAdapters.lan1688Token),
+    taskReferenceHistoryReads,
+  ),
 );
 const {
   service: providerAdapterService,
   publicRssRecovery,
+  providerHealthMonitor,
   publicAmazonRecovery,
   publicLan1688Recovery,
 } = createProviderAdapterRuntime(pool, config, providerAdapterRegistry, authorization);
@@ -385,10 +414,53 @@ const app = buildApp({
   },
   providerAdapters: {
     service: providerAdapterService,
+    monitor: providerHealthMonitor,
     authorization,
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",
     webOrigin: config.app.webOrigin,
+  },
+  collectionIntake: {
+    service: new CollectionIntakeService(pool),
+    authorization,
+    auth: localAuth,
+    secureCookie: config.nodeEnv === "production",
+    webOrigin: config.app.webOrigin,
+    accountReadRehearsal: crawlerWritesIsolated,
+  },
+  source1688: {
+    service: new Source1688Operator({
+      token: config.providerAdapters.lan1688Token,
+      secret: config.security.sessionSecret,
+      root: join(config.storage.runtimeTempRoot, "source-1688-operator"),
+      audit: async (e) => {
+        try {
+          await new MySqlAuditRepository(pool).append(e);
+        } catch (error) {
+          if ((error as { code?: string }).code !== "ER_DUP_ENTRY") throw error;
+          const [rows] = await pool.query(
+            "SELECT actor_id,action,resource_id FROM platform_audit_events WHERE id=?",
+            [e.id],
+          );
+          const saved = (
+            rows as Array<{ actor_id: string; action: string; resource_id: string }>
+          )[0];
+          if (
+            !saved ||
+            saved.actor_id !== e.actor_id ||
+            saved.action !== e.action ||
+            saved.resource_id !== e.resource_id
+          )
+            throw error;
+        }
+      },
+      exclusive: (run) => withSource1688Lock(pool, run),
+    }),
+    authorization,
+    auth: localAuth,
+    secureCookie: config.nodeEnv === "production",
+    webOrigin: config.app.webOrigin,
+    accountReadRehearsal: crawlerWritesIsolated,
   },
   crawlerRuntime: {
     accountReadRehearsal: crawlerWritesIsolated,
@@ -441,7 +513,7 @@ const app = buildApp({
   },
   opportunities: {
     accountReadRehearsal,
-    service: new OpportunityService(new MySqlOpportunityRepository(pool)),
+    service: new OpportunityService(new MySqlOpportunityRepository(pool, queryHistoryReads)),
     authorization,
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",
@@ -462,7 +534,7 @@ const app = buildApp({
   selectionJourneys: {
     accountReadRehearsal,
     service: new SelectionJourneyService(
-      new MySqlSelectionJourneyRepository(pool),
+      new MySqlSelectionJourneyRepository(pool, taskReferenceHistoryReads),
       config.selectionAcceptance.deadlineMs,
     ),
     authorization,
@@ -498,7 +570,9 @@ const app = buildApp({
   },
   sourcing: {
     accountReadRehearsal,
-    service: new SourcingService(new MySqlSourcingRepository(pool, accountApiMode === "retired")),
+    service: new SourcingService(
+      new MySqlSourcingRepository(pool, accountApiMode === "retired", sourcingHistoryReads),
+    ),
     authorization,
     auth: localAuth,
     secureCookie: config.nodeEnv === "production",
@@ -552,6 +626,7 @@ const publishRuntimeHeartbeat = async (status: "ready" | "stopped") => {
   });
 };
 app.addHook("onClose", async () => {
+  await providerHealthMonitor.stop();
   if (runtimeHeartbeatTimer) clearInterval(runtimeHeartbeatTimer);
   if (runtimeHealthProbeTimer) clearInterval(runtimeHealthProbeTimer);
   await publicRssRecovery.stop();
@@ -594,6 +669,7 @@ try {
   }, config.runtimeTopology.healthProbeIntervalMs);
   runtimeHealthProbeTimer.unref();
   publicRssRecovery.start();
+  providerHealthMonitor.start();
   publicAmazonRecovery.start();
   publicLan1688Recovery.start();
 } catch (error) {

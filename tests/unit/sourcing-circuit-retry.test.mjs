@@ -28,6 +28,9 @@ function fixture(options = {}) {
     release: () => calls.push("release"),
     query: async (sql, params) => {
       calls.push({ sql, params });
+      if (sql.startsWith("SELECT cut.primary_account_id")) return [[]];
+      if (sql.startsWith("SHOW COLUMNS FROM sourcing_events"))
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       if (sql.startsWith("SELECT collection_task_id"))
         return [[{ collection_task_id: options.changedTask ? "newer" : "old" }]];
       if (sql.startsWith("SELECT ss.id")) return [options.lostEligibility ? [] : [row]];
@@ -55,6 +58,7 @@ function fixture(options = {}) {
   const pool = {
     query: async (sql, params) => {
       calls.push({ sql, params });
+      if (sql.startsWith("SELECT slot FROM account_ownership_cutover")) return [[]];
       return [options.idle ? [] : [row]];
     },
     getConnection: async () => connection,
@@ -87,8 +91,9 @@ test("recovered circuit sourcing replaces only the search link, schedules existi
   const update = f.calls.find((x) => x.sql?.startsWith("UPDATE sourcing_searches"));
   assert.deepEqual(update.params.slice(2), ["search", "org", "ws", "old"]);
   const audit = f.calls.find((x) => x.sql?.startsWith("INSERT INTO sourcing_events"));
-  assert.equal(JSON.parse(audit.params[4]).previous_task_id, "old");
-  assert.deepEqual(audit.params.slice(5, 7), [requestId, traceId]);
+  assert.deepEqual(audit.params.slice(1, 3), ["org", "ws"]);
+  assert.equal(JSON.parse(audit.params[6]).previous_task_id, "old");
+  assert.deepEqual(audit.params.slice(7, 9), [requestId, traceId]);
   assert.deepEqual(f.calls.slice(-2), ["commit", "release"]);
   assert.equal(f.calls.filter((x) => x.sql?.includes("FOR UPDATE")).length, 1);
   assert.match(
@@ -154,8 +159,9 @@ test("candidate policy requires scoped automatic provenance, zero evidence and r
 test("recovery prequalifies an allowed current image before limiting the nonlocking FIFO scan", async () => {
   const f = fixture();
   assert.equal(await f.run(), true);
-  assert.equal(f.calls[0].sql, recoveredSourcingImageCandidateSql);
-  assert.deepEqual(f.calls[0].params, [new Date("2026-10-18T08:00:00Z")]);
+  const scan = f.calls.find((c) => c.sql === recoveredSourcingImageCandidateSql);
+  assert.ok(scan);
+  assert.deepEqual(scan.params, [new Date("2026-10-18T08:00:00Z")]);
   assert.ok(recoveredSourcingImageCandidateSql.includes(recoveredSourcingCandidateSql));
   assert.match(recoveredSourcingImageCandidateSql, /SELECT recovery\.\*,o\.id,[\s\S]*primary_asin/);
   assert.equal(

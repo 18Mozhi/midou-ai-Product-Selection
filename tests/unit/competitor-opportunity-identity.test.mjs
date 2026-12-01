@@ -28,6 +28,7 @@ async function repair(options = {}) {
   const c = {
     query: async (sql, args) => {
       calls.push({ sql, args });
+      if (sql.startsWith("SELECT cut.primary_account_id")) return [[]];
       if (sql === missingPrimaryProductCandidateSql)
         return [options.noCandidate ? [] : [candidate]];
       if (sql.startsWith("SELECT o.id,o.market")) return [options.ineligible ? [] : [candidate]];
@@ -72,7 +73,7 @@ test("repair locks the current parent and creates an empty independently owned r
   );
   assert.match(calls[1].sql, /FOR UPDATE$/);
   assert.deepEqual(calls[2].args, [candidate.id, "org", "ws"]);
-  const existing = calls[3];
+  const existing = calls.find((c) => c.sql.startsWith("SELECT id FROM competitors"));
   assert.match(existing.sql, /opportunity_id=\? LIMIT 1 FOR UPDATE$/);
   assert.deepEqual(existing.args, ["org", "ws", "US", "B000000001", candidate.id]);
   assert.doesNotMatch(existing.sql, /deleted_at/);

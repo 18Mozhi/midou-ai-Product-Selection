@@ -1,4 +1,5 @@
 import { notificationScopeRelation } from "@scoutops/database";
+import { historicalBusinessReadDb, historicalRawReadProof } from "./historical-business-reads.js";
 import { accountCompetitorClassificationScopeProof } from "@scoutops/database";
 import { appendAccountOpportunityEvent } from "@scoutops/database";
 import { nativeBusinessTaskScope } from "./business-task-storage.js";
@@ -435,7 +436,13 @@ const summary = (row: RowDataPacket): OpportunitySummary => {
 };
 
 export class MySqlOpportunityRepository implements OpportunityRepository {
-  constructor(private readonly pool: Pool) {}
+  private readonly pool: Pool;
+  constructor(
+    pool: Pool,
+    private readonly queryHistoryReads = false,
+  ) {
+    this.pool = historicalBusinessReadDb(pool, queryHistoryReads);
+  }
   private async nativeOpportunityScope(db: Pick<PoolConnection, "query">) {
     const [columns] = await db.query<RowDataPacket[]>(
       "SHOW COLUMNS FROM opportunities WHERE Field IN ('account_id','organization_id','workspace_id')",
@@ -771,11 +778,15 @@ export class MySqlOpportunityRepository implements OpportunityRepository {
   }): Promise<OpportunityDetail["lineage"]> {
     const own = detailOwnership(input.accountId);
     const account = input.accountId !== undefined;
+    const historicalSources = this.queryHistoryReads && account && input.nativeOpportunity === true;
     const sourceOwned = own([
       ["opportunities", "op.id"],
       ["opportunity_evidence_links", "l.id"],
       ["raw_evidence", "re.id"],
-      ["collection_tasks", "ct.id"],
+      [
+        "collection_tasks",
+        historicalSources ? "COALESCE(ct.id,re.historical_collection_task_id)" : "ct.id",
+      ],
     ]);
     const attemptOwned = own([
       ["opportunities", "op.id"],
@@ -826,10 +837,11 @@ export class MySqlOpportunityRepository implements OpportunityRepository {
             "ct.created_at task_created_at,ct.request_id task_request_id,ct.trace_id task_trace_id",
             "FROM opportunity_evidence_links l JOIN raw_evidence re ON re.id=l.raw_evidence_id JOIN opportunities op ON op.id=l.opportunity_id",
             "JOIN providers p ON p.id=re.provider_id LEFT JOIN provider_adapter_health h ON h.provider_id=p.id",
-            "JOIN collection_tasks ct ON ct.id=re.collection_task_id",
+            `${historicalSources ? "LEFT JOIN" : "JOIN"} collection_tasks ct ON ct.id=re.collection_task_id`,
             account
               ? `WHERE l.opportunity_id=? AND l.provider_id=re.provider_id${sourceOwned.sql}`
               : "WHERE l.opportunity_id=? AND op.organization_id=? AND op.workspace_id=?",
+            historicalSources ? `AND ${historicalRawReadProof("re")}` : "",
             "ORDER BY re.captured_at DESC LIMIT 20",
           ),
           [...lineageScope, ...sourceOwned.values],
@@ -998,16 +1010,17 @@ export class MySqlOpportunityRepository implements OpportunityRepository {
         trace_id: String(row.trace_id),
         route: `/platform-admin/providers/sources?provider_id=${encodeURIComponent(String(row.source_id))}`,
       });
-      add({
-        kind: "collection_task",
-        id: String(row.collection_task_id),
-        label: "采集任务",
-        status: String(row.collection_status),
-        occurred_at: iso(row.task_created_at),
-        request_id: String(row.task_request_id),
-        trace_id: String(row.task_trace_id),
-        route: `/platform-admin/collection?task_id=${encodeURIComponent(String(row.collection_task_id))}`,
-      });
+      if (row.collection_task_id != null)
+        add({
+          kind: "collection_task",
+          id: String(row.collection_task_id),
+          label: "采集任务",
+          status: String(row.collection_status),
+          occurred_at: iso(row.task_created_at),
+          request_id: String(row.task_request_id),
+          trace_id: String(row.task_trace_id),
+          route: `/platform-admin/collection?task_id=${encodeURIComponent(String(row.collection_task_id))}`,
+        });
       add({
         kind: "evidence",
         id: String(row.evidence_id),

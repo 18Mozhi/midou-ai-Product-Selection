@@ -2045,7 +2045,7 @@ paths:
   /imports/erp-products:
     post:
       summary: Import the current user's existing Midou ERP product list as evidence-backed opportunities
-      x-account-runtime: Retired account mode only replays an existing receipt for the original caller when the sealed and native task owner match. No new import is created.
+      x-account-runtime: Retired account mode only returns an existing receipt for the original caller when sealed ownership matches. Installed nullable ASCII char36 task/history fields allow the original task ID and stored result to remain readable after task deletion; any surviving parent must still match the native account, and live/history or result ID conflicts are rejected. No new import or task is created, and unknown keys remain unavailable.
       description: The browser helper reads the ERP Authorization token locally, calls the confirmed ERP product-list endpoint, and sends only product rows to this API. The token is never accepted or persisted by this route.
       security: [{ HttpOnlySession: [] }]
       parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
@@ -2056,7 +2056,7 @@ paths:
             schema: { $ref: "#/components/schemas/ErpProductImportInput" }
       responses:
         "201":
-          description: Idempotent import result with collection task and projection counts
+          description: Idempotent import result with original collection task ID and projection counts; retained account receipt does not imply that its deleted task is running
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErpProductImportEnvelope" }
@@ -4027,6 +4027,193 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /platform/collection-intake:
+    get:
+      summary: Read automatic collection switch and original shutdown restore receipt
+      description: Requires platform:superadmin. Read-only. Latest nonempty audited shutdown supplies the restore set; repeated empty shutdowns do not hide it. Counts are facts, not source health or task completion. Does not enable, probe, recover, replay or delete anything.
+      security: [{ HttpOnlySession: [] }]
+      responses:
+        "200":
+          description: Current switch and safe restore summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, trace_id]
+                properties:
+                  request_id: { type: string }
+                  trace_id: { type: string }
+                  data:
+                    type: object
+                    required:
+                      [
+                        automatic_enabled,
+                        enabled_schedules,
+                        enabled_rules,
+                        waiting_tasks,
+                        resume_operation_id,
+                        restorable_schedules,
+                        restorable_rules,
+                      ]
+                    properties:
+                      automatic_enabled: { type: boolean }
+                      enabled_schedules: { type: integer, minimum: 0 }
+                      enabled_rules: { type: integer, minimum: 0 }
+                      waiting_tasks: { type: integer, minimum: 0 }
+                      resume_operation_id: { type: string, format: uuid, nullable: true }
+                      restorable_schedules: { type: integer, minimum: 0 }
+                      restorable_rules: { type: integer, minimum: 0 }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Explicit audited administrator enable or disable of automatic collection
+      description: Requires platform:superadmin, exact configured Origin and Idempotency-Key. False disables existing schedules, pauses enabled rules and cancels queued/scheduled tasks only after existing work drains. True requires the current nonempty shutdown resume_operation_id and restores only that receipt's schedule IDs and exact paused rule versions with active owners; changed/deleted rows reject atomically. Same actor/key replays its receipt; changed intent is a conflict. Rehearsal writes fail closed. Never changes concurrency, source circuits, Cookie, schema or evidence; never replays dead letters or deletes task history. This is not the separately gated permanent purge.
+      security: [{ HttpOnlySession: [] }]
+      parameters:
+        - { name: Origin, in: header, required: true, schema: { type: string } }
+        - {
+            name: Idempotency-Key,
+            in: header,
+            required: true,
+            schema: { type: string, minLength: 1, maxLength: 255 },
+          }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled, reason]
+              properties:
+                enabled: { type: boolean }
+                reason: { type: string, minLength: 2, maxLength: 500 }
+                resume_operation_id:
+                  {
+                    type: string,
+                    format: uuid,
+                    description: Required when enabled is true; returned by GET.,
+                  }
+      responses:
+        "200":
+          description: Original audited operation receipt, with replayed true for an identical retry
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, request_id, trace_id]
+                properties:
+                  request_id: { type: string }
+                  trace_id: { type: string }
+                  data:
+                    type: object
+                    required: [operation_id, automatic_enabled, reason]
+                    properties:
+                      operation_id: { type: string, format: uuid }
+                      automatic_enabled: { type: boolean }
+                      reason: { type: string }
+                      replayed: { type: boolean }
+                      enabled_schedules: { type: integer }
+                      resumed_rules: { type: integer }
+                      source_operation_id: { type: string, format: uuid }
+                      replayed_tasks: { type: integer, enum: [0] }
+                      recovered_sources: { type: integer, enum: [0] }
+                      disabled_schedules: { type: integer }
+                      paused_rules: { type: integer }
+                      cancelled_tasks: { type: integer }
+                      deleted_tasks: { type: integer, enum: [0] }
+                      previous_schedules:
+                        {
+                          type: array,
+                          items:
+                            {
+                              type: object,
+                              properties:
+                                {
+                                  id: { type: string, format: uuid },
+                                  account_id: { type: string, format: uuid },
+                                },
+                            },
+                        }
+                      previous_rules:
+                        {
+                          type: array,
+                          items:
+                            {
+                              type: object,
+                              properties:
+                                {
+                                  id: { type: string, format: uuid },
+                                  account_id: { type: string, format: uuid },
+                                  paused_version: { type: integer },
+                                },
+                            },
+                        }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /platform/provider-adapters/status:
+    get:
+      summary: Read lightweight current source health and embedded observer heartbeat
+      description: Requires provider:configure. One provider/health/circuit metadata join; no task, evidence or credential history scan. Polling this endpoint does not trigger probes or writes. The existing API process separately observes registered public HTTP sources sequentially under one MySQL advisory lock, respects approved unexpired terms, existing robots/HTTP/parser limits, and stops automatic retry for blocked sources. Core Amazon/1688 browser checks remain explicit manual actions. Health observation never creates tasks, changes source status or recovers a circuit. Stale or missing checks are not fresh readiness. Automatic recovery is gated both before probing and under the original producer lock when automatic intake is off; manual audited recovery retains its original contract.
+      security: [{ HttpOnlySession: [] }]
+      responses:
+        "200":
+          description: Safe source statuses plus current API-process monitor metadata
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta, request_id, trace_id]
+                properties:
+                  request_id: { type: string }
+                  trace_id: { type: string }
+                  meta:
+                    type: object
+                    properties:
+                      monitor:
+                        type: object
+                        required: [status, interval_ms, last_tick_at, last_probe_at, last_error_code]
+                        properties:
+                          status: { type: string, enum: [running, stopped, disabled, error] }
+                          interval_ms: { type: integer, minimum: 60000 }
+                          last_tick_at: { type: string, format: date-time, nullable: true }
+                          last_probe_at: { type: string, format: date-time, nullable: true }
+                          last_error_code: { type: string, nullable: true, description: Safe fixed error code; no raw URL or error message. }
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, code, name, access_mode, provider_status, adapter_registered, health_status, last_checked_at, last_error_code, runtime_circuit_state, runtime_last_error_code, runtime_circuit_opened_at, runtime_recovery_gate_met, monitor_mode, configuration_changed]
+                      properties:
+                        id: { type: string, format: uuid }
+                        code: { type: string }
+                        name: { type: string }
+                        access_mode: { type: string }
+                        provider_status: { type: string, enum: [draft, disabled, enabled] }
+                        adapter_registered: { type: boolean }
+                        health_status: { type: string, enum: [unknown, ready, degraded, blocked] }
+                        last_checked_at: { type: string, format: date-time, nullable: true }
+                        last_error_code: { type: string, nullable: true }
+                        runtime_circuit_state: { type: string, enum: [open, closed] }
+                        runtime_last_error_code: { type: string, nullable: true }
+                        runtime_circuit_opened_at: { type: string, format: date-time, nullable: true }
+                        runtime_recovery_gate_met: { type: boolean }
+                        monitor_mode: { type: string, enum: [automatic, manual, terms_required, unregistered] }
+                        configuration_changed: { type: boolean, description: Provider configuration is newer than the last actual check; previous readiness is not current readiness. }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /platform/source-1688/nodes/{nodeId}/accounts: {"get": {"summary": "Read safe selected-node 1688 account metadata", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "nodeId", "in": "path", "required": true, "schema": {"type": "integer", "enum": [221, 222, 223, 224, 225, 226]}}], "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688AccountEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/verification: {"get": {"summary": "Read manual verification status without returning a frame", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688VerificationEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}, "post": {"summary": "Explicitly open existing fixed221 manual verification", "description": "Root, exact Origin and idempotency key required. Manual true is set only by this server. Existing enabled configured account on fixed221 required. Observed in-progress external sessions are not stolen. Claim binds authenticated actor and session for ten minutes. Node acceptance is not CAPTCHA success or collection recovery.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "Origin", "in": "header", "required": true, "schema": {"type": "string"}}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 255}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"account_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}}, "required": ["account_id"]}}}}, "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688ReceiptEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/verification/{claimId}: {"get": {"summary": "Read frame only for the same actor/session and unchanged upstream account/session", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "claimId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688VerificationEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/verification/{claimId}/events: {"post": {"summary": "Forward bounded human input only; no solver,script,selector or URL channel", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "claimId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "Origin", "in": "header", "required": true, "schema": {"type": "string"}}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 255}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"events": {"type": "array", "minItems": 1, "maxItems": 160, "items": {"$ref": "#/components/schemas/Source1688HumanEvent"}}}, "required": ["events"]}}}}, "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688ReceiptEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/verification/{claimId}/cancel: {"post": {"summary": "Explicitly cancel only this owned upstream manual session", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "claimId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "Origin", "in": "header", "required": true, "schema": {"type": "string"}}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 255}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {}}}}}, "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688ReceiptEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/cookies: {"post": {"summary": "Update selected fixed nodes for one verified existing account", "description": "Root, exact Origin and idempotency key required. Body limit2100000bytes. Audit intent before remote mutations; same enabled account must exist on every selected node before any Cookie write. In-progress manual verification blocks Cookie updates. Nodes update sequentially and each returns confirmed/unknown. Partial or lost receipts are not full success; same operation key never repeats a remote mutation.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "Origin", "in": "header", "required": true, "schema": {"type": "string"}}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 255}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"account_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "node_ids": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": true, "items": {"type": "integer", "enum": [221, 222, 223, 224, 225, 226]}}, "cookie_bundle": {"type": "string", "minLength": 1, "maxLength": 2000000, "writeOnly": true, "description": "Existing JSON/Netscape normalization; all cookies must belong to1688. Never echoed,logged or persisted in plaintext by this platform."}}, "required": ["account_id", "node_ids", "cookie_bundle"]}}}}, "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688ReceiptEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/operations: {"get": {"summary": "Look up own original receipt by Idempotency-Key without resending Cookie or input", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 255}}], "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688ReceiptEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/operations/{operationId}: {"get": {"summary": "Read own safe operation receipt", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "operationId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688ReceiptEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
+  /platform/source-1688/operations/{operationId}/finalize: {"post": {"summary": "Explicitly reconcile only completion audit; never resend a node request", "description": "Requires platform:superadmin; same HttpOnly session. No-store. Only fixed existing nodes and original contracts. No source recovery,task replay,service restart or database schema changes.", "security": [{"HttpOnlySession": []}], "parameters": [{"name": "operationId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "Origin", "in": "header", "required": true, "schema": {"type": "string"}}, {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 255}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {}}}}}, "responses": {"200": {"description": "Read/operation receipt; inspect status and audit_pending, not HTTP success alone.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Source1688ReceiptEnvelope"}}}}, "400": {"$ref": "#/components/responses/Error"}, "401": {"$ref": "#/components/responses/Error"}, "403": {"$ref": "#/components/responses/Error"}, "404": {"$ref": "#/components/responses/Error"}, "409": {"$ref": "#/components/responses/Error"}, "410": {"$ref": "#/components/responses/Error"}, "503": {"$ref": "#/components/responses/Error"}}}}
   /platform/provider-adapters:
     get:
       summary: List platform Provider adapter registration, health, runtime error budget and observed page compatibility
@@ -6225,7 +6412,7 @@ paths:
   /selection-journeys/{journeyId}:
     get:
       summary: Read resumable task progress, candidate results, decision and evidence state
-      x-account-runtime: Verified account history preserves the original task, decision, signer, request and trace. Optional selection and evidence references are only shown for exact records with matching sealed and native owners.
+      x-account-runtime: Verified account history preserves the original task ID, decision, signer, request and trace. After authorized task removal task_status is null, not a synthetic execution status. Optional selection and evidence references require exact matching sealed/native owners and retained evidence provenance.
       description: Up to 20 candidates are resolved through the current task's organization/workspace-scoped evidence associations, including safely deduplicated evidence captured by an earlier task.
       security: [{ HttpOnlySession: [] }]
       x-required-capability: opportunity:read
@@ -6238,12 +6425,13 @@ paths:
             content:
               {
                 application/json:
-                  { schema: { $ref: "#/components/schemas/SelectionJourneyEnvelope" } },
+                  { schema: { oneOf: [{ $ref: "#/components/schemas/SelectionJourneyEnvelope" }, { $ref: "#/components/schemas/AccountSelectionJourneyHistoryEnvelope" }] } },
               },
           }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /selection-journeys/{journeyId}/decisions:
     post:
       summary: Record the audited human decision after comparing candidate results
@@ -6645,6 +6833,10 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
   schemas:
+    Source1688AccountEnvelope: {"type": "object", "additionalProperties": false, "properties": {"data": {"type": "object", "additionalProperties": false, "properties": {"node_id": {"type": "integer", "enum": [221, 222, 223, 224, 225, 226]}, "accounts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"account_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "name": {"type": "string"}, "enabled": {"type": "boolean"}, "configured": {"type": "boolean"}, "active": {"type": "boolean"}, "cookie_status": {"type": "string"}, "last_refresh_status": {"type": "string"}, "last_refresh_at": {"type": "string", "format": "date-time", "nullable": true}}, "required": ["account_id", "name", "enabled", "configured", "active", "cookie_status", "last_refresh_status", "last_refresh_at"]}}}, "required": ["node_id", "accounts"]}, "request_id": {"type": "string"}, "trace_id": {"type": "string"}}, "required": ["data", "request_id", "trace_id"]}
+    Source1688ReceiptEnvelope: {"type": "object", "additionalProperties": false, "properties": {"data": {"type": "object", "additionalProperties": false, "properties": {"operation_id": {"type": "string", "format": "uuid"}, "status": {"type": "string", "enum": ["confirmed", "not_confirmed", "rejected", "unknown"]}, "action": {"type": "string"}, "claim_id": {"type": "string", "format": "uuid"}, "audit_pending": {"type": "boolean"}, "error_code": {"type": "string"}, "nodes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"node_id": {"type": "integer", "enum": [221, 222, 223, 224, 225, 226]}, "status": {"type": "string", "enum": ["confirmed", "unknown"]}}, "required": ["node_id", "status"]}}}, "required": ["operation_id", "status", "action"]}, "request_id": {"type": "string"}, "trace_id": {"type": "string"}}, "required": ["data", "request_id", "trace_id"]}
+    Source1688VerificationEnvelope: {"type": "object", "additionalProperties": false, "properties": {"data": {"type": "object", "additionalProperties": false, "properties": {"state": {"type": "string", "enum": ["idle", "success", "failed", "cancelled", "expired", "queued", "logging_in", "verification_required", "syncing"]}, "width": {"type": "integer", "enum": [1100]}, "height": {"type": "integer", "enum": [760]}, "cluster_sync": {"type": "string", "enum": ["confirmed", "not_confirmed", "not_applicable"]}, "owned": {"type": "boolean"}, "claim_id": {"type": "string", "format": "uuid", "nullable": true}, "image": {"type": "string", "description": "Bounded safe data:image/jpeg;base64 only for a live owned claim; never an arbitrary image URL or stored in audit.", "nullable": true}}, "required": ["state", "width", "height", "cluster_sync", "owned", "claim_id", "image"]}, "request_id": {"type": "string"}, "trace_id": {"type": "string"}}, "required": ["data", "request_id", "trace_id"]}
+    Source1688HumanEvent: {"oneOf": [{"type": "object", "additionalProperties": false, "properties": {"type": {"type": "string", "enum": ["move", "down", "up"]}, "x": {"type": "number", "minimum": 0, "maximum": 1100, "exclusiveMaximum": true}, "y": {"type": "number", "minimum": 0, "maximum": 760, "exclusiveMaximum": true}, "delay": {"type": "number", "minimum": 0, "maximum": 100}}, "required": ["type", "x", "y"]}, {"type": "object", "additionalProperties": false, "properties": {"type": {"type": "string", "enum": ["key"]}, "key": {"type": "string", "enum": ["Enter", "Tab", "Backspace", "Escape", "ArrowLeft", "ArrowRight"]}, "delay": {"type": "number", "minimum": 0, "maximum": 100}}, "required": ["type", "key"]}, {"type": "object", "additionalProperties": false, "properties": {"type": {"type": "string", "enum": ["text"]}, "text": {"type": "string", "minLength": 1, "maxLength": 100, "writeOnly": true}, "delay": {"type": "number", "minimum": 0, "maximum": 100}}, "required": ["type", "text"]}]}
     CrawlerHandoff:
       type: object
       required: [id, run_id, request_id, hostname, expires_at, updated_at, width, height]
@@ -7707,6 +7899,74 @@ components:
             trace_id: { type: string }
         request_id: { type: string }
         trace_id: { type: string }
+    AccountSelectionJourneyHistoryEnvelope:
+      type: object
+      required: [data, request_id, trace_id]
+      properties:
+        data:
+          type: object
+          additionalProperties: false
+          required:
+            [
+              id,
+              input_kind,
+              input_value,
+              provider_code,
+              task_id,
+              task_status,
+              state,
+              opportunity_id,
+              created_by,
+              accepted_at,
+              decided_at,
+              request_id,
+              trace_id,
+              read_only,
+              decision,
+            ]
+          properties:
+            id: { type: string, format: uuid }
+            input_kind: { type: string, enum: [keyword, asin, product_url] }
+            input_value: { type: string }
+            provider_code: { type: string }
+            task_id:
+              {
+                type: string,
+                format: uuid,
+                description: Original retained provenance ID; it is not a runnable task after removal.,
+              }
+            task_status:
+              {
+                type: string,
+                nullable: true,
+                description: Actual task status only while the original task still exists.,
+              }
+            state:
+              {
+                type: string,
+                enum: [accepted, running, result_ready, succeeded_empty, blocked, failed, decided],
+              }
+            opportunity_id: { type: string, format: uuid, nullable: true }
+            created_by: { type: string, format: uuid }
+            accepted_at: { type: string, format: date-time }
+            decided_at: { type: string, format: date-time, nullable: true }
+            request_id: { type: string }
+            trace_id: { type: string }
+            read_only: { type: boolean, enum: [true] }
+            decision:
+              type: object
+              nullable: true
+              additionalProperties: false
+              required: [id, action, reason, actor_id, created_at, selected_raw_evidence_id]
+              properties:
+                id: { type: string, format: uuid }
+                action: { type: string, enum: [adopt, observe, reject] }
+                reason: { type: string }
+                actor_id: { type: string, format: uuid }
+                created_at: { type: string, format: date-time }
+                selected_raw_evidence_id: { type: string, format: uuid, nullable: true }
+        request_id: { type: string }
+        trace_id: { type: string }
     OneTimeSecretEnvelope:
       type: object
       required: [data, request_id, trace_id]
@@ -8124,7 +8384,7 @@ components:
                 detail_collected:
                   type: boolean
                   readOnly: true
-                  description: Server-verified scoped Amazon detail-page task provenance; search-page snapshots do not qualify.
+                  description: Server-verified scoped Amazon detail-page task provenance; search-page snapshots do not qualify. After approved task cleanup, exact retained per-link query provenance can preserve this historical fact; it does not imply current source enablement or scoring participation.
                 source_enabled:
                   type: boolean
                   readOnly: true
@@ -10124,7 +10384,7 @@ components:
         id: { type: string, format: uuid }
         organization_id: { type: string, format: uuid }
         workspace_id: { type: string, format: uuid }
-        collection_task_id: { type: string, format: uuid }
+        collection_task_id: { type: string, format: uuid, description: "Original collection task identifier; after approved permanent task cleanup this remains provenance only, not a runnable task or replay authorization." }
         provider_id: { type: string, format: uuid }
         provider_name: { type: string }
         source_url: { type: string, format: uri }

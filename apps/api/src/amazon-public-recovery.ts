@@ -1,6 +1,9 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import type { ProviderProbeContext } from "./provider-adapter-service.js";
-import { accountAmazonRecoveryScopeSql, pendingTaskRecoveryCandidatesSql } from "./pending-source-recovery-policy.js";
+import {
+  accountAmazonRecoveryScopeSql,
+  pendingTaskRecoveryCandidatesSql,
+} from "./pending-source-recovery-policy.js";
 import type { PublicSourceRecoveryTarget } from "./public-rss-recovery.js";
 
 /** Only the configured system actor's actual pending Amazon work supplies probe scope. */
@@ -22,7 +25,10 @@ export const amazonPublicHandoffRecoveryTarget: PublicSourceRecoveryTarget = {
 export function amazonAccountRecoveryTarget(captchaHandoff: boolean): PublicSourceRecoveryTarget {
   return {
     ...(captchaHandoff ? amazonPublicHandoffRecoveryTarget : amazonPublicRecoveryTarget),
-    candidatesSql: pendingTaskRecoveryCandidatesSql("amazon_product", { accountScope: true, captchaHandoff }),
+    candidatesSql: pendingTaskRecoveryCandidatesSql("amazon_product", {
+      accountScope: true,
+      captchaHandoff,
+    }),
   };
 }
 
@@ -48,14 +54,15 @@ export async function resolveAmazonPublicRecoveryScope(
     !/^[0-9a-f-]{36}$/i.test(context.automaticCollectionTaskId ?? "")
   )
     throw new Error("selected_scope_required");
-  const [rows] = await pool.query<RowDataPacket[]>(accountScope ? accountAmazonRecoveryScopeSql + " LIMIT 1" : amazonPublicRecoveryScopeSql, [
-    context.automaticCollectionTaskId,
-    systemActorId,
-  ]);
+  const [rows] = await pool.query<RowDataPacket[]>(
+    accountScope ? accountAmazonRecoveryScopeSql + " LIMIT 1" : amazonPublicRecoveryScopeSql,
+    [context.automaticCollectionTaskId, systemActorId],
+  );
   if (!rows[0]) throw new Error("automatic_recovery_scope_unavailable");
   if (accountScope) {
     const accountId = rows[0].account_id;
-    if (typeof accountId !== "string" || !accountId) throw new Error("automatic_recovery_scope_unavailable");
+    if (typeof accountId !== "string" || !accountId)
+      throw new Error("automatic_recovery_scope_unavailable");
     return { accountId, automaticTaskId: context.automaticCollectionTaskId! };
   }
   return {

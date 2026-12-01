@@ -11,7 +11,8 @@ import subprocess
 import tarfile
 
 ENTRYPOINTS = (
-    "serve-account-production-evidence-suffix.mjs",
+    "serve-account-production-evidence-suffix.mjs", "task-cleanup-node-only-probe.mjs",
+    "serve-task-cleanup-node-only.mjs",
     "serve-account-production-cutover.mjs", "run-playwright-crawler.mjs", "collection-claim-maintenance.mjs",
     "production-route-catalog.mjs", "verify-production-product.mjs",
     "verify-production-api-coverage.mjs", "verify-production-core-e2e.mjs",
@@ -78,7 +79,7 @@ def add_compiled_dist(add, dist, workspace, emitted):
         add(source, f"backend/{workspace}/dist/{name}")
 
 
-def payload_members(repo, node):
+def payload_members(repo, node, *, node_only=False):
     repo = repo.resolve(strict=True)
     result = {}
     dist_files = compiled_dist_files(repo, node)
@@ -104,7 +105,8 @@ def payload_members(repo, node):
             if path.is_file():
                 add(path, f"{dest}/{rel.as_posix()}")
 
-    tree(repo / "apps/web/dist", "frontend")
+    if not node_only:
+        tree(repo / "apps/web/dist", "frontend")
     for name in ("package.json", "package-lock.json", *ASSETS):
         add(repo / name, f"backend/{name}")
     for group in ("apps", "packages"):
@@ -123,11 +125,14 @@ def payload_members(repo, node):
         elif name not in result:
             raise RuntimeError(f"account_release_compiled_dependency_not_packaged:{name}")
     tree(repo / "database/migrations", "backend/database/migrations")
-    tree(repo / "apps/crawler/scoutops_crawler", "python/scoutops_crawler")
-    add(repo / "apps/crawler/pyproject.toml", "python/pyproject.toml")
-    for name in ("frontend/index.html", "backend/apps/backend/dist/server.js",
-                 "backend/apps/worker/dist/index.js", "python/scoutops_crawler/__main__.py",
-                 f"backend/database/migrations/{MIGRATION}"):
+    if not node_only:
+        tree(repo / "apps/crawler/scoutops_crawler", "python/scoutops_crawler")
+        add(repo / "apps/crawler/pyproject.toml", "python/pyproject.toml")
+    required = ["backend/apps/backend/dist/server.js", "backend/apps/worker/dist/index.js",
+                f"backend/database/migrations/{MIGRATION}"]
+    if not node_only:
+        required += ["frontend/index.html", "python/scoutops_crawler/__main__.py"]
+    for name in required:
         if name not in result:
             raise RuntimeError(f"account_release_required_member_missing:{name}")
     return result
@@ -149,27 +154,47 @@ def release_metadata(identity, version, plan_sha):
     }
 
 
-def build_account_archive(repo, expected_plan_sha, output):
+def build_account_archive(repo, expected_plan_sha, output, *, node_only=False):
     repo = pathlib.Path(repo).resolve(strict=True)
     deploy = runpy.run_path(str(repo / "scripts/deploy-baota.py"))
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=repo).strip():
         raise RuntimeError("account_release_source_must_be_clean")
     identity = deploy["release_source_identity"](repo)
     deploy["verify_local_source_preflight"](repo)
-    subprocess.run([deploy["local_npm_executable"](), "run", "build"], cwd=repo, check=True)
+    if node_only:
+        # Reuse the existing dependency plan and scripts, without running Vue or
+        # touching Python. Production concurrency is unchanged.
+        raw = subprocess.check_output([deploy["local_node_executable"](), "--input-type=module", "-e",
+            "import {loadWorkspaceBuildPlan} from './scripts/build-workspaces.mjs';"
+            "const p=await loadWorkspaceBuildPlan();const web=p.nodes.find(n=>n.script==='build:web');"
+            "if(p.nodes.some(n=>n.script!=='build:web'&&n.dependencies.includes(web?.name)))throw Error('node_depends_on_web');"
+            "console.log(JSON.stringify(p.levels.flat().filter(n=>n.script!=='build:web').map(n=>n.script)));"], cwd=repo)
+        scripts = json.loads(raw)
+        if not scripts or any(not re.fullmatch(r"build:[a-z0-9-]+", s) or s == "build:web" for s in scripts):
+            raise RuntimeError("task_cleanup_node_build_plan_invalid")
+        for script in scripts:
+            subprocess.run([deploy["local_npm_executable"](), "run", script, "--silent"], cwd=repo, check=True)
+    else:
+        subprocess.run([deploy["local_npm_executable"](), "run", "build"], cwd=repo, check=True)
     subprocess.run(["node", "--test", "tests/unit/account-api-startup-entry.test.mjs",
                     "tests/m01-04/account-authorization-summary.test.mjs"], cwd=repo, check=True)
-    deploy["verify_local_build_preflight"](repo)
+    if node_only:
+        subprocess.run([deploy["local_node_executable"](), "--test", "tests/unit/worker-scheduler.test.mjs",
+                        "tests/unit/task-cleanup-approved-policy.test.mjs", "tests/unit/task-cleanup-node-only-session.test.mjs"], cwd=repo, check=True)
+    else:
+        deploy["verify_local_build_preflight"](repo)
     if (subprocess.check_output(["git", "status", "--porcelain"], cwd=repo).strip() or
             subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo).decode().strip() != identity["local_sha"]):
         raise RuntimeError("account_release_build_changed_source")
     plan_sha = compiled_plan_sha(repo, deploy)
     if plan_sha != expected_plan_sha:
         raise RuntimeError("account_release_package_plan_digest_mismatch")
+    if node_only:
+        return write_account_archive(repo, identity, plan_sha, output, deploy["local_node_executable"](), node_only=True)
     return write_account_archive(repo, identity, plan_sha, output, deploy["local_node_executable"]())
 
 
-def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileobj=None, visit=None):
+def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileobj=None, visit=None, node_only=False):
     if not HEX40.fullmatch(expected_build_sha) or not HEX64.fullmatch(expected_plan_sha):
         raise RuntimeError("account_release_archive_binding_invalid")
     hashes = {}
@@ -184,7 +209,7 @@ def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileo
                     BLOCKED_PATHS.intersection(path_parts) or
                     path_parts[-1].startswith(".env") or pathlib.PurePosixPath(entry.name).suffix in {".key", ".pem", ".sqlite", ".sqlite3"} or
                     not ((len(path_parts) == 1 and entry.name in {"release.env", "manifest.json"}) or
-                         (len(path_parts) > 1 and path_parts[0] in {"backend", "frontend", "python"}))):
+                         (len(path_parts) > 1 and path_parts[0] in ({"backend"} if node_only else {"backend", "frontend", "python"})))):
                 raise RuntimeError("account_release_archive_unsafe_member")
             size += entry.size
             if size > MAX_PACKAGE_BYTES:
@@ -204,10 +229,13 @@ def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileo
                 if len(metadata) != len(pairs):
                     raise RuntimeError("account_release_archive_duplicate_metadata")
     hashes.pop("manifest.json", None)
-    if (not isinstance(manifest, dict) or manifest != {
+    expected_manifest = {
             "schema": 1, "build_sha": expected_build_sha, "plan_sha256": expected_plan_sha,
             "migration": MIGRATION, "files": hashes,
-            } or not isinstance(metadata, dict) or metadata != release_metadata({
+            }
+    if node_only:
+        expected_manifest["runtime_scope"] = "node_only"
+    if (not isinstance(manifest, dict) or manifest != expected_manifest or not isinstance(metadata, dict) or metadata != release_metadata({
                 "local_sha": expected_build_sha, "remote_sha": expected_build_sha, "remote_branch": "main",
                 "repository": metadata.get("RELEASE_SOURCE_REPOSITORY"),
             }, metadata.get("APP_VERSION"), expected_plan_sha)):
@@ -218,15 +246,21 @@ def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileo
         "python/scoutops_crawler/__main__.py",
         f"backend/database/migrations/{MIGRATION}", "release.env",
     }
+    if node_only:
+        required -= {"frontend/index.html", "python/scoutops_crawler/__main__.py"}
+        required |= {"backend/package-lock.json", "backend/scripts/collection-claim-maintenance.mjs",
+                     "backend/scripts/serve-task-cleanup-node-only.mjs", "backend/scripts/task-cleanup-node-only-probe.mjs",
+                     "backend/scripts/lib/task-cleanup-approved-policy.mjs"}
     if not required.issubset(hashes):
         raise RuntimeError("account_release_archive_required_files_missing")
-    return {"build_sha": expected_build_sha, "plan_sha256": expected_plan_sha, "files": len(hashes)}
+    return {"build_sha": expected_build_sha, "plan_sha256": expected_plan_sha, "files": len(hashes),
+            **({"runtime_scope": "node_only"} if node_only else {})}
 
 
-def write_account_archive(repo, identity, plan_sha, output, node):
+def write_account_archive(repo, identity, plan_sha, output, node, *, node_only=False):
     version = json.loads((repo / "package.json").read_text(encoding="utf-8"))["version"]
     metadata = release_metadata(identity, version, plan_sha)
-    members = payload_members(repo, node)
+    members = payload_members(repo, node, node_only=True) if node_only else payload_members(repo, node)
     hashes = {}
 
     def append(archive, name, data):
@@ -242,17 +276,32 @@ def write_account_archive(repo, identity, plan_sha, output, node):
             created = True
             with tarfile.open(fileobj=handle, mode="w:gz") as archive:
                 for name, source in sorted(members.items()):
-                    append(archive, name, source.read_bytes())
+                    data = source.read_bytes()
+                    if node_only:
+                        data.decode("utf-8")  # This bundle contains text, not native dependencies.
+                        data = data.replace(b"\r\n", b"\n")
+                    append(archive, name, data)
                 append(archive, "release.env", "".join(f"{key}={value}\n" for key, value in metadata.items()).encode())
-                append(archive, "manifest.json", json.dumps({
+                manifest = {
                     "schema": 1, "build_sha": metadata["BUILD_SHA"], "plan_sha256": plan_sha,
                     "migration": MIGRATION, "files": hashes,
-                }, sort_keys=True, separators=(",", ":")).encode())
-        return verify_account_archive(output, metadata["BUILD_SHA"], plan_sha)
+                }
+                if node_only:
+                    manifest["runtime_scope"] = "node_only"
+                append(archive, "manifest.json", json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode())
+        return verify_account_archive(output, metadata["BUILD_SHA"], plan_sha, node_only=node_only)
     except BaseException:
         if created:
             pathlib.Path(output).unlink()
         raise
+
+
+def verify_node_only_archive(path, build, plan, *, fileobj=None, visit=None):
+    return verify_account_archive(path, build, plan, fileobj=fileobj, visit=visit, node_only=True)
+
+
+def build_node_only_archive(repo, plan, output):
+    return build_account_archive(repo, plan, output, node_only=True)
 
 
 def compiled_plan_sha(repo, deploy):

@@ -23,6 +23,7 @@ export class ProviderAdapterServiceError extends Error {
 }
 
 export interface AdapterProviderRecord extends ProviderRuntimeDefinition {
+  definitionVersion?: number;
   name: string;
   status: "draft" | "disabled" | "enabled";
   circuitFailureThreshold: number;
@@ -81,6 +82,7 @@ const emptyRuntimeWindow = (): AdapterRuntimeHealthWindow => ({
 });
 
 export interface ProviderAdapterRepository {
+  listStatus?(): ReturnType<ProviderAdapterRepository["list"]>;
   list(): Promise<
     Array<{
       provider: AdapterProviderRecord;
@@ -88,6 +90,8 @@ export interface ProviderAdapterRepository {
       runtime?: AdapterRuntimeHealthWindow;
       circuit?: AdapterRuntimeCircuit;
       compatibility?: ProviderPageCompatibilityObservation[];
+      observationMode?: string;
+      configurationChanged?: boolean;
     }>
   >;
   runtimeWindow?(providerId: string): Promise<AdapterRuntimeHealthWindow>;
@@ -145,6 +149,49 @@ export class ProviderAdapterService {
   }
 
   async probe(providerId: string, context: ProviderProbeContext): Promise<ProviderAdapterSummary> {
+    const { provider, stored } = await this.performProbe(providerId, context);
+    return this.summary(
+      provider,
+      stored,
+      await this.runtimeWindow(providerId),
+      await this.runtimeCircuit(providerId),
+      await this.compatibilityMatrix(providerId),
+    );
+  }
+
+  /** Background observation records actual health only, without evidence-history scans or recovery. */
+  async observe(providerId: string, context: ProviderProbeContext): Promise<StoredAdapterHealth> {
+    return (await this.performProbe(providerId, context)).stored;
+  }
+
+  async status() {
+    const rows = await (this.repository.listStatus?.() ?? this.repository.list());
+    return rows.map(({ provider, health, circuit, observationMode, configurationChanged }) => {
+      const s = this.summary(provider, health, emptyRuntimeWindow(), circuit);
+      return {
+        id: s.id,
+        code: s.code,
+        name: s.name,
+        access_mode: s.access_mode,
+        provider_status: s.provider_status,
+        adapter_registered: s.adapter_registered,
+        health_status: s.health_status,
+        last_checked_at: s.last_checked_at,
+        last_error_code: s.last_error_code,
+        runtime_circuit_state: s.runtime_circuit_state,
+        runtime_last_error_code: s.runtime_last_error_code,
+        runtime_circuit_opened_at: s.runtime_circuit_opened_at,
+        runtime_recovery_gate_met:
+          s.runtime_recovery_gate_met &&
+          !configurationChanged &&
+          observationMode !== "terms_required",
+        monitor_mode: !s.adapter_registered ? "unregistered" : (observationMode ?? "manual"),
+        configuration_changed: configurationChanged === true,
+      };
+    });
+  }
+
+  private async performProbe(providerId: string, context: ProviderProbeContext) {
     if (!uuid.test(providerId))
       throw new ProviderAdapterServiceError("provider_id_invalid", 400, "刷新来源列表后重试。");
     const provider = await this.repository.getProvider(providerId);
@@ -157,14 +204,7 @@ export class ProviderAdapterService {
       route,
       idempotencyKey: context.idempotencyKey,
     });
-    if (replay)
-      return this.summary(
-        provider,
-        replay,
-        await this.runtimeWindow(providerId),
-        await this.runtimeCircuit(providerId),
-        await this.compatibilityMatrix(providerId),
-      );
+    if (replay) return { provider, stored: replay };
 
     const registered = this.registry.has(provider.code, provider.accessMode);
     let signal: AdapterHealthSignal;
@@ -211,13 +251,7 @@ export class ProviderAdapterService {
       ...context,
       now: this.now(),
     });
-    return this.summary(
-      provider,
-      stored,
-      await this.runtimeWindow(providerId),
-      await this.runtimeCircuit(providerId),
-      await this.compatibilityMatrix(providerId),
-    );
+    return { provider, stored };
   }
 
   private async runtimeWindow(providerId: string): Promise<AdapterRuntimeHealthWindow> {
@@ -306,5 +340,8 @@ export function toRuntimeProvider(row: Record<string, unknown>): AdapterProvider
     fields: parse(row.fields_json),
     status: row.status as AdapterProviderRecord["status"],
     circuitFailureThreshold: Number(row.circuit_failure_threshold),
+    ...(Number.isSafeInteger(Number(row.version)) && Number(row.version) > 0
+      ? { definitionVersion: Number(row.version) }
+      : {}),
   };
 }

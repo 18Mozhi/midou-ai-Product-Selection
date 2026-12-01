@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ai选品 · 来源授权</title>
+    <link rel="stylesheet" href="permissions.css" />
+    <script src="permissions.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <p class="eyebrow">ai选品浏览器助手 · 1.0.3</p>
+      <h1>授权所选来源</h1>
+      <p>只授予访问权限，不读取、保存或展示 Cookie。</p>
+      <section aria-label="待授权来源">
+        <h2 id="source">正在连接当前后台页面…</h2>
+        <ul id="origins"></ul>
+      </section>
+      <button id="grant" type="button" disabled>确认授权此来源</button>
+      <p id="status" role="status" aria-live="polite">请保持后台页面打开。</p>
+      <p class="hint">
+        授权后关闭此窗口，回后台手动点击“从当前浏览器读取
+        Cookie”，再确认保存和绑定。
+      </p>
+    </main>
+  </body>
+</html>

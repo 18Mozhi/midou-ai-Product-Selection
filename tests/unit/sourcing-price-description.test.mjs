@@ -63,8 +63,8 @@ test("candidate detail preserves the actual source price condition without expos
     "id=c.normalized_record_id",
     "raw_evidence_id=c.raw_evidence_id",
     "provider_id=c.provider_id",
-    "organization_id=c.organization_id",
-    "workspace_id=c.workspace_id",
+    "organization_id=cs.organization_id",
+    "workspace_id=cs.workspace_id",
   ])
     assert.ok(query.sql.includes(`n_offer.${binding}`));
   assert.match(query.sql, /n_offer.status='active'/);

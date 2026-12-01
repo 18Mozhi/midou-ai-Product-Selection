@@ -106,12 +106,13 @@ export interface CrawlerCompletionSpoolStatus {
 export type CrawlerAcquireScope =
   | { organizationId: string; workspaceId: string; accountId?: never; automaticTaskId?: never }
   | { accountId: string; automaticTaskId?: string; organizationId?: never; workspaceId?: never };
-export type AcquireInput = RuntimeContext & CrawlerAcquireScope & {
-  profileId: string;
-  leaseOwner: string;
-  idempotencyKey: string;
-  leaseSeconds: number;
-};
+export type AcquireInput = RuntimeContext &
+  CrawlerAcquireScope & {
+    profileId: string;
+    leaseOwner: string;
+    idempotencyKey: string;
+    leaseSeconds: number;
+  };
 export interface CrawlerRuntimeRepository {
   list(
     input: CrawlerRuntimeQuery,

@@ -17,6 +17,9 @@ test("browser helper packaging is identical across LF and CRLF and still rejects
       "content-bridge.js": "// bridge fixture\nglobalThis.bridge = true;\n",
       "manifest.json": '{\n  "manifest_version": 3,\n  "name": "line-ending fixture"\n}\n',
       "service-worker.js": "// worker fixture\nglobalThis.worker = true;\n",
+      "permissions.html": '<!doctype html><html lang="zh-CN"></html>\n',
+      "permissions.js": "// permission fixture\n",
+      "permissions.css": "body { margin: 0; }\n",
     };
     const archives = [];
     for (const variant of ["lf", "crlf"]) {
@@ -58,6 +61,11 @@ test("browser helper is restricted to ai选品 origins and never returns ERP tok
     "http://127.0.0.1/*",
     "http://localhost/*",
   ]);
+  assert.deepEqual(manifest.permissions, ["cookies", "scripting", "tabs"]);
+  assert.deepEqual(manifest.optional_host_permissions, ["https://*/*"]);
+  assert.equal(manifest.action.default_popup, "permissions.html");
+  const popup = await readFile("browser-helper/scoutops-browser-helper/permissions.js", "utf8");
+  assert.doesNotMatch(popup, /chrome\.cookies|localStorage|chrome\.storage/);
   assert.doesNotMatch(JSON.stringify(manifest.content_scripts[0].matches), /https:\/\/\*\/\*/);
   assert.match(worker, /BRIDGE_ORIGINS[\s\S]*browser_bridge_origin_forbidden/);
   assert.match(worker, /\["s\.1688\.com", "https:\/\/\*\.1688\.com\/\*"\]/);

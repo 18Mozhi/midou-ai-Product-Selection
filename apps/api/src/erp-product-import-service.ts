@@ -13,6 +13,11 @@ import type { OrganizationId, WorkspaceId } from "@scoutops/contracts";
 import { buildScopedFilePath, writeScopedFile } from "@scoutops/storage";
 import { requireAccountReadRehearsal } from "./account-read-rehearsal.js";
 import { ApiError } from "./api-foundation.js";
+import {
+  accountErpImportReplaySql,
+  readInstalledErpImportHistory,
+} from "./erp-import-task-history.js";
+export { accountErpImportReplaySql } from "./erp-import-task-history.js";
 
 export interface ErpImportContext {
   organizationId: string;
@@ -33,15 +38,6 @@ export interface ErpProductImportResult {
   status: "succeeded" | "succeeded_empty";
 }
 
-export const accountErpImportReplaySql = (native: boolean) =>
-  "SELECT o.result_json,o.task_id,own.account_id IS NOT NULL AS owned " +
-  "FROM erp_product_import_operations o JOIN collection_tasks t ON t.id=o.task_id " +
-  "JOIN account_ownership_cutover cut ON cut.slot='current' AND cut.contract_version=25 " +
-  "LEFT JOIN account_owned_records own ON own.source_table='collection_tasks' AND own.source_id=t.id " +
-  "AND own.account_id=o.actor_id AND (own.reason='exclusive_owner' OR " +
-  "(own.reason IN ('shared','unassigned') AND own.account_id=cut.primary_account_id)) " +
-  (native ? "AND t.account_id=own.account_id " : "") +
-  "WHERE o.actor_id=? AND o.idempotency_key=? LIMIT 1 LOCK IN SHARE MODE";
 interface ErpRow {
   id: string;
   spu: string;
@@ -358,7 +354,8 @@ export class ErpProductImportService {
       await c.beginTransaction();
       await requireAccountReadRehearsal(c, { lockForTransaction: true });
       const native = (await collectionTaskScope(c)) === "account";
-      const [[row]] = await c.query<RowDataPacket[]>(accountErpImportReplaySql(native), [
+      const history = native && (await readInstalledErpImportHistory(c));
+      const [[row]] = await c.query<RowDataPacket[]>(accountErpImportReplaySql(native, history), [
         context.actorId,
         context.idempotencyKey,
       ]);

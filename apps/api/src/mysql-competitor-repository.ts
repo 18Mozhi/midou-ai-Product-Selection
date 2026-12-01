@@ -1,4 +1,9 @@
 import { appendCollectionSubquery } from "@scoutops/database";
+import {
+  competitorQueryHistoryReady,
+  historicalCompetitorDetail,
+  historicalCompetitorOrigin,
+} from "./competitor-task-lineage.js";
 import { randomUUID } from "node:crypto";
 import {
   appendCompetitorEvent,
@@ -83,12 +88,16 @@ export class MySqlCompetitorRepository implements CompetitorRepository {
   constructor(private readonly pool: Pool) {}
   private async accountReadLayout() {
     const [rows] = await this.pool.query<RowDataPacket[]>(
-      "SELECT TABLE_NAME,COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() " +
-        "AND TABLE_NAME IN ('raw_evidence','normalized_records','competitors','collection_tasks') AND COLUMN_NAME IN ('account_id','organization_id','workspace_id')",
+      "SELECT TABLE_NAME,COLUMN_NAME,COLUMN_TYPE,IS_NULLABLE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() " +
+        "AND TABLE_NAME IN ('raw_evidence','normalized_records','competitors','collection_tasks','collection_task_evidence_links') AND COLUMN_NAME IN ('account_id','organization_id','workspace_id','historical_collection_task_id','historical_collection_subquery_id','historical_subquery_target_json','historical_subquery_ordinal')",
     );
     const shape = (table: string) =>
       rows
-        .filter((r) => r.TABLE_NAME === table)
+        .filter(
+          (r) =>
+            r.TABLE_NAME === table &&
+            ["account_id", "organization_id", "workspace_id"].includes(r.COLUMN_NAME),
+        )
         .map((r) => r.COLUMN_NAME)
         .sort()
         .join(",");
@@ -106,10 +115,21 @@ export class MySqlCompetitorRepository implements CompetitorRepository {
       (competitor === "account_id" && task !== "account_id")
     )
       throw new Error("competitor_account_read_schema_invalid");
+    const historicalQuery = competitorQueryHistoryReady(
+      rows as Array<{
+        TABLE_NAME: string;
+        COLUMN_NAME: string;
+        COLUMN_TYPE?: string;
+        IS_NULLABLE?: string;
+      }>,
+    );
+    if (historicalQuery && [records, competitor, task].some((shape) => shape !== "account_id"))
+      throw new Error("competitor_query_history_requires_native_scope");
     return {
       nativeEvidence: records === "account_id",
       nativeCompetitor: competitor === "account_id",
       nativeTask: task === "account_id",
+      historicalQuery,
     };
   }
   private async readSummaries(
@@ -121,22 +141,32 @@ export class MySqlCompetitorRepository implements CompetitorRepository {
     const layout = account ? await this.accountReadLayout() : null;
     const native = layout?.nativeEvidence;
     const accountProof = Boolean(layout?.nativeCompetitor);
-    const signalJoin = accountProof
-      ? accountSignalJoin
-      : layout?.nativeTask
-        ? nativeSignalJoin.replace(nativeEvidenceOrigin("n_signal", "c"), accountOrigin("n_signal"))
-        : nativeSignalJoin;
-    const detailProof = accountProof
-      ? accountDetailProof
-      : layout?.nativeTask
-        ? nativeDetailProof
-            .replace(nativeEvidenceOrigin("n_detail", "t_detail"), accountOrigin("n_detail"))
-            .replace(`AND ${sameScope("c_detail", "t_detail")} `, "")
-            .replace(
-              "WHERE n_detail.account_id=co.account_id",
-              "WHERE t_detail.account_id=co.account_id AND n_detail.account_id=co.account_id",
+    const signalJoin = layout?.historicalQuery
+      ? amazonPublicSignalJoinSql.replace(
+          `AND ${sameScope("n_signal", "c")}`,
+          `AND n_signal.account_id=co.account_id AND ${historicalCompetitorOrigin("n_signal")}`,
+        )
+      : accountProof
+        ? accountSignalJoin
+        : layout?.nativeTask
+          ? nativeSignalJoin.replace(
+              nativeEvidenceOrigin("n_signal", "c"),
+              accountOrigin("n_signal"),
             )
-        : nativeDetailProof;
+          : nativeSignalJoin;
+    const detailProof = layout?.historicalQuery
+      ? historicalCompetitorDetail
+      : accountProof
+        ? accountDetailProof
+        : layout?.nativeTask
+          ? nativeDetailProof
+              .replace(nativeEvidenceOrigin("n_detail", "t_detail"), accountOrigin("n_detail"))
+              .replace(`AND ${sameScope("c_detail", "t_detail")} `, "")
+              .replace(
+                "WHERE n_detail.account_id=co.account_id",
+                "WHERE t_detail.account_id=co.account_id AND n_detail.account_id=co.account_id",
+              )
+          : nativeDetailProof;
     const scopeParams = "organizationId" in i ? [i.organizationId, i.workspaceId] : [i.accountId];
     const snapshots = account
       ? ` AND ${owned("competitor_snapshots", "history.id", "co.account_id")}`

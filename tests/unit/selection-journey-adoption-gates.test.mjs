@@ -42,6 +42,8 @@ function harness(opportunity, { replay = false, blocked = false } = {}) {
     release: () => releases++,
     query: async (sql, values) => {
       statements.push({ sql, values });
+      if (sql.startsWith("SHOW COLUMNS FROM opportunity_events"))
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       if (sql.includes("FROM selection_journey_operations"))
         return [replay ? [{ journey_id: context.journeyId }] : []];
       if (sql.includes("FROM selection_journeys") && sql.includes("FOR UPDATE"))
@@ -171,8 +173,13 @@ for (const action of ["observe", "reject"]) {
     const decision = h.statements.find(({ sql }) =>
       sql.startsWith("INSERT INTO selection_journey_decisions"),
     );
-    assert.equal(decision.values[4], null);
-    assert.equal(decision.values[6], action);
+    assert.equal(decision.values[3], null);
+    assert.equal(decision.values[4], action);
+    assert.deepEqual(decision.values.slice(6, 9), [
+      context.actorId,
+      context.requestId,
+      context.traceId,
+    ]);
     assert.deepEqual(h.counts(), { commits: 1, rollbacks: 0, releases: 1 });
   });
 }

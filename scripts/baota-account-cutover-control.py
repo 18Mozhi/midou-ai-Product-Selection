@@ -8,10 +8,83 @@ import runpy
 import paramiko
 
 
+
+PYTHON_CLEANUP_MODULES = frozenset({"__init__.py", "__main__.py", "completion_receipts.py", "config.py",
+    "execution_runner.py", "lease_client.py", "main_loop.py", "playwright_bridge.py", "public_http.py",
+    "runtime_client.py", "runtime_transport.py"})
+NODE_ONLY_DRAIN_KEYS = frozenset({"in_flight", "scheduler_leases", "profile_leases", "browser_leased",
+    "business_leases", "worker_active", "intelligence_active"})
+
+
+def verify_node_only_cleanup_observation(observed, approved_python_hashes, *, phase, previous=None, now=None):
+    """Internal pure gate, not an authorization or a live process probe.
+
+    The fixed coordinator must freshly collect every field, hold its original
+    claim pause, and re-run this gate throughout the DB/file preservation work.
+    A running Python PID is safe only when no execution/replay can escape Node.
+    """
+    import datetime
+    import re
+    import time
+    now = time.time() if now is None else now
+    def reject(condition):
+        if condition:
+            raise RuntimeError("task_cleanup_node_only_boundary_unverified")
+    def age(value, maximum):
+        try:
+            stamp = datetime.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+            reject(stamp.tzinfo is None)
+            delta = now - stamp.timestamp()
+            reject(not 0 <= delta <= maximum)
+        except (ValueError, TypeError, OverflowError):
+            raise RuntimeError("task_cleanup_node_only_boundary_unverified") from None
+    reject(not isinstance(observed, dict) or phase not in {"before", "after"})
+    age(observed.get('observed_at'), 5)
+    reject(observed.get('root') != '/www/wwwroot/ai选品')
+    reject(not isinstance(approved_python_hashes, dict) or set(approved_python_hashes) != PYTHON_CLEANUP_MODULES or
+           any(not isinstance(v, str) or not re.fullmatch(r'[a-f0-9]{64}', v) for v in approved_python_hashes.values()) or
+           observed.get('python_source_hashes') != approved_python_hashes)
+    reject(observed.get('python_api_loopback_4101') is not True)
+    for name in ('python_descendants', 'unclassified_project_processes', 'spool_pending_files',
+                 'spool_quarantine_files', 'spool_temporary_files'):
+        reject(type(observed.get(name)) is not int or observed[name] != 0)
+    identity = observed.get('python_identity')
+    reject(not isinstance(identity, dict) or set(identity) != {'pid', 'start_ticks'} or
+           any(type(v) is not int or v <= 0 for v in identity.values()))
+    reject(observed.get('python_count') != 1 or type(observed.get('python_count')) is not int or
+           observed.get('python_thread_count') != 1 or type(observed.get('python_thread_count')) is not int)
+    connections = observed.get('db_connections')
+    reject(not isinstance(connections, dict) or set(connections) != {'node', 'worker', 'python', 'unattributed'} or
+           any(type(v) is not int or v < 0 for v in connections.values()) or
+           connections['python'] != 0 or connections['unattributed'] != 0 or
+           (phase == 'after' and any(connections.values())))
+    owner = observed.get('pause_owner')
+    reject(not isinstance(owner, str) or not re.fullmatch(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', owner))
+    if phase == 'before':
+        reject(previous is not None or type(observed.get('node_count')) is not int or
+               type(observed.get('worker_count')) is not int or observed.get('node_count') != 3 or observed.get('worker_count') != 1 or
+               observed.get('node_listener') is not True)
+        samples = observed.get('drain_samples')
+        reject(not isinstance(samples, list) or len(samples) != 4)
+        times = []
+        for sample in samples:
+            reject(not isinstance(sample, dict) or set(sample) != NODE_ONLY_DRAIN_KEYS | {'observed_at'})
+            age(sample['observed_at'], 12)
+            reject(any(type(sample[k]) is not int or sample[k] != 0 for k in NODE_ONLY_DRAIN_KEYS))
+            times.append(datetime.datetime.fromisoformat(sample['observed_at'].replace('Z', '+00:00')).timestamp())
+        reject(any(b-a < 1.5 or b-a > 4 for a,b in zip(times, times[1:])))
+        age(samples[-1]['observed_at'], 5)
+    else:
+        reject(not isinstance(previous, dict) or previous != {'python_identity': identity, 'pause_owner': owner})
+        reject(type(observed.get('node_count')) is not int or observed['node_count'] != 0 or
+               type(observed.get('worker_count')) is not int or observed['worker_count'] != 0 or
+               observed.get('node_listener') is not False)
+    return {'python_identity': dict(identity), 'pause_owner': owner}
+
 def writer_control_source(action: str, build_sha=None, baseline=None) -> str:
     import re
-    start = action in {"activate", "resume_baseline", "stop_failed_runtime"}
-    if (action not in {"inspect", "quiesce", "activate", "resume_baseline", "stop_failed_runtime"} or
+    start = action in {"activate", "activate_node_only", "resume_baseline", "stop_failed_runtime"}
+    if (action not in {"inspect", "quiesce", "quiesce_node_only", "activate", "activate_node_only", "resume_baseline", "stop_failed_runtime"} or
             (start and (not isinstance(build_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", build_sha))) or
             (not start and build_sha is not None) or
             (action == "resume_baseline" and (not isinstance(baseline, dict) or set(baseline) != {"node", "python"}
@@ -118,6 +191,31 @@ if action == 'quiesce':
         time.sleep(1)
         after = observe()
 
+if action == 'quiesce_node_only':
+    verify = globals().get('verify_node_only_boundary')
+    if (any(backup_task_status.values()) or not methods['node_stop'] or
+            before['writers']['python'] != 1 or before['writers']['node'] != 3 or
+            before['worker_processes'] != 1 or not before['node_listener'] or not callable(verify)):
+        raise RuntimeError('task_cleanup_node_only_preflight_failed')
+    identity = verify('before', None)
+    if (not isinstance(identity, dict) or set(identity) != {'python_identity', 'pause_owner'} or
+            not isinstance(identity['python_identity'], dict) or
+            set(identity['python_identity']) != {'pid', 'start_ticks'} or
+            any(type(v) is not int or v <= 0 for v in identity['python_identity'].values()) or
+            not isinstance(identity['pause_owner'], str) or len(identity['pause_owner']) != 36):
+        raise RuntimeError('task_cleanup_node_only_identity_missing')
+    panel_action(NodeModel(), 'stop_project', 'node')
+    deadline = time.monotonic() + 45
+    after = observe()
+    while after['writers']['node'] or after['node_listener']:
+        if time.monotonic() >= deadline:
+            raise RuntimeError('task_cleanup_node_only_still_active')
+        time.sleep(1)
+        after = observe()
+    if after['writers']['python'] != 1 or verify('after', identity) != identity:
+        raise RuntimeError('task_cleanup_python_identity_changed')
+
+
 def verify_installed_retired_identity():
     release = root / 'config/release.env'
     if release.is_symlink() or not release.is_file():
@@ -143,11 +241,25 @@ if action == 'stop_failed_runtime':
         time.sleep(1)
         after = observe()
 
-if action == 'activate':
+if action in {'activate', 'activate_node_only'}:
     # Internal use only, after DB and runtime install evidence from the same release.
     from http.client import HTTPConnection, HTTPException
     verify_installed_retired_identity()
-    if (any(backup_task_status.values()) or not all(methods.values()) or
+    node_only = action == 'activate_node_only'
+    if node_only:
+        verify_resume = globals().get('verify_node_only_resume_boundary')
+        if (any(backup_task_status.values()) or not methods['node_start'] or before['writers']['node'] or
+                before['worker_processes'] or before['node_listener'] or before['writers']['python'] != 1 or
+                not callable(verify_resume)):
+            raise RuntimeError('task_cleanup_node_only_activation_unverified')
+        resume_identity = verify_resume('before', None)
+        if (not isinstance(resume_identity, dict) or set(resume_identity) != {'python_identity', 'pause_owner'} or
+                not isinstance(resume_identity['python_identity'], dict) or
+                set(resume_identity['python_identity']) != {'pid', 'start_ticks'} or
+                any(type(v) is not int or v <= 0 for v in resume_identity['python_identity'].values()) or
+                not isinstance(resume_identity['pause_owner'], str) or len(resume_identity['pause_owner']) != 36):
+            raise RuntimeError('task_cleanup_node_only_identity_missing')
+    elif (any(backup_task_status.values()) or not all(methods.values()) or
             any(before['writers'].values()) or before['node_listener']):
         raise RuntimeError('account_release_activation_not_quiesced')
     panel_action(NodeModel(), 'start_project', 'node')
@@ -189,7 +301,8 @@ if action == 'activate':
                 raise RuntimeError('account_release_legacy_route_still_registered')
     except (OSError, ValueError, AttributeError, HTTPException):
         raise RuntimeError('account_release_node_scope_unverified') from None
-    panel_action(PythonModel(), 'StartProject', 'python')
+    if not node_only:
+        panel_action(PythonModel(), 'StartProject', 'python')
     deadline = time.monotonic() + 30
     after = observe()
     while not after['writers']['node'] or not after['writers']['python'] or not after['node_listener']:
@@ -197,6 +310,9 @@ if action == 'activate':
             raise RuntimeError('account_release_new_writers_not_running')
         time.sleep(1)
         after = observe()
+    if node_only and (after['writers']['python'] != 1 or after['writers']['node'] != 3 or
+                      after['worker_processes'] != 1 or verify_resume('after', resume_identity) != resume_identity):
+        raise RuntimeError('task_cleanup_node_only_activation_boundary_changed')
 
 if action == 'resume_baseline':
     release = root / 'config/release.env'
@@ -223,7 +339,7 @@ if action == 'resume_baseline':
 
 print('SCOUTOPS_RESULT=' + json.dumps({'status': True, 'action': action, 'before': before, 'after': after,
     'backup_tasks': backup_task_status, 'panel_methods': methods,
-    **({'account_routes_verified': True} if action == 'activate' else {})}, sort_keys=True))
+    **({'account_routes_verified': True} if action in {'activate', 'activate_node_only'} else {})}, sort_keys=True))
 '''
 
 

@@ -65,8 +65,8 @@ test("open source circuit blocks an unexpired journey immediately with its actua
     1,
   );
   const event = calls.find((call) => call.sql?.startsWith("INSERT INTO selection_journey_events"));
-  assert.equal(JSON.parse(event.values[7]).reason, "source_circuit_open");
-  assert.equal(JSON.parse(event.values[7]).deadline_ms, 180000);
+  assert.equal(JSON.parse(event.values[5]).reason, "source_circuit_open");
+  assert.equal(JSON.parse(event.values[5]).deadline_ms, 180000);
   assert.ok(
     !calls.some((call) =>
       /UPDATE (?:collection_tasks|provider_runtime_circuits)/.test(call.sql ?? ""),
@@ -131,9 +131,10 @@ test("expired pending journey commits the deadline event and outbox with exact b
   const writes = calls.filter((call) => typeof call === "object" && !call.sql.startsWith("SELECT"));
   assert.equal(writes.length, 3);
   const event = writes.find((call) => call.sql.startsWith("INSERT INTO selection_journey_events"));
-  assert.equal(event.values.length, 9);
-  assert.deepEqual(event.values.slice(5, 7), ["original-request", "original-trace"]);
-  assert.equal(JSON.parse(event.values[7]).reason, "selection_deadline_exceeded");
+  assert.equal(event.values.length, 7);
+  assert.deepEqual(event.values.slice(3, 5), ["original-request", "original-trace"]);
+  assert.match(event.sql, /'system','selection-timeout-monitor'/);
+  assert.equal(JSON.parse(event.values[5]).reason, "selection_deadline_exceeded");
   assert.ok(calls.includes("commit"));
   assert.ok(!calls.includes("rollback"));
   assert.equal(calls.at(-1), "release");

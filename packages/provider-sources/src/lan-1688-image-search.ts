@@ -29,8 +29,11 @@ async function lanOperatorAction(response: Response): Promise<"captcha" | "login
     const value: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
     const code = (value as Record<string, unknown>).error_code;
-    return code === "verification_required" ? "captcha"
-      : code === "session_expired" ? "login_required" : null;
+    return code === "verification_required"
+      ? "captcha"
+      : code === "session_expired"
+        ? "login_required"
+        : null;
   } catch {
     return null;
   } finally {
@@ -130,7 +133,10 @@ export function parseLan1688Result(payload: unknown, observedAt: string): Provid
 /** One in-flight request per appliance; failover remains within the six approved hosts. */
 /** Distinguish a provider response from the local reuse of its cooldown. */
 export class Lan1688RateLimitError extends ProviderAdapterFailure {
-  constructor(readonly retryAt: Date | null, readonly cachedCooldown: boolean) {
+  constructor(
+    readonly retryAt: Date | null,
+    readonly cachedCooldown: boolean,
+  ) {
     super("rate_limited", true);
   }
 }

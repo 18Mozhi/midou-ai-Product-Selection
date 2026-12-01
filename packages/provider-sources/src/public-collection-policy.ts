@@ -132,10 +132,12 @@ export async function assertPublicCollectionPolicy(input: {
   target?: Record<string, unknown>;
   fetcher: typeof fetch;
   timeoutMs: number;
+  signal?: AbortSignal;
   cacheTtlMs?: number;
   cacheMaxEntries?: number;
   now?: () => number;
 }) {
+  input.signal?.throwIfAborted();
   let target: URL;
   try {
     target = collectionTarget(input.providerTargetUrl, input.target);
@@ -156,7 +158,9 @@ export async function assertPublicCollectionPolicy(input: {
     let response: Response;
     try {
       response = await input.fetcher(robotsUrl, {
-        signal: AbortSignal.timeout(Math.min(10_000, input.timeoutMs)),
+        signal: input.signal
+          ? AbortSignal.any([input.signal, AbortSignal.timeout(Math.min(10_000, input.timeoutMs))])
+          : AbortSignal.timeout(Math.min(10_000, input.timeoutMs)),
         redirect: "error",
         headers: {
           accept: "text/plain",

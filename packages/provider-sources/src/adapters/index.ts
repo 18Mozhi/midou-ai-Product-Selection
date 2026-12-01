@@ -342,6 +342,7 @@ export class FixedSyndicationFeedAdapter extends SourceAdapter {
     try {
       this.url(context.provider.targetUrl);
       await assertPublicCollectionPolicy({
+        signal,
         providerTargetUrl: context.provider.targetUrl,
         fetcher: this.fetcher,
         timeoutMs: context.provider.timeoutMs,
