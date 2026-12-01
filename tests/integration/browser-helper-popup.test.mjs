@@ -16,16 +16,10 @@ for (const mode of ["grant", "deny", "missing", "error"])
       page.on("pageerror", (error) => errors.push(error.message));
       await page.route("https://helper-fixture.invalid/**", async (route) => {
         const file = new URL(route.request().url()).pathname.slice(1);
-        if (
-          !["permissions.html", "permissions.js", "permissions.css"].includes(
-            file,
-          )
-        )
+        if (!["permissions.html", "permissions.js", "permissions.css"].includes(file))
           return route.abort();
         await route.fulfill({
-          body: await readFile(
-            resolve("browser-helper/scoutops-browser-helper", file),
-          ),
+          body: await readFile(resolve("browser-helper/scoutops-browser-helper", file)),
           contentType: file.endsWith("js")
             ? "application/javascript"
             : file.endsWith("css")
@@ -60,8 +54,7 @@ for (const mode of ["grant", "deny", "missing", "error"])
                   input,
                   activeGesture: navigator.userActivation.isActive,
                 });
-                if (mode === "error")
-                  throw Error("synthetic permission API failure");
+                if (mode === "error") throw Error("synthetic permission API failure");
                 return Promise.resolve(mode === "grant");
               },
             },
@@ -83,17 +76,11 @@ for (const mode of ["grant", "deny", "missing", "error"])
         await page.getByRole("heading", { name: "暂无待授权来源" }).waitFor();
         assert.equal(await button.isDisabled(), true);
       } else {
-        await page
-          .getByRole("heading", { name: "https://www.amazon.com", exact: true })
-          .waitFor();
-        await page.waitForFunction(
-          () => !document.getElementById("grant").disabled,
-        );
+        await page.getByRole("heading", { name: "https://www.amazon.com", exact: true }).waitFor();
+        await page.waitForFunction(() => !document.getElementById("grant").disabled);
         assert.deepEqual(await page.evaluate(() => window.__calls), []);
         assert.equal(
-          await page.evaluate(
-            () => document.documentElement.scrollWidth <= innerWidth,
-          ),
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
           true,
         );
         if (process.env.SCOUTOPS_POPUP_SCREENSHOT_DIR && mode === "grant") {
@@ -101,10 +88,7 @@ for (const mode of ["grant", "deny", "missing", "error"])
             recursive: true,
           });
           await page.screenshot({
-            path: join(
-              process.env.SCOUTOPS_POPUP_SCREENSHOT_DIR,
-              "permission-popup-ready.png",
-            ),
+            path: join(process.env.SCOUTOPS_POPUP_SCREENSHOT_DIR, "permission-popup-ready.png"),
             fullPage: true,
           });
         }
@@ -113,12 +97,7 @@ for (const mode of ["grant", "deny", "missing", "error"])
         await page
           .getByRole("status")
           .filter({
-            hasText:
-              mode === "grant"
-                ? "授权成功"
-                : mode === "error"
-                  ? "授权未完成"
-                  : "未授权",
+            hasText: mode === "grant" ? "授权成功" : mode === "error" ? "授权未完成" : "未授权",
           })
           .waitFor();
         assert.deepEqual(await page.evaluate(() => window.__calls), [

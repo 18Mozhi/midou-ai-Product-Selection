@@ -5,11 +5,7 @@ import { resolve, dirname } from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { buildApp } from "../../apps/api/dist/app.js";
-import {
-  evidenceQueryFixture,
-  ids,
-  id,
-} from "../helpers/evidence-lineage-query-fixture.mjs";
+import { evidenceQueryFixture, ids, id } from "../helpers/evidence-lineage-query-fixture.mjs";
 
 const built = await build({
   entryPoints: [resolve("apps/api/src/erp-product-import-service.ts")],
@@ -28,17 +24,11 @@ const built = await build({
           path: pathToFileURL(resolve("apps/api/dist/api-foundation.js")).href,
           external: true,
         }));
-        b.onLoad(
-          { filter: /erp-product-import-service\.ts$/ },
-          async ({ path }) => ({
-            contents: await readFile(
-              process.env.SCOUTOPS_ERP_IMPORT_SOURCE || path,
-              "utf8",
-            ),
-            loader: "ts",
-            resolveDir: dirname(path),
-          }),
-        );
+        b.onLoad({ filter: /erp-product-import-service\.ts$/ }, async ({ path }) => ({
+          contents: await readFile(process.env.SCOUTOPS_ERP_IMPORT_SOURCE || path, "utf8"),
+          loader: "ts",
+          resolveDir: dirname(path),
+        }));
       },
     },
   ],
@@ -49,9 +39,7 @@ const code = built.outputFiles[0].text.replace(
 );
 const { ErpProductImportService } = await import(
   "data:text/javascript;base64," +
-    Buffer.from(
-      code + "\n//# sourceURL=scoutops-erp-history-fixture.mjs\n",
-    ).toString("base64")
+    Buffer.from(code + "\n//# sourceURL=scoutops-erp-history-fixture.mjs\n").toString("base64")
 );
 
 function fixture() {
@@ -110,17 +98,9 @@ function fixture() {
     release() {},
     async query(sql, args = []) {
       calls.push(sql);
-      if (
-        sql.startsWith("SHOW FULL COLUMNS FROM erp_product_import_operations")
-      )
-        return [metadata];
-      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks"))
-        return [[{ Field: "account_id" }]];
-      return [
-        f.sql
-          .prepare(sql.replace(/\s+LOCK IN SHARE MODE\s*$/i, ""))
-          .all(...args),
-      ];
+      if (sql.startsWith("SHOW FULL COLUMNS FROM erp_product_import_operations")) return [metadata];
+      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return [[{ Field: "account_id" }]];
+      return [f.sql.prepare(sql.replace(/\s+LOCK IN SHARE MODE\s*$/i, "")).all(...args)];
     },
   };
   const service = new ErpProductImportService(
@@ -146,29 +126,21 @@ test("account ERP returns the exact original receipt after original task deletio
     const before = await f.run();
     assert.deepEqual(before, f.result);
     const original = f.sql
-      .prepare(
-        "SELECT result_json,request_id,trace_id FROM erp_product_import_operations",
-      )
+      .prepare("SELECT result_json,request_id,trace_id FROM erp_product_import_operations")
       .get();
     f.removeTasks();
     assert.equal(
-      f.sql.prepare("SELECT task_id FROM erp_product_import_operations").get()
-        .task_id,
+      f.sql.prepare("SELECT task_id FROM erp_product_import_operations").get().task_id,
       null,
     );
     assert.deepEqual(await f.run(), before);
     assert.deepEqual(
       f.sql
-        .prepare(
-          "SELECT result_json,request_id,trace_id FROM erp_product_import_operations",
-        )
+        .prepare("SELECT result_json,request_id,trace_id FROM erp_product_import_operations")
         .get(),
       original,
     );
-    assert.equal(
-      f.sql.prepare("SELECT COUNT(*) n FROM collection_tasks").get().n,
-      0,
-    );
+    assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM collection_tasks").get().n, 0);
     assert.equal(
       f.calls.some((sql) => /\b(INSERT|UPDATE|DELETE)\b/.test(sql)),
       false,
@@ -195,10 +167,7 @@ for (const [name, sql] of [
     "shared outside primary",
     `UPDATE account_owned_records SET reason='shared' WHERE source_table='collection_tasks'; UPDATE account_ownership_cutover SET primary_account_id='${ids.other}'`,
   ],
-  [
-    "missing history",
-    "UPDATE erp_product_import_operations SET historical_task_id=NULL",
-  ],
+  ["missing history", "UPDATE erp_product_import_operations SET historical_task_id=NULL"],
   [
     "changed stored result",
     `UPDATE erp_product_import_operations SET result_json='{"task_id":"${id(99)}"}'`,
@@ -211,10 +180,7 @@ for (const [name, sql] of [
       f.sql.exec(sql);
       await assert.rejects(f.run(), /erp_product_import_idempotency_conflict/);
       assert.equal(f.calls.at(-1), "ROLLBACK");
-      assert.equal(
-        f.sql.prepare("SELECT COUNT(*) n FROM collection_tasks").get().n,
-        0,
-      );
+      assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM collection_tasks").get().n, 0);
     } finally {
       f.close();
     }
@@ -227,10 +193,7 @@ test("existing foreign parent or conflicting original pointer cannot hide behind
       if (mode === "foreign_parent") {
         f.removeTasks();
         f.insert("collection_tasks", { id: ids.task, account_id: ids.other });
-      } else
-        f.sql.exec(
-          `UPDATE erp_product_import_operations SET historical_task_id='${id(99)}'`,
-        );
+      } else f.sql.exec(`UPDATE erp_product_import_operations SET historical_task_id='${id(99)}'`);
       await assert.rejects(f.run(), /erp_product_import_idempotency_conflict/);
     } finally {
       f.close();
@@ -317,11 +280,7 @@ test("uninstalled history keeps old query path and sealed-cutover guard", async 
   try {
     f.setMetadata([]);
     assert.deepEqual(await f.run(), f.result);
-    assert.ok(
-      f.calls.some((s) =>
-        s.includes("JOIN collection_tasks t ON t.id=o.task_id"),
-      ),
-    );
+    assert.ok(f.calls.some((s) => s.includes("JOIN collection_tasks t ON t.id=o.task_id")));
     f.sql.exec("UPDATE account_ownership_cutover SET contract_version=24");
     await assert.rejects(f.run(), { code: "account_ownership_not_ready" });
   } finally {

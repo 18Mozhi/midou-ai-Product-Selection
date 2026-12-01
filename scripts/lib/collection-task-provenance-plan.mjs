@@ -426,8 +426,14 @@ export function buildTaskProvenancePlan(schema) {
       required_readonly_preconditions: [browserEvidenceFileSchemaPrecondition],
       after_purge_assertion: browserEvidenceRetainedAssertion,
       expected_mismatches: 0,
-      retained_owner_tables: ["browser_evidence_artifacts", "file_assets", "collection_tasks", "collection_subqueries"],
-      file_bytes_gate: "independently derive expected account from retained ledger; verify exact asset path, size and SHA with checkNativeAccountEvidenceFile; no metadata-only acceptance",
+      retained_owner_tables: [
+        "browser_evidence_artifacts",
+        "file_assets",
+        "collection_tasks",
+        "collection_subqueries",
+      ],
+      file_bytes_gate:
+        "independently derive expected account from retained ledger; verify exact asset path, size and SHA with checkNativeAccountEvidenceFile; no metadata-only acceptance",
     },
     retained_ownership_indexes: ["raw_evidence", "collection_tasks", "collection_subqueries"],
     query_provenance_snapshot: {

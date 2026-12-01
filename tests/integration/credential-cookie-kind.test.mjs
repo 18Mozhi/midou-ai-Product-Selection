@@ -242,11 +242,23 @@ for (const flow of ["generic", "amazon-login", "other-login", "amazon-browser"])
               const r = event.data;
               if (r?.type !== "SCOUTOPS_BROWSER_BRIDGE_REQUEST") return;
               const ping = r.action === "bridge.ping";
-              if (ping) window.dispatchEvent(new MessageEvent("message", {
-                source: window, origin: "https://untrusted.example",
-                data: { type: "SCOUTOPS_BROWSER_BRIDGE_RESULT", request_id: r.request_id, ok: true,
-                  data: { protocol: 1, version: "1.0.3", cookie_permission_flow: "extension_popup" } },
-              }));
+              if (ping)
+                window.dispatchEvent(
+                  new MessageEvent("message", {
+                    source: window,
+                    origin: "https://untrusted.example",
+                    data: {
+                      type: "SCOUTOPS_BROWSER_BRIDGE_RESULT",
+                      request_id: r.request_id,
+                      ok: true,
+                      data: {
+                        protocol: 1,
+                        version: "1.0.3",
+                        cookie_permission_flow: "extension_popup",
+                      },
+                    },
+                  }),
+                );
               if (!ping && window.__ownedHelperSilent) return;
               const granted = window.__ownedHelperGrant;
               window.postMessage(
@@ -255,7 +267,13 @@ for (const flow of ["generic", "amazon-login", "other-login", "amazon-browser"])
                   request_id: r.request_id,
                   ok: ping || granted,
                   data: ping
-                    ? { protocol: 1, version: window.__ownedHelperOld ? "1.0.2" : "1.0.3", cookie_permission_flow: window.__ownedHelperOld ? "extension_icon" : "extension_popup" }
+                    ? {
+                        protocol: 1,
+                        version: window.__ownedHelperOld ? "1.0.2" : "1.0.3",
+                        cookie_permission_flow: window.__ownedHelperOld
+                          ? "extension_icon"
+                          : "extension_popup",
+                      }
                     : {
                         cookies: [
                           {
@@ -275,7 +293,9 @@ for (const flow of ["generic", "amazon-login", "other-login", "amazon-browser"])
           await read.click();
           await page.getByText(/当前助手版本过旧/).waitFor();
           assert.equal(writes.length, 0);
-          await page.evaluate(() => { window.__ownedHelperOld = false; });
+          await page.evaluate(() => {
+            window.__ownedHelperOld = false;
+          });
           await read.click();
           await page.getByText(/助手已连接，但读取未在 15 秒内完成/).waitFor();
           assert.equal(writes.length, 0);

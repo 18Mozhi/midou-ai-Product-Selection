@@ -17,7 +17,7 @@ test("browser helper packaging is identical across LF and CRLF and still rejects
       "content-bridge.js": "// bridge fixture\nglobalThis.bridge = true;\n",
       "manifest.json": '{\n  "manifest_version": 3,\n  "name": "line-ending fixture"\n}\n',
       "service-worker.js": "// worker fixture\nglobalThis.worker = true;\n",
-      "permissions.html": "<!doctype html><html lang=\"zh-CN\"></html>\n",
+      "permissions.html": '<!doctype html><html lang="zh-CN"></html>\n',
       "permissions.js": "// permission fixture\n",
       "permissions.css": "body { margin: 0; }\n",
     };

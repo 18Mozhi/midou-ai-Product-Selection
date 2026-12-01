@@ -133,7 +133,7 @@ test("expired pending journey commits the deadline event and outbox with exact b
   const event = writes.find((call) => call.sql.startsWith("INSERT INTO selection_journey_events"));
   assert.equal(event.values.length, 7);
   assert.deepEqual(event.values.slice(3, 5), ["original-request", "original-trace"]);
-  assert.match(event.sql,/'system','selection-timeout-monitor'/);
+  assert.match(event.sql, /'system','selection-timeout-monitor'/);
   assert.equal(JSON.parse(event.values[5]).reason, "selection_deadline_exceeded");
   assert.ok(calls.includes("commit"));
   assert.ok(!calls.includes("rollback"));

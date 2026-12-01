@@ -29,14 +29,10 @@ import { sourcingContextColumns } from "../../scripts/lib/sourcing-task-context-
 
 const entry = resolve("scripts/lib/task-cleanup-preservation.mjs");
 const code = (
-  await readFile(
-    process.env.SCOUTOPS_CLEANUP_PRESERVATION_SOURCE || entry,
-    "utf8",
-  )
+  await readFile(process.env.SCOUTOPS_CLEANUP_PRESERVATION_SOURCE || entry, "utf8")
 ).replace(
   /from (["'])(\.[^"']+)\1/g,
-  (_, q, rel) =>
-    "from " + JSON.stringify(new URL(rel, pathToFileURL(entry)).href),
+  (_, q, rel) => "from " + JSON.stringify(new URL(rel, pathToFileURL(entry)).href),
 );
 const {
   captureTaskCleanupPreservation: capture,
@@ -48,9 +44,9 @@ const {
   withTaskCleanupPreservationTransaction: preservingTransaction,
 } = await import(
   "data:text/javascript;base64," +
-    Buffer.from(
-      code + "\n//# sourceURL=scoutops-cleanup-preservation-fixture.mjs\n",
-    ).toString("base64")
+    Buffer.from(code + "\n//# sourceURL=scoutops-cleanup-preservation-fixture.mjs\n").toString(
+      "base64",
+    )
 );
 
 function beforeCompatibility(f) {
@@ -60,14 +56,12 @@ function beforeCompatibility(f) {
       .all()
       .map((x) => x.name);
     for (const name of names)
-      if (fields.includes(name))
-        f.sql.exec(`ALTER TABLE ${table} DROP COLUMN ${name}`);
+      if (fields.includes(name)) f.sql.exec(`ALTER TABLE ${table} DROP COLUMN ${name}`);
   }
 }
 function installCompatibility(f) {
   for (const [table, names] of Object.entries(addedColumns))
-    for (const name of names)
-      f.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
+    for (const name of names) f.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
   for (const [table, field] of retainedTaskLinks)
     f.sql.exec(`UPDATE ${table} SET historical_${field}=${field}`);
 }
@@ -80,8 +74,7 @@ async function fixture(run) {
     fences = 0;
   try {
     // The shared reader fixture omits this key; match the real 0077 staging DDL.
-    f.sql
-      .exec(`ALTER TABLE account_retirement_records RENAME TO old_retirement_records;
+    f.sql.exec(`ALTER TABLE account_retirement_records RENAME TO old_retirement_records;
       CREATE TABLE account_retirement_records(run_id TEXT,source_table TEXT,source_id TEXT,legacy_org_id TEXT,legacy_workspace_id TEXT,
         PRIMARY KEY(run_id,source_table,source_id));
       INSERT INTO account_retirement_records SELECT * FROM old_retirement_records;
@@ -98,8 +91,7 @@ async function fixture(run) {
         .all()
         .map((x) => x.name);
       for (const name of [field, "historical_" + field])
-        if (!fields.includes(name))
-          f.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
+        if (!fields.includes(name)) f.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
     }
     f.sql.exec(`ALTER TABLE file_assets ADD COLUMN historical_context TEXT;
       ALTER TABLE normalized_records ADD COLUMN payload_json TEXT;
@@ -160,10 +152,7 @@ async function fixture(run) {
             [
               {
                 mismatches:
-                  fields.includes("account_id") &&
-                  fields.includes("historical_context")
-                    ? 0
-                    : 1,
+                  fields.includes("account_id") && fields.includes("historical_context") ? 0 : 1,
               },
             ],
           ];
@@ -198,9 +187,7 @@ async function fixture(run) {
                 Sub_part: null,
               })),
           ];
-        const translated = sql
-          .replaceAll("<=>", "IS")
-          .replace(/ AS BINARY\)/g, " AS BLOB)");
+        const translated = sql.replaceAll("<=>", "IS").replace(/ AS BINARY\)/g, " AS BLOB)");
         return [f.sql.prepare(translated).all(...args)];
       },
       async commit() {
@@ -229,7 +216,9 @@ async function fixture(run) {
       calls,
       options,
       files: () => fences,
-      assertTransactionFence: async () => { fences++; },
+      assertTransactionFence: async () => {
+        fences++;
+      },
       snapshot: () => capture(db, options),
     });
   } finally {
@@ -248,8 +237,7 @@ test("full retained database/file hashes match after only execution rows and det
     assert.equal(result.status, "matched");
     assert.equal(result.verified_files, 1);
     assert.equal(verifyResult(before, after).execution_tables_empty, 9);
-    for (const name of taskExecutionTables)
-      assert.equal(before.tables[name], undefined);
+    for (const name of taskExecutionTables) assert.equal(before.tables[name], undefined);
     for (const name of [
       "tasks",
       "business_results",
@@ -271,9 +259,7 @@ test("full retained database/file hashes match after only execution rows and det
     ])
       assert.equal(output.includes(secret), false);
     assert.ok(
-      f.calls.every((s) =>
-        /^(SELECT|SHOW|SET TRANSACTION|START TRANSACTION|ROLLBACK)/.test(s),
-      ),
+      f.calls.every((s) => /^(SELECT|SHOW|SET TRANSACTION|START TRANSACTION|ROLLBACK)/.test(s)),
     );
   });
 });
@@ -306,14 +292,8 @@ test("old account-migration fingerprint is intentionally not a task-cleanup cont
 for (const [name, sql] of [
   ["original account", `UPDATE raw_evidence SET account_id='${ids.other}'`],
   ["original provider", `UPDATE raw_evidence SET provider_id='${id(99)}'`],
-  [
-    "history chain",
-    `UPDATE raw_evidence SET history_chain=X'${"02".repeat(32)}'`,
-  ],
-  [
-    "payload",
-    `UPDATE normalized_records SET payload_json='{"title":"changed"}'`,
-  ],
+  ["history chain", `UPDATE raw_evidence SET history_chain=X'${"02".repeat(32)}'`],
+  ["payload", `UPDATE normalized_records SET payload_json='{"title":"changed"}'`],
   [
     "ownership ledger",
     `UPDATE account_owned_records SET account_id='${ids.other}' WHERE source_table='raw_evidence'`,
@@ -321,10 +301,7 @@ for (const [name, sql] of [
   ["audit update", "UPDATE business_audit SET message='changed'"],
   ["audit removal", "DELETE FROM business_audit"],
   ["business task removal", "DELETE FROM tasks"],
-  [
-    "result addition",
-    "INSERT INTO business_results VALUES('result-2','a','p','new')",
-  ],
+  ["result addition", "INSERT INTO business_results VALUES('result-2','a','p','new')"],
   ["schema addition", "ALTER TABLE business_results ADD COLUMN extra TEXT"],
   ["table addition", "CREATE TABLE another_result(id TEXT PRIMARY KEY)"],
 ])
@@ -333,10 +310,7 @@ for (const [name, sql] of [
       const before = await f.snapshot();
       f.sql.exec(sql);
       const after = await f.snapshot();
-      assert.throws(
-        () => compare(before, after),
-        /cleanup_preservation_mismatch/,
-      );
+      assert.throws(() => compare(before, after), /cleanup_preservation_mismatch/);
     });
   });
 
@@ -352,15 +326,9 @@ test("composite primary-key pagination hashes every retained row beyond one batc
     const before = await f.snapshot();
     assert.equal(before.tables.account_owned_records.rows, 266);
     assert.ok(
-      f.calls.some(
-        (s) =>
-          s.includes("FROM `account_owned_records` t WHERE") &&
-          s.includes(" OR "),
-      ),
+      f.calls.some((s) => s.includes("FROM `account_owned_records` t WHERE") && s.includes(" OR ")),
     );
-    f.sql.exec(
-      `UPDATE account_owned_records SET reason='changed' WHERE source_id='${id(1259)}'`,
-    );
+    f.sql.exec(`UPDATE account_owned_records SET reason='changed' WHERE source_id='${id(1259)}'`);
     const after = await f.snapshot();
     assert.throws(() => compare(before, after), /preservation_mismatch/);
   });
@@ -377,16 +345,8 @@ for (const [name, sql, pattern] of [
     `UPDATE raw_evidence SET historical_collection_task_id='${id(99)}'`,
     /history_conflict/,
   ],
-  [
-    "missing execution table",
-    "DROP TABLE collection_task_outbox",
-    /table_set_invalid/,
-  ],
-  [
-    "missing primary key",
-    "CREATE TABLE no_primary_key(value TEXT)",
-    /primary_key_invalid/,
-  ],
+  ["missing execution table", "DROP TABLE collection_task_outbox", /table_set_invalid/],
+  ["missing primary key", "CREATE TABLE no_primary_key(value TEXT)", /primary_key_invalid/],
   [
     "file owner",
     `UPDATE account_owned_records SET account_id='${ids.other}' WHERE source_table='file_assets'`,
@@ -403,10 +363,7 @@ for (const [name, sql, pattern] of [
 
 test("actual file tampering or active-file disappearance cannot pass a row-only hash", async () => {
   await fixture(async (f) => {
-    await writeFile(
-      join(f.root, relativePath),
-      Buffer.alloc(content.length, 65),
-    );
+    await writeFile(join(f.root, relativePath), Buffer.alloc(content.length, 65));
     await assert.rejects(f.snapshot(), /file_hash_mismatch/);
     await rm(join(f.root, relativePath));
     await assert.rejects(f.snapshot(), /file_missing/);
@@ -430,10 +387,7 @@ test("preexisting logically deleted missing file is recorded, not called verifie
 });
 test("fence required before start and checked freshly after rollback", async () => {
   await fixture(async (f) => {
-    await assert.rejects(
-      capture(f.db, { evidenceRoot: f.root }),
-      /fence_and_root_required/,
-    );
+    await assert.rejects(capture(f.db, { evidenceRoot: f.root }), /fence_and_root_required/);
     let checks = 0;
     await assert.rejects(
       capture(f.db, {
@@ -456,17 +410,11 @@ test("matched preservation cannot be substituted for an actually empty execution
     const before = await f.snapshot();
     const after = await f.snapshot();
     assert.equal(compare(before, after).status, "matched");
-    assert.throws(
-      () => verifyResult(before, after),
-      /cleanup_execution_rows_remain/,
-    );
+    assert.throws(() => verifyResult(before, after), /cleanup_execution_rows_remain/);
     for (const table of taskExecutionTables) {
       const changed = structuredClone(after);
       changed.execution_rows[table] = 1;
-      assert.throws(
-        () => verifyResult(before, changed),
-        /cleanup_execution_rows_remain/,
-      );
+      assert.throws(() => verifyResult(before, changed), /cleanup_execution_rows_remain/);
     }
   });
 });
@@ -481,17 +429,11 @@ test("missing table hashes, malformed file counts and identity drift fail closed
     ]) {
       const altered = structuredClone(before);
       change(altered);
-      assert.throws(
-        () => compare(before, altered),
-        /cleanup_preservation_snapshot_invalid/,
-      );
+      assert.throws(() => compare(before, altered), /cleanup_preservation_snapshot_invalid/);
     }
     const altered = structuredClone(before);
     altered.identity_sha256 = "a".repeat(64);
-    assert.throws(
-      () => compare(before, altered),
-      /cleanup_preservation_mismatch/,
-    );
+    assert.throws(() => compare(before, altered), /cleanup_preservation_mismatch/);
   });
 });
 test("compatibility snapshots preserve every original table including execution rows across approved additions", async () => {
@@ -516,31 +458,17 @@ test("compatibility snapshots preserve every original table including execution 
 
 for (const [name, sql] of [
   ["task account", `UPDATE collection_tasks SET account_id='${ids.other}'`],
-  [
-    "query provider",
-    `UPDATE collection_subqueries SET provider_id='${id(99)}'`,
-  ],
-  [
-    "original history chain",
-    `UPDATE raw_evidence SET history_chain=X'${"02".repeat(32)}'`,
-  ],
-  [
-    "original payload",
-    `UPDATE normalized_records SET payload_json='{"title":"changed"}'`,
-  ],
+  ["query provider", `UPDATE collection_subqueries SET provider_id='${id(99)}'`],
+  ["original history chain", `UPDATE raw_evidence SET history_chain=X'${"02".repeat(32)}'`],
+  ["original payload", `UPDATE normalized_records SET payload_json='{"title":"changed"}'`],
   ["audit", `UPDATE business_audit SET message='changed'`],
-  [
-    "unexpected new field",
-    `ALTER TABLE business_results ADD COLUMN unexpected TEXT`,
-  ],
+  ["unexpected new field", `ALTER TABLE business_results ADD COLUMN unexpected TEXT`],
   ["execution history removal", `DELETE FROM collection_task_events`],
 ])
   test(`compatibility fingerprint refuses ${name}`, async () => {
     await fixture(async (f) => {
       beforeCompatibility(f);
-      f.sql.exec(
-        "INSERT INTO collection_task_events(id) VALUES('original-event')",
-      );
+      f.sql.exec("INSERT INTO collection_task_events(id) VALUES('original-event')");
       const before = await captureCompatibility(f.db, {
         ...f.options,
         stage: "before",
@@ -551,19 +479,13 @@ for (const [name, sql] of [
         ...f.options,
         stage: "after",
       });
-      assert.throws(
-        () => compareCompatibility(before, after),
-        /preservation_mismatch/,
-      );
+      assert.throws(() => compareCompatibility(before, after), /preservation_mismatch/);
     });
   });
 
 test("compatibility field-presence, phase and original-pointer checks fail closed", async () => {
   await fixture(async (f) => {
-    await assert.rejects(
-      captureCompatibility(f.db, f.options),
-      /stage_required/,
-    );
+    await assert.rejects(captureCompatibility(f.db, f.options), /stage_required/);
     await assert.rejects(
       captureCompatibility(f.db, { ...f.options, stage: "before" }),
       /column_stage_invalid/,
@@ -601,9 +523,7 @@ test("only approved nullable-FK schema changes are normalized; unrelated schema 
       if (sql === "SHOW FULL COLUMNS FROM `business_results`")
         return [
           result[0].map((c) =>
-            c.Field === "account_id"
-              ? { ...c, Null: unrelated ? "YES" : "NO" }
-              : c,
+            c.Field === "account_id" ? { ...c, Null: unrelated ? "YES" : "NO" } : c,
           ),
         ];
       return result;
@@ -624,10 +544,7 @@ test("only approved nullable-FK schema changes are normalized; unrelated schema 
       ...f.options,
       stage: "after",
     });
-    assert.throws(
-      () => compareCompatibility(before, drift),
-      /preservation_mismatch/,
-    );
+    assert.throws(() => compareCompatibility(before, drift), /preservation_mismatch/);
   });
 });
 
@@ -640,10 +557,7 @@ for (const identity of [
       const query = f.db.query.bind(f.db);
       f.db.query = (sql, args) =>
         sql.startsWith("SELECT DATABASE()") ? [[identity]] : query(sql, args);
-      await assert.rejects(
-        f.snapshot(),
-        /cleanup_preservation_database_invalid/,
-      );
+      await assert.rejects(f.snapshot(), /cleanup_preservation_database_invalid/);
       assert.equal(
         f.calls.some((sql) => sql.startsWith("START TRANSACTION")),
         false,

@@ -364,10 +364,13 @@ test("1688 enablement check is a superadmin-only secondary route", async () => {
     routes,
     /1688-acceptance", async \(r, reply\) => \{[\s\S]*actor\(r, "platform:superadmin"\)/,
   );
-  assert.match(surface, /Alibaba1688AcceptanceCenter[\s\S]*v-else-if="routePath === '\/platform-admin\/providers\/sources\/1688-acceptance'"/);
-  const directory=await readFile("apps/web/src/components/ProviderSourceDirectory.vue","utf8");
-  assert.match(directory,/to="\/platform-admin\/providers\/sources\/1688-acceptance"/);
-  assert.match(directory,/>浏览器历史检查</);
+  assert.match(
+    surface,
+    /Alibaba1688AcceptanceCenter[\s\S]*v-else-if="routePath === '\/platform-admin\/providers\/sources\/1688-acceptance'"/,
+  );
+  const directory = await readFile("apps/web/src/components/ProviderSourceDirectory.vue", "utf8");
+  assert.match(directory, /to="\/platform-admin\/providers\/sources\/1688-acceptance"/);
+  assert.match(directory, />浏览器历史检查</);
 });
 test("M03-07 fixed source adapters reject redirects or validate the final host", async () => {
   const source = await readFile("packages/provider-sources/src/adapters/index.ts", "utf8");

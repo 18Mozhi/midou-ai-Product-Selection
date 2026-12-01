@@ -1732,7 +1732,8 @@ onActivated(() => {
                   </li>
                   <li>
                     在 Chrome 的“扩展程序 →
-                    管理扩展程序”开启开发者模式，选择“加载已解压的扩展程序”，选中含 manifest.json 的 scoutops-browser-helper 文件夹，然后刷新本平台页面。
+                    管理扩展程序”开启开发者模式，选择“加载已解压的扩展程序”，选中含 manifest.json 的
+                    scoutops-browser-helper 文件夹，然后刷新本平台页面。
                   </li>
                   <li>
                     点击读取；若提示缺少来源权限，点击助手图标，在窗口中确认来源授权，再回后台读取。Cookie

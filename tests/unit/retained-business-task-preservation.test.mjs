@@ -6,11 +6,7 @@ import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { buildApp } from "../../apps/api/dist/app.js";
 import { BusinessTaskService } from "../../apps/api/dist/business-task-service.js";
-import {
-  evidenceQueryFixture,
-  ids,
-  id,
-} from "../helpers/evidence-lineage-query-fixture.mjs";
+import { evidenceQueryFixture, ids, id } from "../helpers/evidence-lineage-query-fixture.mjs";
 import { retainedTaskLinks } from "../../scripts/lib/collection-task-provenance-plan.mjs";
 
 const built = await build({
@@ -25,24 +21,15 @@ const built = await build({
     {
       name: "business-source",
       setup(b) {
-        b.onResolve(
-          { filter: /^\.\/(business-task-service|api-foundation)\.js$/ },
-          ({ path }) => ({
-            path: pathToFileURL(resolve("apps/api/dist", path)).href,
-            external: true,
-          }),
-        );
-        b.onLoad(
-          { filter: /mysql-business-task-repository\.ts$/ },
-          async ({ path }) => ({
-            contents: await readFile(
-              process.env.SCOUTOPS_BUSINESS_TASK_SOURCE || path,
-              "utf8",
-            ),
-            loader: "ts",
-            resolveDir: dirname(path),
-          }),
-        );
+        b.onResolve({ filter: /^\.\/(business-task-service|api-foundation)\.js$/ }, ({ path }) => ({
+          path: pathToFileURL(resolve("apps/api/dist", path)).href,
+          external: true,
+        }));
+        b.onLoad({ filter: /mysql-business-task-repository\.ts$/ }, async ({ path }) => ({
+          contents: await readFile(process.env.SCOUTOPS_BUSINESS_TASK_SOURCE || path, "utf8"),
+          loader: "ts",
+          resolveDir: dirname(path),
+        }));
       },
     },
   ],
@@ -53,9 +40,9 @@ const code = built.outputFiles[0].text.replace(
 );
 const { MySqlBusinessTaskRepository } = await import(
   "data:text/javascript;base64," +
-    Buffer.from(
-      code + "\n//# sourceURL=scoutops-retained-business-task-fixture.mjs\n",
-    ).toString("base64")
+    Buffer.from(code + "\n//# sourceURL=scoutops-retained-business-task-fixture.mjs\n").toString(
+      "base64",
+    )
 );
 const task = id(40),
   comment = id(41),
@@ -140,8 +127,7 @@ function fixture() {
   const db = {
     async query(sql, args = []) {
       calls.push(sql);
-      if (sql.startsWith("SHOW COLUMNS FROM tasks"))
-        return [[{ Field: "account_id" }]];
+      if (sql.startsWith("SHOW COLUMNS FROM tasks")) return [[{ Field: "account_id" }]];
       const query = sql
         .replace(/\s+(FOR UPDATE|LOCK IN SHARE MODE)\s*$/i, "")
         .replaceAll("NOW(3)", "fixture_now()");
@@ -199,9 +185,7 @@ test("native business list/detail/comments/progress survive collection deletion 
       ids.task,
     );
     assert.equal(
-      f.calls.some((sql) =>
-        /\bJOIN collection_tasks\b|\b(INSERT|UPDATE|DELETE)\b/.test(sql),
-      ),
+      f.calls.some((sql) => /\bJOIN collection_tasks\b|\b(INSERT|UPDATE|DELETE)\b/.test(sql)),
       false,
     );
   } finally {
@@ -249,8 +233,8 @@ test("assignee summary and idempotent own operation receipts survive; no busines
     f.removeTasks();
     const snapshot = () =>
       JSON.stringify(
-        ["tasks", "task_comments", "task_events", "task_operations"].map(
-          (table) => f.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),
+        ["tasks", "task_comments", "task_events", "task_operations"].map((table) =>
+          f.sql.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),
         ),
       );
     const original = snapshot();
@@ -302,9 +286,7 @@ for (const method of ["action", "comment", "update", "remove"])
       assert.equal(f.calls.at(-1), "ROLLBACK");
       assert.equal(
         f.calls.some(
-          (sql) =>
-            sql.includes("FROM task_operations") ||
-            /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql),
+          (sql) => sql.includes("FROM task_operations") || /^\s*(INSERT|UPDATE|DELETE)\b/.test(sql),
         ),
         false,
       );
@@ -349,18 +331,14 @@ test("real account task HTTP keeps own detail/list and denies cross-account or r
 });
 
 test("retained FK evidence matrix covers the exact17 relations without granting formal execution", async () => {
-  const matrix = JSON.parse(
-    await readFile("docs/collection-task-preservation-gates.json", "utf8"),
-  );
+  const matrix = JSON.parse(await readFile("docs/collection-task-preservation-gates.json", "utf8"));
   assert.equal(matrix.complete, false);
   assert.equal(matrix.production_executable, false);
   assert.deepEqual(matrix.deletion_statements, []);
   const key = (x) => [x.table, x.column, x.parent].join(":");
   assert.deepEqual(
     matrix.links.map(key).sort(),
-    retainedTaskLinks
-      .map(([table, column, parent]) => key({ table, column, parent }))
-      .sort(),
+    retainedTaskLinks.map(([table, column, parent]) => key({ table, column, parent })).sort(),
   );
   for (const row of matrix.links) {
     assert.equal(row.historical_column, "historical_" + row.column);

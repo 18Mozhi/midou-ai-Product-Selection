@@ -50,14 +50,17 @@ function fixture() {
       },
     },
   };
-  const reset = () =>
-    vm.runInNewContext(source, { chrome, URL, Promise, Set, Map });
+  const reset = () => vm.runInNewContext(source, { chrome, URL, Promise, Set, Map });
   reset();
   const dispatch = (request, sender) =>
     new Promise((resolve) => {
       let replied = false;
-      const keepAlive = message(request, sender, value => { replied = true; resolve(value); });
-      if (keepAlive !== true && !replied) resolve({ ok: false, error: "browser_action_unsupported" });
+      const keepAlive = message(request, sender, (value) => {
+        replied = true;
+        resolve(value);
+      });
+      if (keepAlive !== true && !replied)
+        resolve({ ok: false, error: "browser_action_unsupported" });
     });
   return {
     calls,
@@ -90,16 +93,11 @@ test("helper readiness never requests permission or reads cookies", async () => 
 test("worker restart cannot lose a popup permission plan; reading remains a separate manual action", async () => {
   const f = fixture(),
     payload = { target_url: "https://www.amazon.com/s?k=owned" };
-  assert.equal(
-    (await f.send("cookies.read", payload)).error,
-    "browser_cookie_permission_required",
-  );
+  assert.equal((await f.send("cookies.read", payload)).error, "browser_cookie_permission_required");
   f.reset();
   const plan = await f.plan("https://www.amazon.com");
   assert.equal(plan.ok, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(plan.data.origins)), [
-    "https://www.amazon.com/*",
-  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.data.origins)), ["https://www.amazon.com/*"]);
   assert.equal(
     f.calls.some(([name]) => ["request", "read"].includes(name)),
     false,
@@ -115,8 +113,7 @@ test("worker restart cannot lose a popup permission plan; reading remains a sepa
 test("only the own popup and a currently trusted tab can obtain scoped permission metadata", async () => {
   const f = fixture();
   assert.equal(
-    (await f.plan("https://www.amazon.com", { id: "other", url: popupUrl }))
-      .error,
+    (await f.plan("https://www.amazon.com", { id: "other", url: popupUrl })).error,
     "browser_bridge_origin_forbidden",
   );
   assert.equal(
@@ -129,19 +126,10 @@ test("only the own popup and a currently trusted tab can obtain scoped permissio
     "browser_bridge_origin_forbidden",
   );
   f.setTabUrl("https://untrusted.example/");
-  assert.equal(
-    (await f.plan("https://www.amazon.com")).error,
-    "browser_bridge_origin_forbidden",
-  );
+  assert.equal((await f.plan("https://www.amazon.com")).error, "browser_bridge_origin_forbidden");
   f.setTabUrl("https://midouai.medouai.com");
-  assert.equal(
-    (await f.plan("http://www.amazon.com")).error,
-    "browser_target_invalid",
-  );
-  assert.equal(
-    (await f.plan("https://www.amazon.com/path")).error,
-    "browser_target_invalid",
-  );
+  assert.equal((await f.plan("http://www.amazon.com")).error, "browser_target_invalid");
+  assert.equal((await f.plan("https://www.amazon.com/path")).error, "browser_target_invalid");
   assert.deepEqual(f.calls, []);
 });
 test("1688 retains only its original parent-domain permission and untrusted bridge pages remain denied", async () => {
@@ -156,8 +144,7 @@ test("1688 retains only its original parent-domain permission and untrusted brid
     "browser_bridge_origin_forbidden",
   );
   assert.equal(
-    (await f.send("cookies.read", { target_url: "http://www.amazon.com" }))
-      .error,
+    (await f.send("cookies.read", { target_url: "http://www.amazon.com" })).error,
     "browser_target_invalid",
   );
   assert.deepEqual(f.calls, []);
@@ -207,11 +194,7 @@ function bridge() {
       }),
     intent: (sender = { id: "owned-helper", url: popupUrl }) =>
       new Promise((resolve) =>
-        popupHandler(
-          { type: "SCOUTOPS_COOKIE_PERMISSION_INTENT" },
-          sender,
-          resolve,
-        ),
+        popupHandler({ type: "SCOUTOPS_COOKIE_PERMISSION_INTENT" }, sender, resolve),
       ),
   };
 }
@@ -223,8 +206,7 @@ test("document-local pending intent stores only the origin, expires, and is neve
     target_origin: "https://www.amazon.com",
   });
   assert.equal(
-    (await f.intent({ id: "owned-helper", url: "https://midouai.medouai.com" }))
-      .error,
+    (await f.intent({ id: "owned-helper", url: "https://midouai.medouai.com" })).error,
     "browser_bridge_origin_forbidden",
   );
   f.expire();

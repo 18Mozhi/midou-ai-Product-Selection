@@ -60,6 +60,5 @@ export const browserEvidenceFileSchemaPrecondition = Object.freeze({
     THEN 0 ELSE 1 END mismatches`,
   expected_count: 0,
   requires_table_present: "file_assets",
-  on_mismatch:
-    "refuse: native file_assets account schema must be independently confirmed",
+  on_mismatch: "refuse: native file_assets account schema must be independently confirmed",
 });

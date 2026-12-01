@@ -437,7 +437,10 @@ const summary = (row: RowDataPacket): OpportunitySummary => {
 
 export class MySqlOpportunityRepository implements OpportunityRepository {
   private readonly pool: Pool;
-  constructor(pool: Pool, private readonly queryHistoryReads = false) {
+  constructor(
+    pool: Pool,
+    private readonly queryHistoryReads = false,
+  ) {
     this.pool = historicalBusinessReadDb(pool, queryHistoryReads);
   }
   private async nativeOpportunityScope(db: Pick<PoolConnection, "query">) {
@@ -775,8 +778,7 @@ export class MySqlOpportunityRepository implements OpportunityRepository {
   }): Promise<OpportunityDetail["lineage"]> {
     const own = detailOwnership(input.accountId);
     const account = input.accountId !== undefined;
-    const historicalSources =
-      this.queryHistoryReads && account && input.nativeOpportunity === true;
+    const historicalSources = this.queryHistoryReads && account && input.nativeOpportunity === true;
     const sourceOwned = own([
       ["opportunities", "op.id"],
       ["opportunity_evidence_links", "l.id"],
@@ -1008,16 +1010,17 @@ export class MySqlOpportunityRepository implements OpportunityRepository {
         trace_id: String(row.trace_id),
         route: `/platform-admin/providers/sources?provider_id=${encodeURIComponent(String(row.source_id))}`,
       });
-      if (row.collection_task_id != null) add({
-        kind: "collection_task",
-        id: String(row.collection_task_id),
-        label: "采集任务",
-        status: String(row.collection_status),
-        occurred_at: iso(row.task_created_at),
-        request_id: String(row.task_request_id),
-        trace_id: String(row.task_trace_id),
-        route: `/platform-admin/collection?task_id=${encodeURIComponent(String(row.collection_task_id))}`,
-      });
+      if (row.collection_task_id != null)
+        add({
+          kind: "collection_task",
+          id: String(row.collection_task_id),
+          label: "采集任务",
+          status: String(row.collection_status),
+          occurred_at: iso(row.task_created_at),
+          request_id: String(row.task_request_id),
+          trace_id: String(row.task_trace_id),
+          route: `/platform-admin/collection?task_id=${encodeURIComponent(String(row.collection_task_id))}`,
+        });
       add({
         kind: "evidence",
         id: String(row.evidence_id),

@@ -23,10 +23,7 @@ const built = await build({
       name: "dedupe-source",
       setup(b) {
         b.onLoad({ filter: /evidence-persistence\.ts$/ }, async ({ path }) => ({
-          contents: await readFile(
-            process.env.SCOUTOPS_DEDUPE_SOURCE || path,
-            "utf8",
-          ),
+          contents: await readFile(process.env.SCOUTOPS_DEDUPE_SOURCE || path, "utf8"),
           loader: "ts",
           resolveDir: dirname(path),
         }));
@@ -67,16 +64,10 @@ function fixture() {
         .replace(/\s+(FOR UPDATE|LOCK IN SHARE MODE)\s*$/i, "");
       let values = args;
       if (/\(source_table,source_id\) IN \(\?\)/.test(sql)) {
-        sql = sql.replace(
-          "IN (?)",
-          "IN (" + args[0].map(() => "(?,?)").join(",") + ")",
-        );
+        sql = sql.replace("IN (?)", "IN (" + args[0].map(() => "(?,?)").join(",") + ")");
         values = args[0].flat();
       } else if (/INSERT INTO account_owned_records/.test(sql)) {
-        sql = sql.replace(
-          "VALUES ?",
-          "VALUES " + args[0].map(() => "(?,?,?,?)").join(","),
-        );
+        sql = sql.replace("VALUES ?", "VALUES " + args[0].map(() => "(?,?,?,?)").join(","));
         values = args[0].flat();
       }
       values = values.map((v) => (v instanceof Date ? v.toISOString() : v));
@@ -101,11 +92,7 @@ function fixture() {
     traceId: "new-trace",
     actorId: id(106),
   };
-  const service = new MySqlEvidencePersistence(
-    {},
-    "unused-no-files-written",
-    1024,
-  );
+  const service = new MySqlEvidencePersistence({}, "unused-no-files-written", 1024);
   f.removeTasks();
   f.insert("collection_tasks", { id: value.taskId, account_id: ids.account });
   f.insert("collection_subqueries", {
@@ -137,16 +124,11 @@ test("native dedupe/version SQL survives deleted capture task and creates the ne
   const f = fixture();
   try {
     assert.equal(
-      f.sql.prepare("SELECT collection_task_id FROM raw_evidence").get()
-        .collection_task_id,
+      f.sql.prepare("SELECT collection_task_id FROM raw_evidence").get().collection_task_id,
       null,
     );
-    const before = JSON.stringify(
-      f.sql.prepare("SELECT * FROM raw_evidence").all(),
-    );
-    const asset = JSON.stringify(
-      f.sql.prepare("SELECT * FROM file_assets").all(),
-    );
+    const before = JSON.stringify(f.sql.prepare("SELECT * FROM raw_evidence").all());
+    const asset = JSON.stringify(f.sql.prepare("SELECT * FROM file_assets").all());
     const existing = await f.find();
     assert.equal(existing.evidence_id, ids.evidence);
     assert.equal((await f.version()).record_id, ids.normalized);
@@ -156,38 +138,21 @@ test("native dedupe/version SQL survives deleted capture task and creates the ne
       deduplicated: true,
       content_changed: false,
     });
-    const link = f.sql
-      .prepare("SELECT * FROM collection_task_evidence_links")
-      .get();
+    const link = f.sql.prepare("SELECT * FROM collection_task_evidence_links").get();
     assert.equal(link.collection_task_id, f.value.taskId);
     assert.equal(link.collection_subquery_id, f.value.subqueryId);
     assert.equal(link.raw_evidence_id, ids.evidence);
     assert.equal(link.normalized_record_id, ids.normalized);
     assert.equal(link.request_id, "new-request");
     assert.equal(
-      f.sql
-        .prepare(
-          "SELECT account_id FROM account_owned_records WHERE source_id=?",
-        )
-        .get(link.id).account_id,
+      f.sql.prepare("SELECT account_id FROM account_owned_records WHERE source_id=?").get(link.id)
+        .account_id,
       ids.account,
     );
-    assert.equal(
-      f.sql.prepare("SELECT COUNT(*) n FROM evidence_data_events").get().n,
-      1,
-    );
-    assert.equal(
-      f.sql.prepare("SELECT COUNT(*) n FROM evidence_data_outbox").get().n,
-      1,
-    );
-    assert.equal(
-      JSON.stringify(f.sql.prepare("SELECT * FROM raw_evidence").all()),
-      before,
-    );
-    assert.equal(
-      JSON.stringify(f.sql.prepare("SELECT * FROM file_assets").all()),
-      asset,
-    );
+    assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evidence_data_events").get().n, 1);
+    assert.equal(f.sql.prepare("SELECT COUNT(*) n FROM evidence_data_outbox").get().n, 1);
+    assert.equal(JSON.stringify(f.sql.prepare("SELECT * FROM raw_evidence").all()), before);
+    assert.equal(JSON.stringify(f.sql.prepare("SELECT * FROM file_assets").all()), asset);
     assert.equal(
       f.calls.some((s) => s.includes("JOIN collection_tasks")),
       false,
@@ -202,20 +167,11 @@ for (const [name, sql] of [
     "historical chain",
     `UPDATE raw_evidence SET history_chain=X'${"01".repeat(32)}'; UPDATE normalized_records SET history_chain=X'${"01".repeat(32)}'`,
   ],
-  [
-    "normalized foreign chain",
-    `UPDATE normalized_records SET history_chain=X'${"01".repeat(32)}'`,
-  ],
+  ["normalized foreign chain", `UPDATE normalized_records SET history_chain=X'${"01".repeat(32)}'`],
   ["raw foreign account", `UPDATE raw_evidence SET account_id='${ids.other}'`],
-  [
-    "normalized foreign account",
-    `UPDATE normalized_records SET account_id='${ids.other}'`,
-  ],
+  ["normalized foreign account", `UPDATE normalized_records SET account_id='${ids.other}'`],
   ["raw foreign provider", `UPDATE raw_evidence SET provider_id='${id(99)}'`],
-  [
-    "normalized foreign provider",
-    `UPDATE normalized_records SET provider_id='${id(99)}'`,
-  ],
+  ["normalized foreign provider", `UPDATE normalized_records SET provider_id='${id(99)}'`],
 ])
   test(`native current-chain lookup refuses ${name} after task removal`, async () => {
     const f = fixture();
@@ -233,10 +189,7 @@ for (const [name, sql] of [
     "raw ownership",
     `UPDATE account_owned_records SET account_id='${ids.other}' WHERE source_table='raw_evidence'`,
   ],
-  [
-    "record ownership",
-    `DELETE FROM account_owned_records WHERE source_table='normalized_records'`,
-  ],
+  ["record ownership", `DELETE FROM account_owned_records WHERE source_table='normalized_records'`],
   [
     "asset ledger",
     `UPDATE account_owned_records SET account_id='${ids.other}' WHERE source_table='file_assets'`,
@@ -256,10 +209,7 @@ for (const [name, sql] of [
         "evidence_data_events",
         "evidence_data_outbox",
       ])
-        assert.equal(
-          f.sql.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,
-          0,
-        );
+        assert.equal(f.sql.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n, 0);
     } finally {
       f.close();
     }
@@ -277,19 +227,16 @@ test("different wrapper bytes retain original evidence and audit both hashes; ch
     f.value.normalizedPayload = { title: "original" };
     assert.equal((await f.link(existing)).content_changed, true);
     const payload = JSON.parse(
-      f.sql.prepare("SELECT payload_json FROM evidence_data_events").get()
-        .payload_json,
+      f.sql.prepare("SELECT payload_json FROM evidence_data_events").get().payload_json,
     );
     assert.equal(payload.existing_content_sha256, digest);
     assert.equal(payload.observed_content_sha256, f.value.contentHash);
     assert.equal(
-      f.sql.prepare("SELECT content_sha256 FROM raw_evidence").get()
-        .content_sha256,
+      f.sql.prepare("SELECT content_sha256 FROM raw_evidence").get().content_sha256,
       digest,
     );
     assert.equal(
-      f.sql.prepare("SELECT content_sha256 FROM file_assets").get()
-        .content_sha256,
+      f.sql.prepare("SELECT content_sha256 FROM file_assets").get().content_sha256,
       digest,
     );
   } finally {
