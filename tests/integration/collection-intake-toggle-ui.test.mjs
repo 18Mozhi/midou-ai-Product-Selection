@@ -26,7 +26,9 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
   try {
     const bundle = await build({
       stdin: {
-        contents: `import {createApp,h} from 'vue';import {createRouter,createWebHistory,useRoute} from 'vue-router';import C from './apps/web/src/components/CollectionRuntimeSurface.vue';import P from './apps/web/src/components/ProviderRuntimeSurface.vue';import './apps/web/src/provider-runtime-navigation.css';const r=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{template:'<div/>'}}]});await r.push('/platform-admin/collection/overview');await r.isReady();createApp({setup(){const route=useRoute();return()=>h(route.path==='/platform-admin/credentials'?P:C,{apiBaseUrl:location.origin+'/api/v1',routePath:route.path,capabilities:['platform:superadmin'],accountRehearsal:true});}}).use(r).mount('#app');`,
+        contents:
+          `import {createApp,h} from 'vue';import {createRouter,createWebHistory,useRoute} from 'vue-router';import C from './apps/web/src/components/CollectionRuntimeSurface.vue';import P from './apps/web/src/components/ProviderRuntimeSurface.vue';import './apps/web/src/provider-runtime-navigation.css';` +
+          `const r=createRouter({history:createWebHistory(),routes:[{path:'/:pathMatch(.*)*',component:{template:'<div/>'}}]});await r.push('/platform-admin/collection/overview');await r.isReady();createApp({setup(){const route=useRoute();return()=>h(route.path==='/platform-admin/credentials'?P:C,{apiBaseUrl:location.origin+'/api/v1',routePath:route.path,capabilities:['platform:superadmin'],accountRehearsal:true});}}).use(r).mount('#app');`,
         resolveDir: resolve("."),
         loader: "ts",
       },

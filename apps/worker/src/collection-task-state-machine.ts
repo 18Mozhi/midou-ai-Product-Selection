@@ -53,7 +53,9 @@ export function modelConnectivityAdmission(
   probe: () => Promise<boolean>,
   clock: () => number = Date.now,
 ) {
-  let reachable = false, pending = false, nextCheck = -Infinity;
+  let reachable = false,
+    pending = false,
+    nextCheck = -Infinity;
   return () => {
     const now = clock();
     if (!pending && now >= nextCheck) {
@@ -61,10 +63,19 @@ export function modelConnectivityAdmission(
       reachable = false;
       nextCheck = now + 60_000;
       // Do not wait for networking inside the collection transaction or claim fence.
-      void Promise.resolve().then(probe).then(
-        (ok) => { reachable = ok === true; },
-        () => { reachable = false; },
-      ).finally(() => { pending = false; });
+      void Promise.resolve()
+        .then(probe)
+        .then(
+          (ok) => {
+            reachable = ok === true;
+          },
+          () => {
+            reachable = false;
+          },
+        )
+        .finally(() => {
+          pending = false;
+        });
     }
     return reachable;
   };
@@ -75,22 +86,27 @@ function productionModelAdmission(): () => boolean {
   const endpoint = new URL(loadRuntimeConfig().ai.baseUrl);
   const host = endpoint.hostname.replace(/^\[|\]$/g, "");
   const port = Number(endpoint.port) || (endpoint.protocol === "https:" ? 443 : 80);
-  return modelConnectivityAdmission(() => new Promise<boolean>((resolve) => {
-    const socket = createConnection({ host, port });
-    const finish = (ok: boolean) => { clearTimeout(deadline); socket.destroy(); resolve(ok); };
-    const deadline = setTimeout(() => finish(false), 1500);
-    socket.once("error", () => finish(false));
-    socket.once("connect", () => finish(true));
-  }));
+  return modelConnectivityAdmission(
+    () =>
+      new Promise<boolean>((resolve) => {
+        const socket = createConnection({ host, port });
+        const finish = (ok: boolean) => {
+          clearTimeout(deadline);
+          socket.destroy();
+          resolve(ok);
+        };
+        const deadline = setTimeout(() => finish(false), 1500);
+        socket.once("error", () => finish(false));
+        socket.once("connect", () => finish(true));
+      }),
+  );
 }
 const nativeSubqueryOwnershipSql =
   " AND NOT EXISTS (SELECT 1 FROM collection_subqueries q " +
   "LEFT JOIN account_owned_records a ON a.source_table='collection_subqueries' AND a.source_id=q.id " +
   "WHERE q.task_id=collection_tasks.id AND NOT (a.account_id<=>collection_tasks.account_id))";
 const activeNativeLeaseSql = (task: ClaimedCollectionTask) =>
-  task.nativeAccountScope
-    ? " AND account_id=? AND attempt_count=? AND lease_expires_at>?"
-    : "";
+  task.nativeAccountScope ? " AND account_id=? AND attempt_count=? AND lease_expires_at>?" : "";
 const activeNativeLeaseArgs = (task: ClaimedCollectionTask, clock: () => Date) => {
   if (!task.nativeAccountScope) return [];
   if (!task.accountId) throw new Error("collection_task_lease_invalid");
@@ -519,7 +535,13 @@ export class MySqlCollectionTaskWorkerRepository {
           "AND status IN ('leased','running','parsing','validating') ",
           "AND lease_token_hash=UNHEX(?)",
         ) + activeNativeLeaseSql(task),
-        [expires, now, task.id, hash(task.leaseToken), ...activeNativeLeaseArgs(task, this.leaseClock)],
+        [
+          expires,
+          now,
+          task.id,
+          hash(task.leaseToken),
+          ...activeNativeLeaseArgs(task, this.leaseClock),
+        ],
       );
     if (result.affectedRows !== 1) throw new Error("collection_task_lease_invalid");
     await this.pool.query(

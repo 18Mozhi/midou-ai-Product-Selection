@@ -201,8 +201,11 @@ class GateTests(unittest.TestCase):
         )
         compile(coordinated, "coordinated_release", "exec")
         self.assertEqual(
-            set(local["SOURCES"]), {"package", "install", "stage", "control", "drain", "coordinator"}
+            set(local["SOURCES"]),
+            {"package", "install", "stage", "control", "drain", "coordinator", "task_boundary"},
         )
+        self.assertEqual(local["SOURCES"]["task_boundary"], "baota-task-cleanup-boundary.py")
+        self.assertIn("class NodeOnlyTaskCleanupBoundary", coordinated)
 
     def test_formal_entry_prefers_source_gate_then_identity_and_drained_crawler_before_upload(self):
         scripts = ROOT / "scripts"

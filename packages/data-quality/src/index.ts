@@ -87,9 +87,10 @@ export function validateEvidenceInput(
 ) {
   // Native collection callers have no legacy organization/workspace; the caller
   // must still validate the live task lease and sealed owner before persistence.
-  const validScope = accountScope !== undefined
-    ? typeof accountScope.accountId === "string" && safe.test(accountScope.accountId)
-    : safe.test(input.organizationId) && safe.test(input.workspaceId);
+  const validScope =
+    accountScope !== undefined
+      ? typeof accountScope.accountId === "string" && safe.test(accountScope.accountId)
+      : safe.test(input.organizationId) && safe.test(input.workspaceId);
   if (
     !validScope ||
     !safe.test(input.taskId) ||
