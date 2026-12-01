@@ -10508,12 +10508,14 @@
     "sourceFiles": [
       "scripts/lib/account-runtime-ownership.mjs",
       "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/baota-account-release-coordinator.py",
       "apps/api/src/collection-intake-control.ts",
       "apps/worker/src/evidence-persistence.ts"
     ],
     "testFiles": [
       "tests/unit/account-runtime-ownership.test.mjs",
       "tests/unit/task-cleanup-node-only-session.test.mjs",
+      "tests/unit/test_baota_account_task_cleanup_session.py",
       "tests/unit/collection-intake-shutdown.test.mjs",
       "tests/unit/collection-evidence-account-owner.test.mjs"
     ],
