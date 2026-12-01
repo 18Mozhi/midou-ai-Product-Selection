@@ -13,6 +13,7 @@ const adapter =
 export const readTaskCleanupNodeBoundary=async db=>{db.probes.push(db);return structuredClone(db.observed);};
 export const compileAccountRetirementProduction=async()=>({plan:{approved:true}});
 export const verifyInstalledAccountRuntime=async(db,plan,count)=>{db.receipts++;if(!plan.approved||count!=='20440')throw Error('receipt mismatch');};
+export const verifyAccountRuntimeOwnership=async(db,run,{assertWritersStopped})=>{await assertWritersStopped();db.ownershipChecks=(db.ownershipChecks??0)+1;if(run!=='00000000-0000-4000-8000-000000000002')throw Error('run mismatch');return {status:db.failOwnership?'blocked':'runtime_ownership_verified'};};
 export const runTaskCompatibility=async(db,opts)=>{await opts.assertWritersStopped();db.actions.push(opts.mode??'verify');if(db.failApply&&opts.mode==='apply')throw Error(typeof db.failApply==='string'?db.failApply:'uncertain DDL');return {status:opts.mode==='apply'?'compatibility_verified':'verified_pristine_only'};};
 export const assertTaskHistoryCompatibilityInstalled=async db=>{db.schemas++;};
 export const runCollectionTaskHistoryPurge=async(db,opts)=>{await opts.assertWritersStopped();db.actions.push(opts.mode??'retained');if(opts.mode==='purge'){db.purged=true;return {verification:{status:'matched',execution_tables_empty:9},after:{digest:db.digest,remaining:0}};}return {status:'verified_only',snapshot:{digest:db.digest,remaining:db.purged?(db.regrown?1:0):5}};};
@@ -24,6 +25,7 @@ const substituted = new Set([
   "./task-cleanup-node-only-probe.mjs",
   "./plan-account-retirement-production.mjs",
   "./serve-account-production-evidence-suffix.mjs",
+  "./lib/account-runtime-ownership.mjs",
   "./lib/task-compatibility-runner.mjs",
   "./lib/collection-task-history-purge.mjs",
   "./lib/task-cleanup-preservation.mjs",
@@ -110,6 +112,8 @@ function fixture() {
       if (sql.includes("IS_USED_LOCK("))
         return [[{ locked: 1, other_sessions: this.otherSessions ?? 0 }]];
       if (sql.includes("RELEASE_LOCK(")) return [[{ released: 1 }]];
+      if (sql.startsWith("SELECT source_run_id FROM account_ownership_cutover"))
+        return [[{ source_run_id: "00000000-0000-4000-8000-000000000002" }]];
       throw Error("unexpected SQL");
     },
   };
@@ -120,6 +124,19 @@ async function* commands(...actions) {
 }
 const serve = (f, stream, policy) =>
   serveTaskCleanupSession(f.db, stream, (x) => f.sent.push(x), f.options, policy);
+
+test("unexplained runtime ownership blocks before fenced handshake, DDL or purge", async () => {
+  const f = fixture();
+  f.db.failOwnership = true;
+  await assert.rejects(
+    serve(f, commands("verify_pristine", "apply_compatibility")),
+    /runtime_ownership_unverified/,
+  );
+  assert.equal(f.db.ownershipChecks, 1);
+  assert.deepEqual(f.db.actions, []);
+  assert.deepEqual(f.sent, []);
+  assert.ok(f.db.queries.some((q) => q.sql.includes("RELEASE_LOCK(")));
+});
 
 test("same held connection verifies pristine state and releases original production lock", async () => {
   const f = fixture();

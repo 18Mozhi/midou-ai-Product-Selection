@@ -82,17 +82,41 @@ export async function disableCollectionIntake(
         "UPDATE trend_monitoring_rules SET status='paused',version=version+1,updated_at=? WHERE status='enabled'",
         [now],
       );
-      const [events] = await c.query<ResultSetHeader>(
-        "INSERT INTO collection_task_events(id,task_id,event_type,from_status,to_status,actor_type,actor_id,request_id,trace_id,metadata_json,occurred_at) " +
-          "SELECT UUID(),id,'collection.task.cancelled',status,'cancelled','user',?,?,?,?,? FROM collection_tasks WHERE status IN ('scheduled','queued')",
-        [
-          input.actorId,
-          input.requestId,
-          input.traceId,
-          JSON.stringify({ reason: input.reason, operation_id: input.operationId }),
-          now,
-        ],
-      );
+      let eventsAffected = 0;
+      for (let offset = 0; offset < pending.length; offset += 250) {
+        const rows = pending
+          .slice(offset, offset + 250)
+          .map((task) => [
+            randomUUID(),
+            task.id,
+            "collection.task.cancelled",
+            task.status,
+            "cancelled",
+            "user",
+            input.actorId,
+            input.requestId,
+            input.traceId,
+            JSON.stringify({ reason: input.reason, operation_id: input.operationId }),
+            now,
+          ]);
+        const [events] = await c.query<ResultSetHeader>(
+          "INSERT INTO collection_task_events(id,task_id,event_type,from_status,to_status,actor_type,actor_id,request_id,trace_id,metadata_json,occurred_at) VALUES ?",
+          [rows],
+        );
+        const [owners] = await c.query<ResultSetHeader>(
+          "INSERT INTO account_owned_records (source_table,source_id,account_id,reason) " +
+            "SELECT 'collection_task_events',e.id,o.account_id,o.reason FROM collection_task_events e " +
+            "JOIN collection_tasks t ON t.id=e.task_id JOIN account_owned_records o " +
+            "ON o.source_table='collection_tasks' AND o.source_id=t.id AND o.account_id=t.account_id " +
+            "JOIN account_ownership_cutover cut ON cut.slot='current' AND cut.contract_version=25 " +
+            "WHERE e.id IN (?) AND (o.reason='exclusive_owner' OR " +
+            "(o.reason IN ('shared','unassigned') AND o.account_id=cut.primary_account_id))",
+          [rows.map((row) => row[0])],
+        );
+        if (events.affectedRows !== rows.length || owners.affectedRows !== rows.length)
+          throw new Error("collection_intake_event_owner_mismatch");
+        eventsAffected += events.affectedRows;
+      }
       const [cancelled] = await c.query<ResultSetHeader>(
         "UPDATE collection_tasks SET status='cancelled',finished_at=?,updated_at=?,version=version+1 WHERE status IN ('scheduled','queued')",
         [now, now],
@@ -101,7 +125,7 @@ export async function disableCollectionIntake(
         scheduleUpdate.affectedRows !== schedules.length ||
         ruleUpdate.affectedRows !== rules.length ||
         cancelled.affectedRows !== pending.length ||
-        events.affectedRows !== pending.length
+        eventsAffected !== pending.length
       )
         throw new Error("collection_intake_change_count_mismatch");
       const receipt = {

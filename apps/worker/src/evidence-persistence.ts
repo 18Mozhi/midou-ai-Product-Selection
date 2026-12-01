@@ -490,7 +490,7 @@ export class MySqlEvidencePersistence {
           now,
         ],
       );
-      await this.event(
+      const browserEventId = await this.event(
         connection,
         value,
         "browser_evidence.persisted",
@@ -504,7 +504,7 @@ export class MySqlEvidencePersistence {
         },
         now,
       );
-      await this.outbox(
+      const browserOutboxId = await this.outbox(
         connection,
         value,
         "browser_evidence.persisted",
@@ -513,6 +513,10 @@ export class MySqlEvidencePersistence {
         { artifact_id: artifactId, kind: value.kind, browser_job_id: value.browserJobId },
         now,
       );
+      await this.registerEvidenceOwners(connection, ownership?.owner, [
+        ["evidence_data_events", browserEventId],
+        ["evidence_data_outbox", browserOutboxId],
+      ]);
       await connection.commit();
       target = null;
       return { artifact_id: artifactId, deduplicated: false };

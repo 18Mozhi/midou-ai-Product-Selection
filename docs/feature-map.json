@@ -10503,5 +10503,23 @@
       "docs/runbooks/task-cleanup-node-package.md"
     ],
     "contract": "Actual only-Node producer/strict scope+hash verifier/stage/explicit fixed-host SSH entry wired to approved coordinator,clean pushedmain source and Node-only build,canonicalUTF8LF.Closed typed operation and independent approval,exact live whole-backend delta before upload,noFrontend/Python or dependency/runtimeenv writes.Only compiledjs/dts,mjs and3observed publicassets.Exclusive candidate/upload cleanup only after verified Node runtime,full owner/inode/hash/mount/accounting checks;never audit/runtime/baseline removal.Real readonly1018file hash sample,540CRLF-only raw metadata differences and3publicassets;dirty/cached pathshape inspection notdeployable.No upload/restart/DDL/purge or grant/preflight issuance;real clean candidate/MySQLpreflight and all6productionacceptance pending."
+  },
+  "accountRuntimeOwnershipPreflight20261201": {
+    "sourceFiles": [
+      "scripts/lib/account-runtime-ownership.mjs",
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "apps/api/src/collection-intake-control.ts",
+      "apps/worker/src/evidence-persistence.ts"
+    ],
+    "testFiles": [
+      "tests/unit/account-runtime-ownership.test.mjs",
+      "tests/unit/task-cleanup-node-only-session.test.mjs",
+      "tests/unit/collection-intake-shutdown.test.mjs",
+      "tests/unit/collection-evidence-account-owner.test.mjs"
+    ],
+    "docs": [
+      "docs/runbooks/account-runtime-ownership.md"
+    ],
+    "contract": "Keep the original immutable cutover audit unchanged. Under actual same-connection production lock and stopped-writer fence, independently reconcile sealed history plus all native ledger growth and verify each new account/parent/provider/current-history chain before the cleanup session handshake. Unknown tables, unexplained historical errors or invalid native ownership refuse before DDL/purge. Read-only, no account adoption or seal/data mutation, no public API/Python/1688/concurrency changes. Local tests are not production acceptance."
   }
 }
