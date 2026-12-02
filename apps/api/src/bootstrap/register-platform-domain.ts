@@ -1,3 +1,6 @@
+import { MySqlAuditRepository } from "../mysql-audit-repository.js";
+import { AiProviderSettingsStore, aiProviderSettingsFile } from "@scoutops/credentials";
+import { registerAiProviderRoutes } from "../ai-provider-routes.js";
 import type { PasswordHasher } from "@scoutops/auth";
 import { CollectionConsoleService } from "../collection-console-service.js";
 import { registerCollectionConsoleRoutes } from "../collection-console-routes.js";
@@ -26,6 +29,16 @@ interface PlatformDomainContext extends ApiDomainContext {
 export function registerPlatformDomainRoutes(context: PlatformDomainContext) {
   const common = commonDomainOptions(context);
   const accountOnly = context.accountReadRehearsal;
+  registerAiProviderRoutes(context.app, {
+    ...common,
+    audit: new MySqlAuditRepository(context.pool),
+    store: new AiProviderSettingsStore(
+      aiProviderSettingsFile(),
+      context.config.security.credentialsMasterKey,
+      context.config.security.credentialsMasterKeyVersion,
+      { ...context.config.ai, provider: "环境配置" },
+    ),
+  });
   registerPlatformDashboardRoutes(context.app, {
     service: new PlatformDashboardService(
       new MySqlPlatformDashboardRepository(

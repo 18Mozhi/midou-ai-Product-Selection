@@ -6069,6 +6069,38 @@
       "status": "verified",
       "statusDetail": "module_verified"
     },
+    "adminAiProviderSettings": {
+      "module": "M04-07",
+      "entrypoints": [
+        "../apps/web/src/components/AiProviderSettings.vue",
+        "../apps/api/src/ai-provider-routes.ts",
+        "../packages/credentials/src/ai-provider-settings.ts",
+        "../packages/credentials/src/ai-provider-transport.ts",
+        "../apps/worker/src/configured-ai-provider.ts"
+      ],
+      "routes": [
+        "/platform-admin/credentials?section=ai",
+        "/api/v1/platform/ai-provider-settings",
+        "/api/v1/platform/ai-provider-settings/check"
+      ],
+      "permission": "platform:superadmin; write requires same-origin session",
+      "configuration": [
+        "AI_PROVIDER_SETTINGS_FILE",
+        "AI_BASE_URL",
+        "AI_MODEL",
+        "AI_API_KEY",
+        "AI_TIMEOUT_MS",
+        "CREDENTIALS_MASTER_KEY",
+        "CREDENTIALS_MASTER_KEY_VERSION"
+      ],
+      "runtimeBoundary": "Encrypted protected config override; environment fallback only when absent; version conflict never overwrites; new jobs snapshot provider/model/key together; no concurrency retry or automatic replay change",
+      "verification": [
+        "../tests/unit/admin-ai-provider-settings.test.mjs",
+        "../tests/e2e/admin-ai-provider-settings.spec.ts"
+      ],
+      "status": "implemented",
+      "statusDetail": "local verification only; production release and real provider inference remain unaccepted"
+    },
     "aiAssistedAnalysis": {
       "module": "M04-07",
       "entrypoints": [

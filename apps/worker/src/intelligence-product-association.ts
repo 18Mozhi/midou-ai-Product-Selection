@@ -24,6 +24,7 @@ export type IntelligenceProductAssociation = {
 export type IntelligenceInput = { source_ref: string; title: string; summary: string };
 export type ProductCandidate = { source_ref: string; asin: string; title: string };
 export interface IntelligenceProductClassifier {
+  snapshot?(): IntelligenceProductClassifier;
   readonly model: string;
   associate(input: IntelligenceInput): Promise<IntelligenceProductAssociation>;
   selectPrimary(

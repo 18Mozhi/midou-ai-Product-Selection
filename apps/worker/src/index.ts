@@ -14,8 +14,12 @@ import {
   createProviderSourceFetch,
 } from "@scoutops/provider-sources";
 import { createRedisConnection, ScopedRedisStore } from "@scoutops/redis";
-import { MySqlAiAnalysisWorker, OpenAiCompatibleAnalysisAdapter } from "./ai-analysis-worker.js";
-import { createIntelligenceProductClassifier } from "./intelligence-product-association.js";
+import { MySqlAiAnalysisWorker } from "./ai-analysis-worker.js";
+import {
+  configuredAiStore,
+  configuredIntelligenceClassifier,
+  configuredAnalysisAdapter,
+} from "./configured-ai-provider.js";
 import { MySqlCompetitorTitleClassification } from "./competitor-title-classification.js";
 import { ApprovalEscalationWorker } from "./approval-escalation-worker.js";
 import {
@@ -105,9 +109,9 @@ const executor = new ProviderSourceExecutor(
   ),
   new MySqlCompetitorTitleClassification(
     pool,
-    createIntelligenceProductClassifier(
-      config.ai,
-      Math.min(config.ai.timeoutMs, config.collectionTasks.leaseSeconds * 500, 60_000),
+    configuredIntelligenceClassifier(
+      configuredAiStore(config),
+      Math.min(config.collectionTasks.leaseSeconds * 500, 60_000),
     ),
     config.identity.workerId,
   ),
@@ -118,7 +122,12 @@ const trendProjection = new MySqlTrendProjectionWorker(
   config.identity.workerId,
   Math.max(config.trends.projectionLeaseSeconds, Math.ceil(config.ai.timeoutMs / 1000) + 30),
   () => new Date(),
-  createIntelligenceProductClassifier(config.ai, config.ai.timeoutMs),
+  configuredIntelligenceClassifier(
+    configuredAiStore(config),
+    (Math.max(config.trends.projectionLeaseSeconds, Math.ceil(config.ai.timeoutMs / 1000) + 30) -
+      30) *
+      1000,
+  ),
   config.competitorMonitor.refreshIntervalSeconds,
   config.automaticSources.queueBacklogLimit,
 );
@@ -152,12 +161,7 @@ const aiAnalysis = new MySqlAiAnalysisWorker(
   config.identity.workerId,
   config.ai.leaseSeconds,
   config.ai.retryLimit,
-  new OpenAiCompatibleAnalysisAdapter(
-    config.ai.model,
-    config.ai.baseUrl,
-    config.ai.apiKey,
-    config.ai.timeoutMs,
-  ),
+  configuredAnalysisAdapter(configuredAiStore(config), config.ai.leaseSeconds * 500),
 );
 const approvalEscalation = new ApprovalEscalationWorker(
   pool,
@@ -216,9 +220,9 @@ const automaticSelectionEvaluation = new MySqlAutomaticSelectionEvaluationWorker
   config.automaticSources.systemActorId,
   config.automaticSelection.leaseSeconds,
   undefined,
-  createIntelligenceProductClassifier(
-    config.ai,
-    Math.min(config.ai.timeoutMs, config.automaticSelection.leaseSeconds * 500),
+  configuredIntelligenceClassifier(
+    configuredAiStore(config),
+    config.automaticSelection.leaseSeconds * 500,
   ),
 );
 const coreCollectionProjection = new CoreCollectionProjectionWorker(

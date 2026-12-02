@@ -7,6 +7,7 @@ export type AiAssistOutput = {
   missing_fields: Array<{ field: string; reason: string; source_refs: string[] }>;
 };
 export interface AiAnalysisAdapter {
+  snapshot?(): AiAnalysisAdapter;
   model: string;
   analyze(snapshot: unknown): Promise<{ output: unknown; providerRequestId: string | null }>;
 }
@@ -76,12 +77,14 @@ export class OpenAiCompatibleAnalysisAdapter implements AiAnalysisAdapter {
     private readonly baseUrl: string,
     private readonly apiKey: string,
     private readonly timeoutMs: number,
+    private readonly fetcher: typeof fetch = fetch,
   ) {}
   async analyze(snapshot: unknown) {
     const controller = new AbortController(),
       timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
-      const response = await fetch(`${this.baseUrl}/chat/completions`, {
+      const response = await this.fetcher(`${this.baseUrl}/chat/completions`, {
+        redirect: "error",
         method: "POST",
         signal: controller.signal,
         headers: {
@@ -161,7 +164,8 @@ export class MySqlAiAnalysisWorker {
     const job = await this.claim();
     if (!job) return { status: "idle" as const };
     try {
-      const generated = await this.adapter.analyze(job.snapshot),
+      const adapter = this.adapter.snapshot?.() ?? this.adapter;
+      const generated = await adapter.analyze(job.snapshot),
         allowed = new Set<string>(
           Array.isArray((job.snapshot as any)?.source_refs)
             ? (job.snapshot as any).source_refs
@@ -172,7 +176,7 @@ export class MySqlAiAnalysisWorker {
         status: "succeeded" as const,
         job_id: job.id,
         opportunity_id: job.opportunity,
-        ...(await this.complete(job, generated)),
+        ...(await this.complete(job, generated, adapter.model)),
       };
     } catch (e) {
       const x =
@@ -240,7 +244,11 @@ export class MySqlAiAnalysisWorker {
       c.release();
     }
   }
-  private async complete(j: Job, g: { output: unknown; providerRequestId: string | null }) {
+  private async complete(
+    j: Job,
+    g: { output: unknown; providerRequestId: string | null },
+    model: string,
+  ) {
     const c = await this.pool.getConnection(),
       now = this.now(),
       resultId = randomUUID(),
@@ -256,7 +264,7 @@ export class MySqlAiAnalysisWorker {
           j.id,
           j.opportunity,
           JSON.stringify(g.output),
-          this.adapter.model,
+          model,
           g.providerRequestId,
           now,
         ],

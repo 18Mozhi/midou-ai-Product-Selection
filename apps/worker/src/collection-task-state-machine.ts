@@ -1,3 +1,5 @@
+import { resolveAiEndpoint } from "@scoutops/credentials";
+import { configuredAiStore } from "./configured-ai-provider.js";
 import {
   appendCrawlerSchedulerLease,
   collectionTaskScope,
@@ -83,23 +85,41 @@ export function modelConnectivityAdmission(
 
 function productionModelAdmission(): () => boolean {
   if (process.env.NODE_ENV !== "production") return () => true;
-  const endpoint = new URL(loadRuntimeConfig().ai.baseUrl);
-  const host = endpoint.hostname.replace(/^\[|\]$/g, "");
-  const port = Number(endpoint.port) || (endpoint.protocol === "https:" ? 443 : 80);
-  return modelConnectivityAdmission(
-    () =>
-      new Promise<boolean>((resolve) => {
-        const socket = createConnection({ host, port });
-        const finish = (ok: boolean) => {
-          clearTimeout(deadline);
-          socket.destroy();
-          resolve(ok);
-        };
-        const deadline = setTimeout(() => finish(false), 1500);
-        socket.once("error", () => finish(false));
-        socket.once("connect", () => finish(true));
-      }),
-  );
+  const store = configuredAiStore(loadRuntimeConfig());
+  let current = "";
+  let admission = () => false;
+  return () => {
+    try {
+      const config = store.read();
+      const identity = `${config.source}:${config.version}:${config.baseUrl}:${config.model}`;
+      if (identity !== current) {
+        const endpoint = new URL(config.baseUrl);
+        const host = endpoint.hostname.replace(/^\[|\]$/g, "");
+        const port = Number(endpoint.port) || (endpoint.protocol === "https:" ? 443 : 80);
+        admission = modelConnectivityAdmission(async () => {
+          const address =
+            config.source === "administrator" ? (await resolveAiEndpoint(endpoint)).address : host;
+          return new Promise<boolean>((resolve) => {
+            const socket = createConnection({ host: address, port });
+            const finish = (ok: boolean) => {
+              clearTimeout(deadline);
+              socket.destroy();
+              resolve(ok);
+            };
+            const deadline = setTimeout(() => finish(false), 1500);
+            socket.once("error", () => finish(false));
+            socket.once("connect", () => finish(true));
+          });
+        });
+        current = identity;
+      }
+      return admission();
+    } catch {
+      current = "";
+      admission = () => false;
+      return false;
+    }
+  };
 }
 const nativeSubqueryOwnershipSql =
   " AND NOT EXISTS (SELECT 1 FROM collection_subqueries q " +

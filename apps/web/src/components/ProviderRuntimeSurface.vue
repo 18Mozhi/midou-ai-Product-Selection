@@ -6,9 +6,11 @@ import CollectionNavigation from "./CollectionNavigation.vue";
 const Alibaba1688AcceptanceCenter = defineAsyncComponent(
   () => import("./Alibaba1688AcceptanceCenter.vue"),
 );
+const AiProviderSettings = defineAsyncComponent(() => import("./AiProviderSettings.vue"));
 const CredentialAssetCenter = defineAsyncComponent(() => import("./CredentialAssetCenter.vue"));
 const Source1688Operations = defineAsyncComponent(() => import("./Source1688Operations.vue"));
 const route = useRoute(),
+  selectedAi = computed(() => route.query.section === "ai"),
   selected1688 = computed(() => route.query.provider_code === "1688_search");
 const ProviderAdapterCenter = defineAsyncComponent(() => import("./ProviderAdapterCenter.vue"));
 const ProviderRegistry = defineAsyncComponent(() => import("./ProviderRegistry.vue"));
@@ -21,10 +23,10 @@ defineProps<{ apiBaseUrl: string; routePath: string; capabilities: string[] }>()
   <section class="provider-runtime-surface">
     <CollectionNavigation :route-path="routePath" :capabilities="capabilities" />
     <section v-if="routePath === '/platform-admin/credentials'">
-      <nav class="provider-runtime-tabs" aria-label="选择 Cookie 来源">
+      <nav class="provider-runtime-tabs" aria-label="选择 Cookie 或 AI 配置">
         <RouterLink
           to="/platform-admin/credentials?provider_code=amazon_product"
-          :aria-current="!selected1688 ? 'page' : undefined"
+          :aria-current="!selected1688 && !selectedAi ? 'page' : undefined"
           >Amazon Cookie</RouterLink
         >
         <RouterLink
@@ -32,9 +34,20 @@ defineProps<{ apiBaseUrl: string; routePath: string; capabilities: string[] }>()
           :aria-current="selected1688 ? 'page' : undefined"
           >1688 Cookie</RouterLink
         >
+        <RouterLink
+          v-if="capabilities.includes('platform:superadmin')"
+          to="/platform-admin/credentials?section=ai"
+          :aria-current="selectedAi ? 'page' : undefined"
+          >AI 服务配置</RouterLink
+        >
       </nav>
+      <AiProviderSettings
+        v-if="selectedAi && capabilities.includes('platform:superadmin')"
+        :api-base-url="apiBaseUrl"
+      />
+      <p v-else-if="selectedAi">请由超级管理员配置 AI 服务。</p>
       <Source1688Operations
-        v-if="selected1688 && capabilities.includes('platform:superadmin')"
+        v-else-if="selected1688 && capabilities.includes('platform:superadmin')"
         :api-base-url="apiBaseUrl"
         mode="cookies"
       />
