@@ -1017,6 +1017,27 @@
       }
     },
     {
+      "path": "/platform-admin/ai-settings",
+      "name": "platform-ai-settings",
+      "title": "AI 服务配置",
+      "breadcrumb": ["平台后台", "AI 服务配置"],
+      "shell": "platform_admin",
+      "view": null,
+      "capabilities": ["platform:superadmin"],
+      "notFound": false,
+      "surface": "admin-ai-settings",
+      "cachePolicy": "none",
+      "acceptance": "protected",
+      "featureMap": {
+        "path": "/platform-admin/ai-settings",
+        "view": "AdminAiSettingsPage",
+        "domain": "admin-ai-provider-settings",
+        "status": "implemented",
+        "statusDetail": "native_admin_sidebar_and_same_shell_AI_settings_superadmin_only"
+      },
+      "navigation": { "label": "AI 服务配置", "icon": "settings", "group": "治理与安全" }
+    },
+    {
       "path": "/platform-admin/credentials",
       "name": "platform-credentials",
       "title": "Cookie 与登录",

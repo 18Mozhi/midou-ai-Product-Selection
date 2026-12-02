@@ -2,6 +2,7 @@ import type { Component } from "vue";
 import { asyncSurface } from "../ui/async-surface";
 
 const componentModules: Record<string, () => Promise<{ default: Component }>> = {
+  "./AdminAiSettingsPage.vue": () => import("./AdminAiSettingsPage.vue"),
   "./DiscoveryOverlay.vue": () => import("./DiscoveryOverlay.vue"),
   "./HomeDashboard.vue": () => import("./HomeDashboard.vue"),
   "./ApprovalWorkspace.vue": () => import("./ApprovalWorkspace.vue"),
@@ -38,6 +39,7 @@ const lazy = (name: string) => {
 export const DiscoveryOverlay = lazy("DiscoveryOverlay");
 
 export const surfaceComponents: Record<string, Component> = {
+  "admin-ai-settings": lazy("AdminAiSettingsPage"),
   "home-dashboard": lazy("HomeDashboard"),
   "approval-workspace": lazy("ApprovalWorkspace"),
   "notification-center": lazy("NotificationCenter"),

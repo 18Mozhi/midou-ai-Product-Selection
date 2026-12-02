@@ -25,3 +25,6 @@ __pycache__/
 *.pyc
 
 apps/web/dist-ai-settings/
+
+/apps/web/dist-ai-native/
+/apps/web/dist-ai-native-baseline/

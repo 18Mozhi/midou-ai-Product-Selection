@@ -2,7 +2,7 @@
 
 ## 使用
 
-超级管理员进入“Cookie 与登录”后选择“AI 服务配置”，或打开 `/platform-admin/credentials?section=ai`。
+超级管理员从平台后台侧边栏“治理与安全 → AI 服务配置”进入 `/platform-admin/ai-settings`。页面保留后台侧栏、主题、面包屑和移动导航；不需要聊天链接，也不跳到静态独立页。
 填写实际供应商名称、OpenAI 兼容 API 基础地址（包含供应商要求的 `/v1`，不包含 `/chat/completions`）、模型 ID、密钥及请求超时。
 供应商名称只用于识别；不预置、猜测接口或模型。不支持非 OpenAI 兼容协议，不自动选择备用供应商。
 确认该服务在中国境内处理业务数据且有权使用后，点击“保存并启用”。切换地址时必须重新输入新供应商密钥，或明确选择无需密钥；同地址留空保留原密钥。
@@ -46,7 +46,7 @@ Node Worker 的情报关联、竞品标题、自动选品主品及货源分类�
 状态机只替换 `productionModelAdmission` 模型连通性函数及两条必需导入，原 SQL、租约和其他字节不变；不替换调度器、队列注册表、数据库包、来源模块、Python、环境配置或全局版本号。Worker 入口只启用既有且字节已核实的维护暂停函数，并接入 AI 配置快照，不调并发。
 整包发布的严格 `available` 门禁完全保留。独立入口仅在 API、Worker、MySQL/Redis 正常且新鲜调度快照无背压、卡住、快照失败或队列熔断时，允许唯一已观察的 `trend_projection/intelligence_model_unavailable` 降级；其他异常仍拒绝。
 沿用原四次连续全零领取暂停与最终复查，只通过宝塔重启 ai选品 Node；Python 身份不变。新模块写入后若结果未知，保留本次暂停并拒绝盲目重试。
-正式当前 Vue 页面和所有旧静态资源保持原样；仅在当前 index 追加独立 Vue 入口。超级管理员登录后右下角出现“AI 服务配置”，进入同域的独立设置页；普通账号不显示入口，直接访问也不挂载表单，API 仍单独鉴权。
+最初的悬浮入口和独立页只作过渡，已被后台原生路由取代；不得继续把散列 HTML 地址当作功能入口。普通账号不显示菜单，直接访问也不挂载表单，API 仍单独鉴权。
 独立页使用内容散列静态地址，不新增 SPA 路由、Nginx 配置、依赖或服务。完整新版上线后由原生“AI 服务配置”标签替代，不将第一步当作六项改造全部验收。
 已有页面的入口资源逐字节随包核对，其他业务模块完整清单前后比对，不创建部署备份或永久 staging。临时上传及写入文件完成后删除。
 独立发布回执位于正式端 `runtime/verification/admin-ai-release-<source-sha>.json`，记录真实模块 SHA、Node/Python 身份、停写样本与仍真实的 available/degraded；不存密钥、Cookie 或业务正文。
@@ -61,3 +61,12 @@ Node Worker 的情报关联、竞品标题、自动选品主品及货源分类�
 
 维护暂停会令到期队列产生真实背压，因此 Node 安装并核对后先恢复本次 owner、验证 Worker 自然运行，再执行不豁免背压的前端健康门禁。不得把维护背压伪装成健康。
 如果 Node 已成功安装、前端尚未写入，使用 `python -B scripts/deploy-account-baota.py --ai-settings-independent --ai-settings-resume-receipt RECEIPT.json`。回执必须包含原 source SHA、17 模块原/现 SHA、全量 backend_before、原前端及 release.env SHA、Node/Python 身份、原维护 owner 与连续全零样本。续行逐项精确核对，重新全零复查后只恢复原 owner，最多等待 60 秒真实背压消退；任何真实健康异常仍阻止前端发布，不重复写入后端或重启 Node，不迁移或清理任务。恢复后的自然任务运行不是人工重放死信。
+
+## 后台原生导航修复与纯前端发布
+
+`python -B scripts/deploy-account-baota.py --ai-settings-navigation-only` 只发布管理员 AI 原生页面，不重启 Node/Python，不改变数据库、Cookie、1688、并发或自动采集状态。
+发布前先在内存重现正式前端源码 `97078d9a42fe3ad019d02c1c48f94cfb0528b32e` 的 Windows CRLF 构建输入，严格核对原入口 `index-IZmQSTm9.js`、`index-Cj7_me88.css` 及全部原构建资源与正式文件字节一致，再仅加入原生路由目录、组件注册、AI 页框架和表单去重标题及旧入口重定向五处表面。其他未验收的采集/Cookie UI 仍使用旧版源码，不随本次打包。
+权限仍是 `platform:superadmin`。正常后台菜单、同域稳定路由、面包屑、当前项高亮、刷新和浏览器历史必须通过；390px 移动菜单与普通管理员拒绝也纳入真实 Vue 构建回放。本地夹具保存不冒充真实供应商推理验收。
+新 index 不再挂载悬浮 Vue 入口；已打开旧页引用的历史散列资源不强删，避免破坏仍在使用的页面。API、运行版本与 Python 身份、全部后端文件和 release.env 散列前后保持一致；AI 离线仍按此前批准的严格 AI-only 健康条件如实降级。
+
+旧 `/platform-admin/credentials?section=ai` 兼容跳转到原生设置路由，不再进入混杂的 Cookie 页面；浏览器历史使用替换，不产生重定向循环。

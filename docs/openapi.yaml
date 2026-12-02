@@ -185,6 +185,7 @@ paths:
   /api/v1/platform/ai-provider-settings:
     get:
       summary: 超级管理员读取当前 AI 配置（密钥仅返回是否配置）
+      description: 管理入口为平台后台侧栏 AI 服务配置（/platform-admin/ai-settings）；稳定前端路由不改变本 API、权限或密钥脱敏契约。
       security: [{ HttpOnlySession: [] }]
       responses:
         "200":

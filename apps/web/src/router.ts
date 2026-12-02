@@ -26,6 +26,8 @@ const verifySessionRoute = createSessionRouteGuard(
 );
 
 router.beforeEach((to) => {
+  if (to.path === "/platform-admin/credentials" && to.query.section === "ai")
+    return { path: "/platform-admin/ai-settings", replace: true };
   if (to.path === "/settings/theme")
     return { path: "/me", query: { section: "appearance" }, replace: true };
   return verifySessionRoute(to);

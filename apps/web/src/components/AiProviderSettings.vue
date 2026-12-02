@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from "vue";
 import { ApiClientError, createApiClient } from "../api-client";
-const props = defineProps<{ apiBaseUrl: string }>();
+const props = defineProps<{ apiBaseUrl: string; embedded?: boolean }>();
 const request = createApiClient(props.apiBaseUrl);
 interface Settings {
   provider: string;
@@ -110,7 +110,7 @@ onMounted(load);
 <template>
   <section class="ai-provider-settings" :aria-busy="busy">
     <header>
-      <div>
+      <div v-if="!embedded">
         <h2>AI 服务配置</h2>
         <p>更换供应商、接口和模型。仅支持 OpenAI 兼容接口，不会启动或管理模型服务。</p>
       </div>
@@ -203,10 +203,10 @@ onMounted(load);
 <style scoped>
 .ai-provider-settings {
   padding: 20px;
-  border: 1px solid var(--border-color, #dce2ea);
+  border: 1px solid var(--so-border, #dce2ea);
   border-radius: 12px;
-  background: var(--surface, #fff);
-  color: var(--text-color, #253044);
+  background: var(--so-panel, #fff);
+  color: var(--so-text, #253044);
 }
 header {
   display: flex;
@@ -224,7 +224,7 @@ p {
   overflow-wrap: anywhere;
 }
 fieldset {
-  border: 1px solid #dce2ea;
+  border: 1px solid var(--so-border, #dce2ea);
   border-radius: 8px;
   margin: 18px 0;
   padding: 16px;
@@ -246,7 +246,10 @@ input:not([type="checkbox"]) {
   width: 100%;
   box-sizing: border-box;
   padding: 10px;
-  border: 1px solid #aab7c6;
+  min-height: 44px;
+  background: var(--so-panel-soft, #fff);
+  color: inherit;
+  border: 1px solid var(--so-border, #aab7c6);
   border-radius: 6px;
   font: inherit;
 }
@@ -257,7 +260,7 @@ small {
   display: block;
   font-weight: 400;
   line-height: 1.6;
-  color: #536378;
+  color: var(--so-text-muted, #536378);
 }
 .ai-provider-check {
   flex-direction: row;
@@ -266,13 +269,18 @@ small {
   font-weight: 400;
 }
 button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
-  border: 1px solid #aab7c6;
+  border: 1px solid var(--so-border, #aab7c6);
   border-radius: 6px;
-  background: #f4f7fb;
+  background: var(--so-panel-soft, #f4f7fb);
   color: inherit;
   cursor: pointer;
+}
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--so-primary, #1e40af);
+  outline-offset: 2px;
 }
 button:disabled {
   cursor: not-allowed;
