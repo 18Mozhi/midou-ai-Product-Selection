@@ -93,6 +93,17 @@ class AdminAiReleaseTests(unittest.TestCase):
         self.assertIn('available_status == "available"',source)
         self.assertNotIn('admin_ai',source)
 
+    def test_panel_Python_compatibility_and_cleanup_cover_module_loading_failure(self):
+        source=(ROOT/"scripts/baota-admin-ai-release.py").read_text(encoding="utf-8")
+        self.assertNotIn(".removesuffix(",source)
+        with tempfile.TemporaryDirectory(prefix="scoutops-ai-module-load-unit-") as temporary:
+            upload=Path(temporary)/"owned-upload.json";upload.write_bytes(b"owned fixture")
+            rendered=ai.remote_source({"ai":"raise RuntimeError('fixture_module_load_failure')"},str(upload),ai.sha(upload.read_bytes()))
+            result=subprocess.run([sys.executable,"-B","-c",rendered],capture_output=True,text=True)
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn("fixture_module_load_failure",result.stderr)
+            self.assertFalse(upload.exists())
+
     def test_generated_remote_dispatch_is_python_and_not_package_controlled(self):
         source=(ROOT/"scripts/baota-admin-ai-release.py").read_text(encoding="utf-8")
         self.assertIn('no_migration_or_task_purge',source)

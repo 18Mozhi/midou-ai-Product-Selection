@@ -54,3 +54,5 @@ Node Worker 的情报关联、竞品标题、自动选品主品及货源分类�
 
 本地定向验证：`python -B -m unittest discover -s tests/unit -p test_admin_ai_independent_release.py`；`node --test tests/unit/admin-ai-independent-ui.test.mjs tests/unit/admin-ai-provider-settings.test.mjs`。
 传输额外覆盖 Node20 all-address DNS 回调；域名只解析 IPv4 A 记录并固定已校验地址，双栈域名无需放行 IPv6。
+
+宝塔面板运行器实测为 Python 3.7.9（不是采集项目的 Python 3.12）；独立发布器须兼容该版本。模块加载也纳入上传文件清理的 finally 边界，只有散列仍匹配的本次上传才可删除。

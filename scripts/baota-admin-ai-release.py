@@ -26,7 +26,7 @@ SOURCES = (
     "packages/credentials/src/index.ts", "packages/credentials/src/ai-provider-settings.ts",
     "packages/credentials/src/ai-provider-transport.ts",
 )
-NODE_FILES = frozenset(p.replace("/src/", "/dist/").removesuffix(".ts") + extension
+NODE_FILES = frozenset(p.replace("/src/", "/dist/")[:-3] + extension
                        for p in SOURCES for extension in ([".js", ".d.ts"] if p.startswith("packages/") else [".js"])) | {"apps/worker/dist/collection-task-state-machine.js"}
 NEW_NODE_FILES = frozenset({"apps/api/dist/ai-provider-routes.js", "apps/worker/dist/configured-ai-provider.js", "packages/credentials/dist/ai-provider-settings.js", "packages/credentials/dist/ai-provider-settings.d.ts", "packages/credentials/dist/ai-provider-transport.js", "packages/credentials/dist/ai-provider-transport.d.ts"})
 ADMISSION_IMPORTS = b'import { configuredAiStore } from "./configured-ai-provider.js";\nimport { resolveAiEndpoint } from "@scoutops/credentials";\n'
@@ -319,16 +319,20 @@ def run_remote(upload, digest, trend, drain_ns, static):
 
 def remote_source(contents, remote, digest):
     prefix = "contents=" + repr(contents) + "\nremote_path=" + repr(remote) + "\nupload_sha=" + repr(digest) + "\n"
-    return prefix + '''modules={}
-for name,body in contents.items():
-    ns={"__name__":"admin_ai_"+name}
-    exec(compile(body,name,"exec"),ns)
-    modules[name]=ns
+    return prefix + '''from pathlib import Path
+import hashlib
+modules={}
 try:
+    for name,body in contents.items():
+        ns={"__name__":"admin_ai_"+name}
+        exec(compile(body,name,"exec"),ns)
+        modules[name]=ns
     result=modules["ai"]["run_remote"](modules["ai"]["Path"](remote_path),upload_sha,modules["trend"],modules["drain"],modules["static"])
     print("SCOUTOPS_RESULT="+modules["ai"]["json"].dumps(result))
 finally:
-    modules["ai"]["Path"](remote_path).unlink()
+    p=Path(remote_path)
+    if p.is_file() and not p.is_symlink() and hashlib.sha256(p.read_bytes()).hexdigest()==upload_sha:
+        p.unlink()
 '''
 
 
