@@ -30,4 +30,15 @@ class NativeAiTests(unittest.TestCase):
   self.assertNotIn("pkill",source);self.assertNotIn("restart_project.py",source)
   self.assertIn('master()!=protected["master"]',source)
   self.assertIn('replace(before,metadata)',source)
+ def test_new_UI_refuses_old_backend_before_upload(self):
+  required={name:"a"*64 for name in ns["UI_BACKEND_FILES"]}
+  self.assertEqual(len(required),3)
+  ns["verify_ui_backend_contract"](required,required)
+  with self.assertRaisesRegex(RuntimeError,"publish_Node_first"):ns["verify_ui_backend_contract"]({name:"b"*64 for name in required},required)
+  with self.assertRaisesRegex(RuntimeError,"manifest_invalid"):ns["verify_ui_backend_contract"](required,{"arbitrary.js":"a"*64})
+ def test_UI_requires_live_new_API_registration_as_well_as_disk_hashes(self):
+  source=inspect.getsource(ns["install_native"])
+  self.assertIn('ai-provider-settings/history',source)
+  self.assertIn('error.code!=401',source)
+  self.assertLess(source.index('verify_ui_backend_contract'),source.index('static["install"]'))
 if __name__=="__main__":unittest.main()

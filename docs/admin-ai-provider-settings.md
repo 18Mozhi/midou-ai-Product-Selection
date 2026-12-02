@@ -88,3 +88,5 @@ SPA 的 `error_page 404 /index.html` 会显示页面却仍保留 HTTP 404，不�
 - 当前配置与历史在原有受限单文件里统一 AES-GCM 加密、同锁、原子写入。安全上限1MiB/1000条历史，达到上限拒绝新写入并保持原字节，不自动裁剪或删除。新写入采用 schema2 信封，继续兼容读旧 schema1；旧版只认识 schema1，会拒绝新文件，防止旧写入器静默丢弃历史。未来回退须保留兼容历史的读取/写入器，不能直接退回旧凭证模块；本轮只验证独立副本回退，不操作正式配置。
 - 新增同源超级管理员接口：GET /history、POST /restore、POST /models、POST /test（均位于 /api/v1/platform/ai-provider-settings 下）。复用原 optimistic version、origin、SSRF/DNS固定和15秒探测上限。所有接口 no-store；旧 /check 保留，仍只检查已保存配置的模型列表。
 - 本轮尚未发布。需要前后端同版本更新并按现有门禁仅重启 ai选品 Node；不修改 Python、数据库结构、1688、并发或重试，不操作 AI 节点。旧版独立发布器固定来源门禁不能直接用于本增强；正式发布前必须适配精确模块计划和配置历史保全校验，不绕过门禁。
+
+前端独立发布还必须核对本次已编译的3个 AI 后端文件 SHA（settings.js/.d.ts、ai-provider-routes.js）与正式磁盘一致，并确认真实 /history 未登录返回401而非404；任何不符都在上传前或写前拒绝。不能把新 UI 发给旧 API。编译仅在本地执行，此前端命令仍不写后端、不重启服务。

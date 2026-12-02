@@ -29,6 +29,16 @@ def node_identity(root, ai):
     return sorted(result,key=lambda x:x["role"])
 
 
+UI_BACKEND_FILES = frozenset({"packages/credentials/dist/ai-provider-settings.js", "packages/credentials/dist/ai-provider-settings.d.ts", "apps/api/dist/ai-provider-routes.js"})
+
+
+def verify_ui_backend_contract(installed, required):
+    if set(required) != UI_BACKEND_FILES or any(not re.fullmatch(r"[a-f0-9]{64}",str(x)) for x in required.values()):
+        raise RuntimeError("native_ai_backend_contract_manifest_invalid")
+    if any(installed.get(name)!=digest for name,digest in required.items()):
+        raise RuntimeError("native_ai_backend_contract_not_installed_publish_Node_first")
+
+
 def install_native(upload, digest, ai, static, plan):
     import sys
     sys.path[:0] = ["/www/server/panel", "/www/server/panel/class"]
@@ -37,13 +47,19 @@ def install_native(upload, digest, ai, static, plan):
     if upload.parent != root/"runtime/tmp" or upload.is_symlink() or not 0<upload.stat().st_size<=32*1024*1024 or sha(upload.read_bytes()) != digest:
         raise RuntimeError("native_ai_upload_invalid")
     data = json.loads(upload.read_bytes())
-    if set(data) != {"frontend", "frontend_sha256", "source_sha", "index_before", "backend", "release_sha256", "baseline_assets"}:
+    if set(data) != {"frontend", "frontend_sha256", "source_sha", "index_before", "backend", "release_sha256", "baseline_assets", "required_ai_modules"}:
         raise RuntimeError("native_ai_plan_invalid")
+    verify_ui_backend_contract(data["backend"],data["required_ai_modules"])
+    import urllib.request, urllib.error
+    try: urllib.request.urlopen("https://midouai.medouai.com/api/v1/platform/ai-provider-settings/history",timeout=10)
+    except urllib.error.HTTPError as error:
+        if error.code!=401:raise RuntimeError("native_ai_new_API_not_loaded")
+    else:raise RuntimeError("native_ai_new_API_auth_missing")
     receipt = json.loads((root/"runtime/verification"/("admin-ai-release-"+AI_SOURCE+".json")).read_bytes())
     if receipt.get("scope") != "admin_ai_only" or receipt.get("status") is not True:
         raise RuntimeError("native_ai_backend_receipt_invalid")
     for name, record in receipt["node"]["modules"].items():
-        if data["backend"].get(name) != record["installed"]:
+        if data["backend"].get(name) != data["required_ai_modules"].get(name,record["installed"]):
             raise RuntimeError("native_ai_backend_overlay_changed")
     before_python = ai["python_identity"](root)
     before_node = node_identity(root,ai)
@@ -82,6 +98,10 @@ def publish(repo, deploy, ssh_connection, transfer):
     if subprocess.check_output(["git","status","--porcelain"],cwd=repo).strip():raise RuntimeError("native_ai_source_dirty")
     deploy["verify_local_source_preflight"](repo)
     identity=deploy["release_source_identity"](repo)
+    # A frontend-only command may compile locally, but never changes backend files.
+    for config in ("packages/credentials/tsconfig.json","apps/api/tsconfig.json"):
+        subprocess.run([deploy["local_node_executable"](),str(repo/"node_modules/typescript/bin/tsc"),"-p",config],cwd=repo,check=True)
+    required_ai_modules={name:sha((repo/name).read_bytes()) for name in UI_BACKEND_FILES}
     # First reproduce the current production graph, then add exactly the native AI surface.
     for args in (["--baseline"],[]):
         subprocess.run([deploy["local_node_executable"](),"scripts/build-admin-ai-native-frontend.mjs",*args],cwd=repo,check=True)
@@ -111,7 +131,8 @@ def publish(repo, deploy, ssh_connection, transfer):
         si,so,se=ssh.exec_command(deploy["PANEL_PYTHON"]+" -B -");si.write(probe);si.channel.shutdown_write();raw=so.read().decode();ec=so.channel.recv_exit_status()
         if ec:raise RuntimeError("native_ai_readonly_inventory_failed")
         inventory=json.loads(raw)
-        package={"frontend":base64.b64encode(body).decode(),"frontend_sha256":sha(body),"source_sha":identity["local_sha"],"index_before":sha(index),"backend":inventory["backend"],"release_sha256":inventory["release"],"baseline_assets":baseline_assets}
+        verify_ui_backend_contract(inventory["backend"],required_ai_modules)
+        package={"frontend":base64.b64encode(body).decode(),"frontend_sha256":sha(body),"source_sha":identity["local_sha"],"index_before":sha(index),"backend":inventory["backend"],"release_sha256":inventory["release"],"baseline_assets":baseline_assets,"required_ai_modules":required_ai_modules}
         with tempfile.TemporaryDirectory(prefix="scoutops-admin-ai-native-") as temp:
             local=Path(temp)/"native.json";local.write_text(json.dumps(package),encoding="utf-8");digest=sha(local.read_bytes());remote=ROOT+"/runtime/tmp/admin-ai-native-"+identity["local_sha"]+".json";transfer(ssh,local,remote)
             contents={name:(repo/"scripts"/file).read_text(encoding="utf-8") for name,file in {"ai":"baota-admin-ai-release.py","static":"baota-account-static-release.py","native":"baota-admin-ai-navigation.py"}.items()}
