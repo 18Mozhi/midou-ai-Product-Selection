@@ -142,6 +142,13 @@ class AdminAiReleaseTests(unittest.TestCase):
         next(iter(record["node"]["modules"].values()))["previous"]="f"*64
         with self.assertRaisesRegex(RuntimeError,"module_invalid"):ai.validate_interruption(record)
 
+    def test_resume_matches_observed_API_child_not_supervisor_wrapper(self):
+        root=Path("/www/wwwroot/project")
+        self.assertTrue(ai.node_command_matches("api",root,root/"backend",[b"node",str(root/"backend/apps/api/dist/server.js").encode()]))
+        self.assertTrue(ai.node_command_matches("worker",root,root/"backend",[b"node",b"apps/worker/dist/index.js"]))
+        self.assertFalse(ai.node_command_matches("api",root,root/"backend",[b"node",b"apps/backend/dist/server.js"]))
+        self.assertFalse(ai.node_command_matches("api",root,root/"python",[b"apps/api/dist/server.js"]))
+
     def test_initial_publish_resumes_owned_maintenance_before_frontend_health(self):
         import inspect
         source=inspect.getsource(ai.run_remote)

@@ -434,6 +434,11 @@ def validate_interruption(record):
     return expected
 
 
+def node_command_matches(role, root, cwd, arguments):
+    entry = "apps/api/dist/server.js" if role == "api" else "apps/worker/dist/index.js"
+    return cwd == root/"backend" and any(x in (entry.encode(),str(root/"backend"/entry).encode()) for x in arguments)
+
+
 def finish_remote(upload, digest, trend, drain_ns, static):
     import time
     import sys
@@ -454,7 +459,7 @@ def finish_remote(upload, digest, trend, drain_ns, static):
         raise RuntimeError("admin_ai_finish_python_changed")
     for role in ("api","worker"):
         proc=Path("/proc")/str(record["node"]["node_after"][role])
-        if proc.joinpath("cwd").resolve()!=root/"backend" or (b"apps/backend/dist/server.js" if role=="api" else b"apps/worker/dist/index.js") not in proc.joinpath("cmdline").read_bytes():
+        if not node_command_matches(role, root, proc.joinpath("cwd").resolve(), proc.joinpath("cmdline").read_bytes().split(b"\0")):
             raise RuntimeError("admin_ai_finish_node_changed")
     drain=drain_ns["BaselineClaimDrain"](root,NODE);drain.owner=record["owner"];drain.pause_attempted=True
     status=drain.claim_action("status")
