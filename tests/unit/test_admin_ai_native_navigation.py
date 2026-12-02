@@ -17,4 +17,17 @@ class NativeAiTests(unittest.TestCase):
   s=(ROOT/"scripts/build-admin-ai-native-frontend.mjs").read_text(encoding="utf-8")
   block=s.split("NATIVE_AI_FILES = new Set([")[1].split("]);",1)[0]
   self.assertNotIn("Collection",block);self.assertNotIn("CredentialAssetCenter",block);self.assertIn("97078d9a42fe3ad019d02c1c48f94cfb0528b32e",s)
+ def test_exact_route_append_preserves_old_bytes_and_rejects_drift(self):
+  before=(ROOT/"tests/fixtures/admin-ai-native-nginx-before.conf").read_bytes()
+  after=ns["append_native_route"](before)
+  self.assertTrue(after.startswith(before));self.assertEqual(after[len(before):],ns["NATIVE_ROUTE_BLOCK"])
+  self.assertIn(b"location = /platform-admin/ai-settings {",after)
+  with self.assertRaises(RuntimeError):ns["append_native_route"](before+b"\n")
+  with self.assertRaises(RuntimeError):ns["append_native_route"](after)
+ def test_route_change_has_no_force_restart_fallback(self):
+  source=inspect.getsource(ns["route_remote"])
+  self.assertIn('command([nginx,"-s","reload"])',source)
+  self.assertNotIn("pkill",source);self.assertNotIn("restart_project.py",source)
+  self.assertIn('master()!=protected["master"]',source)
+  self.assertIn('replace(before,metadata)',source)
 if __name__=="__main__":unittest.main()

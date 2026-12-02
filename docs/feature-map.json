@@ -6086,6 +6086,8 @@
       "permission": "platform:superadmin; write requires same-origin session",
       "nativeNavigationRelease": {
         "route": "/platform-admin/ai-settings",
+        "routeActivationCommand": "python -B scripts/deploy-account-baota.py --ai-settings-route-only",
+        "routeActivationScope": "Separately approved one exact Nginx SPA location; preserve all existing bytes; config test before graceful BaoTa-managed Nginx reload; require HTTP200 and unchanged master/Node/Python identities",
         "command": "python -B scripts/deploy-account-baota.py --ai-settings-navigation-only",
         "entrypoints": [
           "../scripts/baota-admin-ai-navigation.py",

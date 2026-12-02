@@ -72,3 +72,9 @@ Node Worker 的情报关联、竞品标题、自动选品主品及货源分类�
 旧 `/platform-admin/credentials?section=ai` 兼容跳转到原生设置路由，不再进入混杂的 Cookie 页面；浏览器历史使用替换，不产生重定向循环。
 
 原生页面沿用壳层传入的 API base（正式为 `/api/v1`），表单请求使用 `/platform/ai-provider-settings` 相对路径；旧独立页未传 base 时才回落 `/api/v1`。禁止重复拼接 `/api/v1/api/v1`。浏览器回放按精确 pathname 匹配，不以宽泛 URL 通配符掩盖契约错误。
+
+### 新路由的 HTTP 状态门禁
+
+SPA 的 `error_page 404 /index.html` 会显示页面却仍保留 HTTP 404，不能据此签收“刷新通过”。本次另获明确授权后，使用 `python -B scripts/deploy-account-baota.py --ai-settings-route-only`，只在已锁定 SHA 的 `/www/wwwroot/ai选品/config/nginx-spa-routes.conf` 后追加 `location = /platform-admin/ai-settings`，其内沿用 `try_files /index.html =404;`，不重生成旧正则、不新增通配符。
+沿用既有项目锁与站点29身份核验，校验现有全局 Nginx 配置，原子追加后再次 `nginx -t`，最后使用项目既有宝塔托管二进制 `/www/server/nginx/sbin/nginx -s reload` 平滑重载。不要调用宝塔通用 ServiceReload：其异常兜底可能强杀并重启。配置检查失败只在内存中恢复原字节，不创建备份；重载后的未知结果不得盲目再重载。
+验收必须是直达 URL HTTP200、正文 SHA 与已验收前端一致；Nginx master PID/启动时间、Node/Python 身份、全量 backend、release.env 和站点主配置均不变。此入口不操作数据库、其他来源或采集并发。

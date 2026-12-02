@@ -132,3 +132,104 @@ finally:
             if ec or len(lines)!=1:
                 print(err[-3000:],file=__import__("sys").stderr);raise RuntimeError("native_ai_release_failed_check_actual_index_before_retry")
             return json.loads(lines[0].split("=",1)[1])
+
+
+ROUTE_BEFORE_SHA = "39a9aba6826a098cc4c54bf1f6758433af0dbb9638dc76b79f332a5888c7f303"
+NATIVE_ROUTE_BLOCK = b"\nlocation = /platform-admin/ai-settings {\n    try_files /index.html =404;\n}\n"
+
+
+def append_native_route(before):
+    if sha(before) != ROUTE_BEFORE_SHA or b"/platform-admin/ai-settings" in before:
+        raise RuntimeError("native_ai_routes_drift_or_already_installed")
+    return before + NATIVE_ROUTE_BLOCK
+
+
+def route_remote(ai, deploy_source):
+    import fcntl
+    import os
+    import stat
+    import time
+    import urllib.request
+    import urllib.error
+    root=Path(ROOT);include=root/"config/nginx-spa-routes.conf"
+    nginx="/www/server/nginx/sbin/nginx"
+    site=Path("/www/server/panel/vhost/nginx/midouai.medouai.com.conf")
+    lock=root/"config/account-release.lock"
+    import sys
+    sys.path[:0]=["/www/server/panel","/www/server/panel/class"]
+    import public
+    website=public.M("sites").where("id=?",(29,)).find()
+    if website.get("name")!="midouai.medouai.com" or website.get("path")!=ROOT+"/frontend":
+        raise RuntimeError("native_ai_route_wrong_site")
+    for p in [root,root/"config",include,site,lock]:
+        if p.resolve(strict=True)!=p or p.is_symlink():raise RuntimeError("native_ai_route_unsafe_path")
+    fd=os.open(lock,os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK)
+    ledger=[]
+    def command(args):
+        p=subprocess.run(args,capture_output=True,text=True,timeout=20)
+        ledger.append({"command":args,"exit":p.returncode,"stdout":p.stdout,"stderr":p.stderr})
+        if p.returncode:raise RuntimeError("native_ai_nginx_command_failed")
+    def master():
+        pid=int(Path("/www/server/nginx/logs/nginx.pid").read_text().strip())
+        return {"pid":pid,"start_ticks":int((Path("/proc")/str(pid)/"stat").read_text().rsplit(")",1)[1].split()[19])}
+    def http():
+        try:response=urllib.request.urlopen("https://midouai.medouai.com/platform-admin/ai-settings",timeout=10)
+        except urllib.error.HTTPError as error:response=error
+        return {"status":response.code,"sha256":sha(response.read())}
+    def replace(body,metadata):
+        fd,name=tempfile.mkstemp(prefix=".native-ai-route-",dir=str(include.parent))
+        try:
+            with os.fdopen(fd,"wb") as f:f.write(body);f.flush();os.fchmod(f.fileno(),stat.S_IMODE(metadata.st_mode));os.fchown(f.fileno(),metadata.st_uid,metadata.st_gid);os.fsync(f.fileno())
+            os.replace(name,include)
+        finally:
+            if os.path.exists(name):os.unlink(name)
+    with os.fdopen(fd,"r+b") as handle:
+        fcntl.flock(handle,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        metadata=include.stat()
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink!=1 or metadata.st_uid!=os.geteuid() or metadata.st_mode&0o022:raise RuntimeError("native_ai_route_untrusted_file")
+        before=include.read_bytes();after=append_native_route(before)
+        protected={"backend":ai["backend_inventory"](root),"node":node_identity(root,ai),"python":ai["python_identity"](root),"release":sha((root/"config/release.env").read_bytes()),"site":sha(site.read_bytes()),"index":sha((root/"frontend/index.html").read_bytes()),"master":master()}
+        if protected["index"]!="72a7e65105c0ba04d4bbd787940064d4906e6618d0ebe553e1005604804e419d":raise RuntimeError("native_ai_route_frontend_version_changed")
+        ai["control_health"](root,BASE);baseline=http()
+        if baseline!={"status":404,"sha256":protected["index"]}:raise RuntimeError("native_ai_route_baseline_changed")
+        command([nginx,"-t"])
+        replace(after,metadata)
+        try:command([nginx,"-t"])
+        except Exception:
+            replace(before,metadata)
+            raise
+        # Existing coordinator uses this exact BaoTa-managed binary and graceful signal.
+        # Do not use public.ServiceReload: its error fallback may kill/restart Nginx.
+        command([nginx,"-s","reload"])
+        result=None
+        for _ in range(20):
+            result=http()
+            if result=={"status":200,"sha256":protected["index"]}:break
+            time.sleep(0.5)
+        if result!={"status":200,"sha256":protected["index"]}:raise RuntimeError("native_ai_route_http_acceptance_failed_no_blind_reload")
+        if (include.read_bytes()!=after or sha(site.read_bytes())!=protected["site"]
+                or ai["backend_inventory"](root)!=protected["backend"] or node_identity(root,ai)!=protected["node"]
+                or ai["python_identity"](root)!=protected["python"] or sha((root/"config/release.env").read_bytes())!=protected["release"]
+                or master()!=protected["master"]):raise RuntimeError("native_ai_route_protected_runtime_changed")
+        return {"status":True,"scope":"one_exact_AI_route_only","source_sha":deploy_source,"changed_file":str(include),"before_sha256":sha(before),"after_sha256":sha(after),"added_bytes":len(NATIVE_ROUTE_BLOCK),"all_old_bytes_preserved":after.startswith(before),"baseline":baseline,"modified":result,"nginx_master_unchanged":protected["master"],"node_unchanged":protected["node"],"python_unchanged":protected["python"],"site_config_unchanged":True,"commands":ledger,"availability":ai["control_health"](root,BASE)}
+
+
+def publish_route(repo,deploy,ssh_connection):
+    if subprocess.check_output(["git","status","--porcelain"],cwd=repo).strip():raise RuntimeError("native_ai_route_source_dirty")
+    identity=deploy["release_source_identity"](repo)
+    subprocess.run([__import__("sys").executable,"-B","-m","unittest","discover","-s","tests/unit","-p","test_admin_ai_native_navigation.py"],cwd=repo,check=True)
+    contents={name:(repo/"scripts"/file).read_text(encoding="utf-8") for name,file in {"ai":"baota-admin-ai-release.py","native":"baota-admin-ai-navigation.py"}.items()}
+    code="contents="+repr(contents)+"\nsource_sha="+repr(identity["local_sha"])+"\n"+'''import json
+modules={}
+for name,source in contents.items():
+ ns={"__name__":"native_ai_route_"+name};exec(compile(source,name,"exec"),ns);modules[name]=ns
+print("SCOUTOPS_RESULT="+json.dumps(modules["native"]["route_remote"](modules["ai"],source_sha)))
+'''
+    with ssh_connection(deploy) as ssh:
+        key=ssh.get_transport().get_remote_server_key()
+        if "SHA256:"+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")!="SHA256:omYsp4YswjE74Wcjse5JEUnK/anwwi5rVZc0J4WV2m4":raise RuntimeError("native_ai_route_host_changed")
+        si,so,se=ssh.exec_command(deploy["PANEL_PYTHON"]+" -B -",timeout=None);si.write(code);si.channel.shutdown_write();out=so.read().decode();err=se.read().decode();ec=so.channel.recv_exit_status()
+        lines=[x for x in out.splitlines() if x.startswith("SCOUTOPS_RESULT=")]
+        if ec or len(lines)!=1:
+            print(err[-3000:],file=__import__("sys").stderr);raise RuntimeError("native_ai_route_failed_inspect_sha_and_http_before_retry")
+        return json.loads(lines[0].split("=",1)[1])
