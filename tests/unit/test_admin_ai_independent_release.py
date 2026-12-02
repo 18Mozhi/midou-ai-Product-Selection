@@ -119,6 +119,7 @@ class AdminAiReleaseTests(unittest.TestCase):
         import inspect
         source=inspect.getsource(ai.finish_remote)
         self.assertNotIn('trend["install"]',source)
+        self.assertLess(source.index('sys.path[:0]'),source.index('import public'))
         self.assertNotIn('restart_project.py',source)
         self.assertNotIn('subprocess.run(',source)
         self.assertIn('backend_inventory(root)!=expected',source)

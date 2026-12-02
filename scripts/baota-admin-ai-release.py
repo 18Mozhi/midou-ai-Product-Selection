@@ -436,6 +436,8 @@ def validate_interruption(record):
 
 def finish_remote(upload, digest, trend, drain_ns, static):
     import time
+    import sys
+    sys.path[:0] = ["/www/server/panel", "/www/server/panel/class"]
     import public
     root=Path(ROOT)
     if (upload.parent!=root/"runtime/tmp" or upload.is_symlink()
