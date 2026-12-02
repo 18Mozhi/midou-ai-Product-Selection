@@ -383,6 +383,7 @@ def main():
     action.add_argument("--amazon-health-api-only", action="store_true")
     action.add_argument("--amazon-health-audit-only", action="store_true")
     action.add_argument("--report-worker-rollback-only", action="store_true")
+    parser.add_argument("--ai-settings-resume-receipt")
     parser.add_argument("--expected-previous-sha")
     parser.add_argument("--expected-module-sha256")
     parser.add_argument("--expected-scheduler-sha256")
@@ -405,8 +406,14 @@ def main():
             parser.error("AI settings independent release accepts no migration, cleanup or Worker-action parameters")
         deploy = runpy.run_path(str(scripts / "deploy-baota.py"))
         ai = runpy.run_path(str(scripts / "baota-admin-ai-release.py"))
-        print(json.dumps(ai["publish"](scripts.parent, deploy, project_ssh, transfer_exclusive)))
+        if args.ai_settings_resume_receipt:
+            result = ai["resume_publish"](scripts.parent, pathlib.Path(args.ai_settings_resume_receipt), deploy, project_ssh, transfer_exclusive)
+        else:
+            result = ai["publish"](scripts.parent, deploy, project_ssh, transfer_exclusive)
+        print(json.dumps(result))
         return
+    if args.ai_settings_resume_receipt:
+        parser.error("--ai-settings-resume-receipt requires --ai-settings-independent")
     suffix_args = (args.interrupted_build_sha, args.interrupted_plan_sha256, args.sealed_records)
     if not (args.continue_evidence_suffix or args.recover_retired_runtime) and any(suffix_args):
         parser.error("interruption arguments require a cutover recovery action")

@@ -115,4 +115,36 @@ class AdminAiReleaseTests(unittest.TestCase):
         rendered=ai.remote_source({},ai.ROOT+'/runtime/tmp/fixture.json','f'*64)
         compile(rendered,'actual_remote_dispatch','exec')
 
+    def test_resume_is_frontend_only_and_requires_exact_owner_and_full_inventory(self):
+        import inspect
+        source=inspect.getsource(ai.finish_remote)
+        self.assertNotIn('trend["install"]',source)
+        self.assertNotIn('restart_project.py',source)
+        self.assertNotIn('subprocess.run(',source)
+        self.assertIn('backend_inventory(root)!=expected',source)
+        self.assertIn('status["maintenanceId"]!=drain.owner',source)
+        self.assertLess(source.index('drain.resume_owned()'),source.index('control_health(root,BASE)'))
+        self.assertIn('drain.drain();drain.verify_final()',source)
+        self.assertIn('python_before != record["python_identity"]',source)
+        with self.assertRaises((RuntimeError,KeyError)):ai.validate_interruption({})
+
+    def test_resume_receipt_rejects_incomplete_drain_or_wrong_original_hash(self):
+        p=self.fixture()
+        record={"source_sha":p["build_sha"],"owner":"12345678-1234-1234-1234-123456789012","backend_before":p["backend_before"],
+                "frontend_before_sha256":"d"*64,"release_sha256":"e"*64,"python_identity":[{"pid":123,"start_ticks":456}],
+                "node":{"modules":{n:{"previous":x["before"],"installed":x["after"]} for n,x in p["files"].items()},"status":True,"admin_ai_source":p["build_sha"],"runtime_base_sha":ai.BASE},
+                "samples":[{"counts":{n:0 for n in ("in_flight","scheduler_leases","profile_leases","browser_leased","business_leases","worker_active","intelligence_active")}} for _ in range(5)]}
+        self.assertEqual(len(ai.validate_interruption(record)),len(p["backend_before"])+6)
+        record["samples"][-1]["counts"]["worker_active"]=1
+        with self.assertRaisesRegex(RuntimeError,"drain_unproven"):ai.validate_interruption(record)
+        record["samples"][-1]["counts"]["worker_active"]=0
+        next(iter(record["node"]["modules"].values()))["previous"]="f"*64
+        with self.assertRaisesRegex(RuntimeError,"module_invalid"):ai.validate_interruption(record)
+
+    def test_initial_publish_resumes_owned_maintenance_before_frontend_health(self):
+        import inspect
+        source=inspect.getsource(ai.run_remote)
+        self.assertLess(source.index('drain.resume_owned()'),source.index('frontend_receipt ='))
+        self.assertIn('snapshot.get("backpressure") is not False',inspect.getsource(ai.guard_model_health))
+
 if __name__ == "__main__": unittest.main()

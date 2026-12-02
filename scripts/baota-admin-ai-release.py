@@ -279,6 +279,8 @@ def run_remote(upload, digest, trend, drain_ns, static):
                 raise RuntimeError("admin_ai_route_not_registered") from None
         else:
             raise RuntimeError("admin_ai_route_missing_auth")
+        drain.resume_owned()
+        drain.verify_active(BASE)
         front = root/"runtime/tmp"/("admin-ai-front-"+package["build_sha"]+".tar.gz")
         fd = os.open(front, os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd,"wb") as stream:
@@ -317,8 +319,9 @@ def run_remote(upload, digest, trend, drain_ns, static):
         # On any uncertain post-install outcome keep our exact owned pause, never guess recovery.
 
 
-def remote_source(contents, remote, digest):
+def remote_source(contents, remote, digest, resume=False):
     prefix = "contents=" + repr(contents) + "\nremote_path=" + repr(remote) + "\nupload_sha=" + repr(digest) + "\n"
+    prefix += "entry=" + repr("finish_remote" if resume else "run_remote") + "\n"
     return prefix + '''from pathlib import Path
 import hashlib
 modules={}
@@ -327,7 +330,7 @@ try:
         ns={"__name__":"admin_ai_"+name}
         exec(compile(body,name,"exec"),ns)
         modules[name]=ns
-    result=modules["ai"]["run_remote"](modules["ai"]["Path"](remote_path),upload_sha,modules["trend"],modules["drain"],modules["static"])
+    result=modules["ai"][entry](modules["ai"]["Path"](remote_path),upload_sha,modules["trend"],modules["drain"],modules["static"])
     print("SCOUTOPS_RESULT="+modules["ai"]["json"].dumps(result))
 finally:
     p=Path(remote_path)
@@ -407,4 +410,118 @@ def publish(repo, deploy, ssh_connection, transfer):
                 remote_error = stderr.read().decode()
                 print(remote_error[-2500:], file=__import__("sys").stderr, flush=True)
                 raise RuntimeError("admin_ai_release_failed_or_outcome_unknown_do_not_retry; remote_exit="+str(exit_code))
+            return json.loads(lines[0].split("=",1)[1])
+
+
+def validate_interruption(record):
+    if (set(record) != {"source_sha", "owner", "backend_before", "frontend_before_sha256", "release_sha256", "node", "samples", "python_identity"}
+            or not re.fullmatch(r"[a-f0-9]{40}", record["source_sha"])
+            or not re.fullmatch(r"[a-f0-9-]{36}", record["owner"])
+            or set(record["node"]["modules"]) != NODE_FILES
+            or record["node"].get("admin_ai_source") != record["source_sha"]
+            or record["node"].get("runtime_base_sha") != BASE
+            or record["node"].get("status") is not True):
+        raise RuntimeError("admin_ai_interruption_scope_invalid")
+    expected=dict(record["backend_before"])
+    for name, item in record["node"]["modules"].items():
+        if (item["previous"] != expected.get(name)
+                or not re.fullmatch(r"[a-f0-9]{64}", item["installed"])):
+            raise RuntimeError("admin_ai_interruption_module_invalid")
+        expected[name]=item["installed"]
+    zero={"in_flight", "scheduler_leases", "profile_leases", "browser_leased", "business_leases", "worker_active", "intelligence_active"}
+    if len(record["samples"])<5 or any(set(x["counts"]) != zero or any(type(v) is not int or v!=0 for v in x["counts"].values()) for x in record["samples"][-5:]):
+        raise RuntimeError("admin_ai_interruption_drain_unproven")
+    return expected
+
+
+def finish_remote(upload, digest, trend, drain_ns, static):
+    import time
+    import public
+    root=Path(ROOT)
+    if (upload.parent!=root/"runtime/tmp" or upload.is_symlink()
+            or upload.stat().st_size>32*1024*1024 or sha(upload.read_bytes())!=digest):
+        raise RuntimeError("admin_ai_finish_upload_invalid")
+    data=json.loads(upload.read_bytes());record=data["interruption"]
+    expected=validate_interruption(record)
+    if (backend_inventory(root)!=expected
+            or sha((root/"config/release.env").read_bytes())!=record["release_sha256"]
+            or sha((root/"frontend/index.html").read_bytes())!=record["frontend_before_sha256"]):
+        raise RuntimeError("admin_ai_finish_runtime_drift")
+    python_before=python_identity(root)
+    if python_before != record["python_identity"] or [x["pid"] for x in python_before] != record["node"]["node_after"]["python"]:
+        raise RuntimeError("admin_ai_finish_python_changed")
+    for role in ("api","worker"):
+        proc=Path("/proc")/str(record["node"]["node_after"][role])
+        if proc.joinpath("cwd").resolve()!=root/"backend" or (b"apps/backend/dist/server.js" if role=="api" else b"apps/worker/dist/index.js") not in proc.joinpath("cmdline").read_bytes():
+            raise RuntimeError("admin_ai_finish_node_changed")
+    drain=drain_ns["BaselineClaimDrain"](root,NODE);drain.owner=record["owner"];drain.pause_attempted=True
+    status=drain.claim_action("status")
+    if not status["paused"] or status["maintenanceId"]!=drain.owner:
+        raise RuntimeError("admin_ai_finish_pause_owner_changed")
+    # Re-establish four all-zero samples before resuming exactly this maintenance owner.
+    drain.drain();drain.verify_final();drain.resume_owned();drain.verify_active(BASE)
+    until=time.monotonic()+60
+    while True:
+        try:
+            control_health(root,BASE);break
+        except RuntimeError:
+            if time.monotonic()>=until:raise
+            time.sleep(2)
+    body=base64.b64decode(data["frontend"],validate=True)
+    static["read_bundle"](body)
+    if sha(body)!=data["frontend_sha256"]:raise RuntimeError("admin_ai_finish_frontend_digest")
+    front=root/"runtime/tmp"/("admin-ai-finish-front-"+record["source_sha"]+".tar.gz")
+    fd=os.open(front,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"wb") as stream:stream.write(body);stream.flush();os.fsync(stream.fileno())
+    try:
+        def check(expected_build,index=None,assets=None,scheduler=None):
+            if backend_inventory(root)!=expected:raise RuntimeError("admin_ai_finish_backend_drift")
+            return control_health(root,expected_build,index,assets,scheduler)
+        result=static["install"](root,front,sha(body),record["source_sha"],BASE,public,check,
+            required_node={n:x["installed"] for n,x in record["node"]["modules"].items()})
+    finally:front.unlink()
+    if python_identity(root)!=python_before:raise RuntimeError("admin_ai_finish_python_changed")
+    receipt={"status":True,"scope":"admin_ai_only","source_sha":record["source_sha"],"runtime_base":BASE,
+        "frontend":result,"node":record["node"],"availability":control_health(root,BASE),
+        "claim_drain_samples":drain.samples,"resumed_exact_owner":drain.owner,
+        "python_identity_unchanged":python_before,"no_additional_restart":True,
+        "no_migration_or_task_purge":True,"AI_inference_verified":False}
+    target=root/"runtime/verification"/("admin-ai-release-"+record["source_sha"]+".json")
+    fd=os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW,0o600)
+    with os.fdopen(fd,"w") as stream:json.dump(receipt,stream);stream.flush();os.fsync(stream.fileno())
+    return receipt
+
+
+def resume_publish(repo, receipt_path, deploy, ssh_connection, transfer):
+    record=json.loads(receipt_path.read_text(encoding="utf-8-sig"));validate_interruption(record)
+    if subprocess.check_output(["git","status","--porcelain"],cwd=repo).strip():raise RuntimeError("admin_ai_source_not_clean")
+    deploy["verify_local_source_preflight"](repo);runner=deploy["release_source_identity"](repo)
+    # No backend build/write/restart. The interrupted source's UI must match the current clean source byte for byte.
+    for name in ("scripts/ai-settings-independent.vite.config.ts","apps/web/ai-settings-independent/index.html",
+                 "apps/web/src/admin-ai-independent.ts","apps/web/src/components/AdminAiPortal.vue","apps/web/src/components/AiProviderSettings.vue"):
+        if subprocess.check_output(["git","show",record["source_sha"]+":"+name],cwd=repo)!=(repo/name).read_bytes():raise RuntimeError("admin_ai_finish_ui_source_changed")
+    with ssh_connection(deploy) as ssh:
+        key=ssh.get_transport().get_remote_server_key()
+        if "SHA256:"+base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=")!="SHA256:omYsp4YswjE74Wcjse5JEUnK/anwwi5rVZc0J4WV2m4":raise RuntimeError("admin_ai_finish_host_changed")
+        with ssh.open_sftp() as sf:
+            with sf.open(ROOT+"/frontend/index.html","rb") as f:index=f.read(262145)
+            if sha(index)!=record["frontend_before_sha256"]:raise RuntimeError("admin_ai_finish_frontend_changed")
+            assets={}
+            for name in set(re.findall(rb'(?:src|href)="/(assets/[^"?]+)"',index)):
+                name=name.decode("ascii")
+                if not re.fullmatch(r"assets/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+",name):raise RuntimeError("admin_ai_finish_asset_invalid")
+                if sf.normalize(ROOT+"/frontend/"+name)!=ROOT+"/frontend/"+name:raise RuntimeError("admin_ai_finish_asset_link")
+                with sf.open(ROOT+"/frontend/"+name,"rb") as f:assets[name]=f.read(4*1024*1024+1)
+        body=build_frontend(repo,index,assets)
+        package={"interruption":record,"frontend":base64.b64encode(body).decode(),"frontend_sha256":sha(body),"runner_source_sha":runner["local_sha"]}
+        with tempfile.TemporaryDirectory(prefix="scoutops-admin-ai-finish-") as temporary:
+            path=Path(temporary)/"finish.json";path.write_text(json.dumps(package),encoding="utf-8");digest=sha(path.read_bytes())
+            remote=ROOT+"/runtime/tmp/admin-ai-finish-"+runner["local_sha"]+".json";transfer(ssh,path,remote)
+            scripts=repo/"scripts";contents={name:(scripts/file).read_text(encoding="utf-8") for name,file in {"trend":"baota-account-trend-release.py","drain":"baota-account-claim-drain.py","static":"baota-account-static-release.py","ai":"baota-admin-ai-release.py"}.items()}
+            code=remote_source(contents,remote,digest,resume=True)
+            si,so,se=ssh.exec_command(deploy["PANEL_PYTHON"]+" -B -",timeout=None);si.write(code);si.channel.shutdown_write()
+            out=so.read().decode();error=se.read().decode();ec=so.channel.recv_exit_status()
+            lines=[x for x in out.splitlines() if x.startswith("SCOUTOPS_RESULT=")]
+            if ec or len(lines)!=1:
+                print(error[-3000:],file=__import__("sys").stderr);raise RuntimeError("admin_ai_finish_failed_check_state_no_restart; remote_exit="+str(ec))
             return json.loads(lines[0].split("=",1)[1])

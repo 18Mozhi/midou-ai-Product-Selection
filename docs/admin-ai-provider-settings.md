@@ -56,3 +56,8 @@ Node Worker 的情报关联、竞品标题、自动选品主品及货源分类�
 传输额外覆盖 Node20 all-address DNS 回调；域名只解析 IPv4 A 记录并固定已校验地址，双栈域名无需放行 IPv6。
 
 宝塔面板运行器实测为 Python 3.7.9（不是采集项目的 Python 3.12）；独立发布器须兼容该版本。模块加载也纳入上传文件清理的 finally 边界，只有散列仍匹配的本次上传才可删除。
+
+### 已安装 Node、前端未写入时的精确续行
+
+维护暂停会令到期队列产生真实背压，因此 Node 安装并核对后先恢复本次 owner、验证 Worker 自然运行，再执行不豁免背压的前端健康门禁。不得把维护背压伪装成健康。
+如果 Node 已成功安装、前端尚未写入，使用 `python -B scripts/deploy-account-baota.py --ai-settings-independent --ai-settings-resume-receipt RECEIPT.json`。回执必须包含原 source SHA、17 模块原/现 SHA、全量 backend_before、原前端及 release.env SHA、Node/Python 身份、原维护 owner 与连续全零样本。续行逐项精确核对，重新全零复查后只恢复原 owner，最多等待 60 秒真实背压消退；任何真实健康异常仍阻止前端发布，不重复写入后端或重启 Node，不迁移或清理任务。恢复后的自然任务运行不是人工重放死信。
