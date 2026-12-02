@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from "vue";
 import { ApiClientError, createApiClient } from "../api-client";
 const props = defineProps<{ apiBaseUrl: string; embedded?: boolean }>();
-const request = createApiClient(props.apiBaseUrl);
+const request = createApiClient(props.apiBaseUrl || "/api/v1");
 interface Settings {
   provider: string;
   baseUrl: string;
@@ -36,7 +36,7 @@ async function load() {
   busy.value = true;
   message.value = "";
   try {
-    current.value = (await request<Settings>("/api/v1/platform/ai-provider-settings")).data;
+    current.value = (await request<Settings>("/platform/ai-provider-settings")).data;
     Object.assign(form, {
       provider: current.value.provider,
       baseUrl: current.value.baseUrl,
@@ -61,7 +61,7 @@ async function save() {
   message.value = "";
   try {
     current.value = (
-      await request<Settings>("/api/v1/platform/ai-provider-settings", {
+      await request<Settings>("/platform/ai-provider-settings", {
         method: "PUT",
         body: { ...form, expectedVersion: current.value.version },
       })
@@ -87,7 +87,7 @@ async function check() {
   try {
     const result = (
       await request<{ reachable: boolean; modelListed: boolean; status: number }>(
-        "/api/v1/platform/ai-provider-settings/check",
+        "/platform/ai-provider-settings/check",
         { method: "POST", body: {} },
       )
     ).data;

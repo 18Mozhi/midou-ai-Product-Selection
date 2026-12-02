@@ -68,26 +68,29 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
         await page.route("**/api/v1/me/navigation?**", (route) =>
           route.fulfill({ json: { data: navigation } }),
         );
-        await page.route("**/api/v1/platform/ai-provider-settings", (route) => {
-          if (route.request().method() === "PUT") {
-            writes++;
-            assert.equal(route.request().postDataJSON().model, "fixture-new-model");
-          } else reads++;
-          return route.fulfill({
-            json: {
-              data: {
-                provider: "fixture provider",
-                baseUrl: "https://model.example.cn/v1",
-                model: writes ? "fixture-new-model" : "fixture-old-model",
-                timeoutMs: 30000,
-                version: writes,
-                source: writes ? "administrator" : "environment",
-                keyConfigured: true,
-                updatedAt: null,
+        await page.route(
+          (url) => url.pathname === "/api/v1/platform/ai-provider-settings",
+          (route) => {
+            if (route.request().method() === "PUT") {
+              writes++;
+              assert.equal(route.request().postDataJSON().model, "fixture-new-model");
+            } else reads++;
+            return route.fulfill({
+              json: {
+                data: {
+                  provider: "fixture provider",
+                  baseUrl: "https://model.example.cn/v1",
+                  model: writes ? "fixture-new-model" : "fixture-old-model",
+                  timeoutMs: 30000,
+                  version: writes,
+                  source: writes ? "administrator" : "environment",
+                  keyConfigured: true,
+                  updatedAt: null,
+                },
               },
-            },
-          });
-        });
+            });
+          },
+        );
         await page.goto(base + "/platform-admin");
         if (width === 390) {
           await page.getByRole("button", { name: "打开导航菜单", exact: true }).click();
@@ -158,10 +161,13 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
             },
           }),
         );
-        await page.route("**/api/v1/platform/ai-provider-settings", (route) => {
-          reads++;
-          return route.fulfill({ status: 403, json: { error: { code: "forbidden" } } });
-        });
+        await page.route(
+          (url) => url.pathname === "/api/v1/platform/ai-provider-settings",
+          (route) => {
+            reads++;
+            return route.fulfill({ status: 403, json: { error: { code: "forbidden" } } });
+          },
+        );
         await page.goto(base + "/platform-admin/ai-settings");
         await page.locator(".commerce-sidebar").waitFor();
         assert.equal(

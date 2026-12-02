@@ -70,3 +70,5 @@ Node Worker 的情报关联、竞品标题、自动选品主品及货源分类�
 新 index 不再挂载悬浮 Vue 入口；已打开旧页引用的历史散列资源不强删，避免破坏仍在使用的页面。API、运行版本与 Python 身份、全部后端文件和 release.env 散列前后保持一致；AI 离线仍按此前批准的严格 AI-only 健康条件如实降级。
 
 旧 `/platform-admin/credentials?section=ai` 兼容跳转到原生设置路由，不再进入混杂的 Cookie 页面；浏览器历史使用替换，不产生重定向循环。
+
+原生页面沿用壳层传入的 API base（正式为 `/api/v1`），表单请求使用 `/platform/ai-provider-settings` 相对路径；旧独立页未传 base 时才回落 `/api/v1`。禁止重复拼接 `/api/v1/api/v1`。浏览器回放按精确 pathname 匹配，不以宽泛 URL 通配符掩盖契约错误。
