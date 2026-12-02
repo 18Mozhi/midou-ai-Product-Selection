@@ -107,6 +107,19 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
         assert.equal(new URL(page.url()).pathname, "/platform-admin/ai-settings");
         assert.equal(await page.locator("#scoutops-admin-ai-root").count(), 0);
         assert.ok(
+          await page.evaluate(
+            () =>
+              document.getElementById("app").getBoundingClientRect().width >=
+              document.documentElement.clientWidth - 2,
+          ),
+          "scoped checkbox styles must not constrain the app root",
+        );
+        const checkbox = await page.getByLabel("我已确认该服务").boundingBox();
+        assert.ok(
+          checkbox.width <= 24 && checkbox.height <= 24,
+          "shared shell must not enlarge native checkbox",
+        );
+        assert.ok(
           (await page.getByRole("navigation", { name: "面包屑" }).textContent()).includes(
             "AI 服务配置",
           ),

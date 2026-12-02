@@ -268,6 +268,23 @@ small {
   margin: 18px 0;
   font-weight: 400;
 }
+/* Keep native checkboxes compact even inside the shared admin input theme. */
+#app .ai-provider-check input[type="checkbox"],
+.ai-provider-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  max-width: 18px;
+  max-height: 18px;
+  padding: 0;
+  margin: 3px 0 0;
+  flex: 0 0 18px;
+  accent-color: var(--so-primary, #1e40af);
+}
+.ai-provider-check {
+  min-height: 44px;
+}
 button {
   min-height: 44px;
   padding: 8px 14px;
