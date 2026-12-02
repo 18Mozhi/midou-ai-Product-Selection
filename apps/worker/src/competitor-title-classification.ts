@@ -27,6 +27,7 @@ export type CompetitorTitleRelation = {
   rationale: string;
 };
 export interface CompetitorTitleClassifier {
+  snapshot?(): CompetitorTitleClassifier;
   readonly model: string;
   classifyCompetitors(input: CompetitorTitleInput): Promise<CompetitorTitleRelation[]>;
 }
@@ -348,10 +349,12 @@ export class MySqlCompetitorTitleClassification {
     await heartbeat();
     signal?.throwIfAborted();
     let relations: CompetitorTitleRelation[];
+    let classifier = this.classifier;
     try {
+      classifier = this.classifier.snapshot?.() ?? this.classifier;
       relations = before.input.candidates.length
         ? validateCompetitorTitleRelations(
-            { classifications: await this.classifier.classifyCompetitors(before.input) },
+            { classifications: await classifier.classifyCompetitors(before.input) },
             before.input,
           )
         : [];
@@ -385,7 +388,7 @@ export class MySqlCompetitorTitleClassification {
         version: "competitor-title-v1",
         task_id: task.id,
         subquery_id: query.id,
-        model_fingerprint: fingerprint(this.classifier.model),
+        model_fingerprint: fingerprint(classifier.model),
         input: before.input,
         scope: fingerprintScope(scope),
         input_fingerprint: before.fingerprint,

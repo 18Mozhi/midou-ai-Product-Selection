@@ -282,7 +282,8 @@ export class MySqlTrendProjectionWorker {
         throw new TrendProjectionError("intelligence_model_not_configured", false);
       return true;
     }
-    job.intelligenceModel = this.intelligence.model;
+    const intelligence = this.intelligence.snapshot?.() ?? this.intelligence;
+    job.intelligenceModel = intelligence.model;
     const ownership = await resolveTrendProjectionOwnership(this.pool, job, false);
     if (job.intelligenceSourceRecordId) {
       const accountId = ownership?.owner?.account_id;
@@ -341,7 +342,7 @@ export class MySqlTrendProjectionWorker {
             ["raw_evidence", String(row.raw_evidence_id)],
           ]),
       ]);
-      const selected = await this.intelligence.selectPrimary(
+      const selected = await intelligence.selectPrimary(
         job.intelligenceQuery!,
         candidates,
         originatingIntelligence,
@@ -362,7 +363,7 @@ export class MySqlTrendProjectionWorker {
       job.providerCode !== "amazon_product" &&
       !amazonAsin(job.payload, String(job.payload.canonical_url ?? ""))
     ) {
-      job.intelligenceAssociation = await this.intelligence.associate(
+      job.intelligenceAssociation = await intelligence.associate(
         intelligenceInput(job.normalizedRecordId, job.payload),
       );
     }

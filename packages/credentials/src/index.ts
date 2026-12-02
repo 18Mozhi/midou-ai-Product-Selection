@@ -110,3 +110,6 @@ export async function withMaterializedCredential<T>(
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+export * from "./ai-provider-settings.js";
+export * from "./ai-provider-transport.js";

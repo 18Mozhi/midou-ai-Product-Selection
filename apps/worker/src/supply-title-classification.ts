@@ -16,6 +16,7 @@ export type SupplyTitleClassification = {
   attributes: SupplyTitleAttribute[];
 };
 export interface SupplyTitleClassifier {
+  snapshot?(): SupplyTitleClassifier;
   classifySupplies(input: SupplyTitleInput): Promise<SupplyTitleClassification[]>;
 }
 export type SupplyTitleContext = {

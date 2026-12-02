@@ -181,6 +181,81 @@ x-scoutops-design-themes:
   default: deep-ocean
   rule: Themes only change color, shadow, background and chart semantic colors; they never change authorization, data scope, feature visibility or business conclusions.
 paths:
+  /api/v1/platform/ai-provider-settings:
+    get:
+      summary: 超级管理员读取当前 AI 配置（密钥仅返回是否配置）
+      security: [{ HttpOnlySession: [] }]
+      responses:
+        "200":
+          description: 非秘密配置与版本
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminAiSettingsEnvelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    put:
+      summary: 同源超级管理员原子保存并启用 AI 服务配置
+      security: [{ HttpOnlySession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                [
+                  expectedVersion,
+                  provider,
+                  baseUrl,
+                  model,
+                  timeoutMs,
+                  clearApiKey,
+                  chinaProcessingConfirmed,
+                ]
+              properties:
+                expectedVersion: { type: integer, minimum: 0 }
+                provider: { type: string, minLength: 1, maxLength: 80 }
+                baseUrl: { type: string, format: uri, maxLength: 500 }
+                model: { type: string, minLength: 1, maxLength: 160 }
+                apiKey: { type: string, maxLength: 4096, writeOnly: true }
+                clearApiKey: { type: boolean }
+                timeoutMs: { type: integer, minimum: 1000, maximum: 300000 }
+                chinaProcessingConfirmed: { type: boolean, enum: [true] }
+      responses:
+        "200":
+          description: 原子写入后实际读取的脱敏回执；不自动重放历史任务
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminAiSettingsEnvelope" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/v1/platform/ai-provider-settings/check:
+    post:
+      summary: 超级管理员显式检查已保存接口的模型列表；非推理验收
+      security: [{ HttpOnlySession: [] }]
+      responses:
+        "200":
+          description: 模型列表检查结果，不含供应商正文或密钥
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request_id: { type: string }
+                  trace_id: { type: string }
+                  data:
+                    type: object
+                    properties:
+                      reachable: { type: boolean }
+                      modelListed: { type: boolean }
+                      status: { type: integer }
+                      inferenceVerified: { type: boolean, enum: [false] }
+        "403": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /platform/crawler-handoffs:
     get:
       summary: List live server CAPTCHA handoffs
@@ -6833,6 +6908,26 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
   schemas:
+    AdminAiSettingsEnvelope:
+      type: object
+      properties:
+        request_id: { type: string }
+        trace_id: { type: string }
+        data:
+          type: object
+          additionalProperties: false
+          properties:
+            provider: { type: string }
+            baseUrl: { type: string }
+            model: { type: string }
+            timeoutMs: { type: integer }
+            version: { type: integer }
+            source: { type: string, enum: [environment, administrator] }
+            keyConfigured: { type: boolean }
+            protocol: { type: string, enum: [openai-compatible] }
+            updatedAt: { type: string, nullable: true }
+            updatedBy: { type: string, nullable: true }
+
     Source1688AccountEnvelope: {"type": "object", "additionalProperties": false, "properties": {"data": {"type": "object", "additionalProperties": false, "properties": {"node_id": {"type": "integer", "enum": [221, 222, 223, 224, 225, 226]}, "accounts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"account_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"}, "name": {"type": "string"}, "enabled": {"type": "boolean"}, "configured": {"type": "boolean"}, "active": {"type": "boolean"}, "cookie_status": {"type": "string"}, "last_refresh_status": {"type": "string"}, "last_refresh_at": {"type": "string", "format": "date-time", "nullable": true}}, "required": ["account_id", "name", "enabled", "configured", "active", "cookie_status", "last_refresh_status", "last_refresh_at"]}}}, "required": ["node_id", "accounts"]}, "request_id": {"type": "string"}, "trace_id": {"type": "string"}}, "required": ["data", "request_id", "trace_id"]}
     Source1688ReceiptEnvelope: {"type": "object", "additionalProperties": false, "properties": {"data": {"type": "object", "additionalProperties": false, "properties": {"operation_id": {"type": "string", "format": "uuid"}, "status": {"type": "string", "enum": ["confirmed", "not_confirmed", "rejected", "unknown"]}, "action": {"type": "string"}, "claim_id": {"type": "string", "format": "uuid"}, "audit_pending": {"type": "boolean"}, "error_code": {"type": "string"}, "nodes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "properties": {"node_id": {"type": "integer", "enum": [221, 222, 223, 224, 225, 226]}, "status": {"type": "string", "enum": ["confirmed", "unknown"]}}, "required": ["node_id", "status"]}}}, "required": ["operation_id", "status", "action"]}, "request_id": {"type": "string"}, "trace_id": {"type": "string"}}, "required": ["data", "request_id", "trace_id"]}
     Source1688VerificationEnvelope: {"type": "object", "additionalProperties": false, "properties": {"data": {"type": "object", "additionalProperties": false, "properties": {"state": {"type": "string", "enum": ["idle", "success", "failed", "cancelled", "expired", "queued", "logging_in", "verification_required", "syncing"]}, "width": {"type": "integer", "enum": [1100]}, "height": {"type": "integer", "enum": [760]}, "cluster_sync": {"type": "string", "enum": ["confirmed", "not_confirmed", "not_applicable"]}, "owned": {"type": "boolean"}, "claim_id": {"type": "string", "format": "uuid", "nullable": true}, "image": {"type": "string", "description": "Bounded safe data:image/jpeg;base64 only for a live owned claim; never an arbitrary image URL or stored in audit.", "nullable": true}}, "required": ["state", "width", "height", "cluster_sync", "owned", "claim_id", "image"]}, "request_id": {"type": "string"}, "trace_id": {"type": "string"}}, "required": ["data", "request_id", "trace_id"]}

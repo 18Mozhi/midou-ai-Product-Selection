@@ -296,19 +296,22 @@ export class MySqlAutomaticSelectionEvaluationWorker {
     const job = await this.claim();
     if (!job) return { status: "idle" as const };
     try {
+      const classifier = (this.supplyClassifier?.snapshot?.() ??
+        this.supplyClassifier) as typeof this.supplyClassifier;
       const sourceVerdict = await classifyPrimarySource(
         this.pool,
         job.executionOwnership?.owner
           ? { ...job, accountId: job.executionOwnership.owner.account_id }
           : job,
-        this.supplyClassifier?.selectPrimary
-          ? { selectPrimary: this.supplyClassifier.selectPrimary.bind(this.supplyClassifier) }
+        classifier?.selectPrimary
+          ? { selectPrimary: classifier.selectPrimary.bind(classifier) }
           : undefined,
       );
       await this.renewClassificationLease(job);
       let classification: SupplyTitleContext | undefined, classificationError: string | undefined;
       try {
-        if (sourceVerdict?.supported) classification = await this.classifySupplyTitles(job);
+        if (sourceVerdict?.supported)
+          classification = await this.classifySupplyTitles(job, classifier);
       } catch (error) {
         const code = String((error as { code?: unknown }).code ?? "");
         classificationError = /^intelligence_[a-z_]{1,64}$/.test(code)
@@ -396,8 +399,11 @@ export class MySqlAutomaticSelectionEvaluationWorker {
     }
   }
 
-  private async classifySupplyTitles(job: EvaluationJob): Promise<SupplyTitleContext | undefined> {
-    if (!this.supplyClassifier) return undefined;
+  private async classifySupplyTitles(
+    job: EvaluationJob,
+    classifier = this.supplyClassifier,
+  ): Promise<SupplyTitleContext | undefined> {
+    if (!classifier) return undefined;
     const params = [job.opportunityId, job.organizationId, job.workspaceId];
     const account = job.executionOwnership?.owner?.account_id;
     const { linked, detail } = await readAutomaticPrimaryEvidence(
@@ -478,7 +484,7 @@ export class MySqlAutomaticSelectionEvaluationWorker {
       let classifications;
       try {
         classifications = validateSupplyTitleClassifications(
-          { classifications: await this.supplyClassifier.classifySupplies(input) },
+          { classifications: await classifier.classifySupplies(input) },
           input,
         );
       } catch (error) {
