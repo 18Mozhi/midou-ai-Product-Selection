@@ -6089,7 +6089,7 @@
       ],
       "permission": "platform:superadmin; write requires same-origin session",
       "historyAndTests": {
-        "scope": "Encrypted append-only configuration versions, explicit historical switch, guarded draft model list and synthetic chat test; no model management or implicit save",
+        "scope": "Backward-compatible v1 read/v2 encrypted envelope writes prevent legacy writers dropping history; append-only configuration versions, explicit historical switch, guarded draft model list and synthetic chat test; no model management or implicit save",
         "limits": "1MiB encrypted file; at most1000 history entries, reject without deletion at capacity; model list at most1000 IDs; synthetic test max_tokens32 and15s cap",
         "status": "local implementation; not deployed"
       },

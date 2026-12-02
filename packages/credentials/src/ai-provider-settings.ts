@@ -142,7 +142,7 @@ export class AiProviderSettingsStore {
       this.checkFile();
       const envelope = JSON.parse(readFileSync(this.file, "utf8"));
       if (
-        envelope.schema !== 1 ||
+        ![1, 2].includes(envelope.schema) ||
         envelope.keyVersion !== this.keyVersion ||
         !Number.isSafeInteger(envelope.version) ||
         envelope.version < 1
@@ -361,7 +361,7 @@ export class AiProviderSettingsStore {
         },
       );
       const envelope = JSON.stringify({
-        schema: 1,
+        schema: 2,
         version: value.version,
         keyVersion: this.keyVersion,
         nonce: sealed.nonce.toString("base64"),

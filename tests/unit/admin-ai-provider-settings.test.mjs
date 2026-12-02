@@ -628,3 +628,19 @@ test("history above the old32KiB limit stays encrypted and is not silently trunc
   assert.equal(store.history().at(-1).version, 0);
   assert.ok(!readFileSync(file, "utf8").includes("fixture-secret"));
 });
+
+test("history writes use v2 envelopes so legacy v1-only writers fail closed instead of erasing history", (t) => {
+  const { store, file } = fixture(t);
+  store.save(draft(), "admin");
+  const envelope = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(envelope.schema, 2);
+  assert.notEqual(envelope.schema, 1);
+  assert.equal(store.read().version, 1);
+  assert.deepEqual(
+    store.history().map((x) => x.version),
+    [1, 0],
+  );
+  envelope.schema = 99;
+  writeFileSync(file, JSON.stringify(envelope));
+  assert.throws(() => store.read(), /unreadable/);
+});
