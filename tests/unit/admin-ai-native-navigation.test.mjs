@@ -155,6 +155,144 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
         await ctx.close();
       }
     });
+  await t.test("history switch, provider model dropdown and draft inference test", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      let active = {
+        provider: "supplier-b",
+        baseUrl: "https://b.example.cn/v1",
+        model: "b-model",
+        timeoutMs: 30000,
+        version: 2,
+        source: "administrator",
+        keyConfigured: true,
+        updatedAt: null,
+      };
+      const previous = {
+        ...active,
+        provider: "supplier-a",
+        baseUrl: "https://a.example.cn/v1",
+        model: "a-model",
+        version: 1,
+      };
+      let writes = 0,
+        restores = 0,
+        probes = 0,
+        modelReads = 0;
+      await page.route("**/api/**", (r) => r.fulfill({ json: { data: {} } }));
+      await page.route("**/api/v1/me/navigation?**", (r) =>
+        r.fulfill({ json: { data: navigation } }),
+      );
+      await page.route(
+        (url) => url.pathname === "/api/v1/platform/ai-provider-settings",
+        (r) => {
+          if (r.request().method() === "PUT") {
+            writes++;
+            const b = r.request().postDataJSON();
+            assert.equal(b.model, "selected-model");
+            assert.equal(b.apiKey, "fixture-draft-key");
+            active = {
+              ...active,
+              provider: b.provider,
+              baseUrl: b.baseUrl,
+              model: b.model,
+              version: active.version + 1,
+            };
+          }
+          return r.fulfill({ json: { data: active } });
+        },
+      );
+      await page.route(
+        (url) => url.pathname === "/api/v1/platform/ai-provider-settings/history",
+        (r) => r.fulfill({ json: { data: [active, previous] } }),
+      );
+      await page.route(
+        (url) => url.pathname === "/api/v1/platform/ai-provider-settings/models",
+        (r) => {
+          modelReads++;
+          return r.fulfill({
+            json: {
+              data: {
+                reachable: true,
+                status: 200,
+                elapsedMs: 5,
+                models: [{ id: "selected-model" }, { id: "other-model" }],
+                inferenceVerified: false,
+              },
+            },
+          });
+        },
+      );
+      await page.route(
+        (url) => url.pathname === "/api/v1/platform/ai-provider-settings/test",
+        (r) => {
+          probes++;
+          assert.equal(r.request().postDataJSON().model, "selected-model");
+          assert.equal(r.request().postDataJSON().apiKey, "fixture-draft-key");
+          return r.fulfill({
+            json: {
+              data: {
+                reachable: true,
+                status: 200,
+                elapsedMs: 7,
+                inferenceVerified: true,
+                configurationSaved: false,
+              },
+            },
+          });
+        },
+      );
+      await page.route(
+        (url) => url.pathname === "/api/v1/platform/ai-provider-settings/restore",
+        (r) => {
+          restores++;
+          assert.equal(r.request().postDataJSON().version, 1);
+          active = { ...previous, version: active.version + 1 };
+          return r.fulfill({ json: { data: active } });
+        },
+      );
+      await page.goto(base + "/platform-admin/ai-settings");
+      await page.getByLabel("供应商名称").waitFor();
+      await page.getByLabel("供应商名称").fill("draft supplier");
+      await page.getByLabel("API 基础地址").fill("https://draft.example.cn/v1");
+      await page.getByLabel("API 密钥", { exact: true }).fill("fixture-draft-key");
+      await page.getByLabel("我已确认该服务").check();
+      await page.getByRole("button", { name: "获取供应商模型列表", exact: true }).click();
+      await page.getByRole("combobox", { name: "模型 ID", exact: true }).waitFor();
+      await page
+        .getByRole("combobox", { name: "模型 ID", exact: true })
+        .selectOption("selected-model");
+      assert.equal(writes, 0);
+      assert.equal(active.provider, "supplier-b");
+      assert.equal(
+        await page.getByLabel("API 密钥", { exact: true }).inputValue(),
+        "fixture-draft-key",
+      );
+      await page.getByRole("button", { name: "测试当前供应商与模型", exact: true }).click();
+      await page.getByRole("status").filter({ hasText: "实际模型调用测试通过" }).waitFor();
+      assert.equal(writes, 0);
+      assert.equal(
+        await page.getByLabel("API 密钥", { exact: true }).inputValue(),
+        "fixture-draft-key",
+      );
+      await page.getByRole("button", { name: "保存并启用", exact: true }).click();
+      await page.getByRole("status").filter({ hasText: "已保存并启用" }).waitFor();
+      assert.equal(writes, 1);
+      assert.equal(await page.getByLabel("API 密钥", { exact: true }).inputValue(), "");
+      await page.getByText("配置历史与切换", { exact: false }).click();
+      await page.getByLabel("历史配置", { exact: true }).selectOption("1");
+      await page.getByLabel("我已确认该服务").check();
+      await page.getByRole("button", { name: "切换到此历史配置", exact: true }).click();
+      await page.getByRole("status").filter({ hasText: "已切换到历史供应商" }).waitFor();
+      assert.equal(await page.getByLabel("供应商名称").inputValue(), "supplier-a");
+      assert.equal(restores, 1);
+      assert.equal(probes, 1);
+      assert.equal(modelReads, 1);
+    } finally {
+      await context.close();
+    }
+  });
   await t.test(
     "non-superadmin has no menu entry and cannot mount the form via direct route",
     async () => {

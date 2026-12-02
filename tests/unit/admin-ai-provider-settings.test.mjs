@@ -13,6 +13,7 @@ import {
   resolveAiEndpoint,
   aiProviderFetch,
   pinnedAiLookup,
+  sealCredential,
 } from "../../packages/credentials/dist/index.js";
 import {
   configuredIntelligenceClassifier,
@@ -328,4 +329,302 @@ test("actual native HTTP all-address lookup uses the pinned address without DNS 
     request.end();
   });
   assert.equal(value, "fixture-ok");
+});
+
+test("history persists encrypted supplier/model keys; switching appends a version without overwriting", (t) => {
+  const { store, file } = fixture(t);
+  store.save(
+    draft({ provider: "supplier-a", apiKey: "history-secret-a", model: "model-a" }),
+    "admin-a",
+  );
+  store.save(
+    draft({
+      provider: "supplier-b",
+      baseUrl: "https://b.example.cn/v1",
+      apiKey: "history-secret-b",
+      model: "model-b",
+      expectedVersion: 1,
+    }),
+    "admin-b",
+  );
+  const history = store.history();
+  assert.deepEqual(
+    history.map((x) => x.version),
+    [2, 1, 0],
+  );
+  assert.ok(!JSON.stringify(history).includes("history-secret"));
+  assert.ok(!readFileSync(file, "utf8").includes("history-secret"));
+  const reopened = new AiProviderSettingsStore(file, "test-master-key-".repeat(4), "v1", fallback);
+  const saved = reopened.restore(1, 2, "admin-switch", true);
+  assert.equal(saved.version, 3);
+  assert.equal(saved.apiKey, "history-secret-a");
+  assert.equal(saved.provider, "supplier-a");
+  assert.equal(saved.model, "model-a");
+  assert.deepEqual(
+    reopened.history().map((x) => x.version),
+    [3, 2, 1, 0],
+  );
+  const bytes = readFileSync(file);
+  assert.throws(() => reopened.restore(2, 2, "stale", true), /conflict/);
+  assert.deepEqual(readFileSync(file), bytes);
+  assert.throws(() => reopened.restore(2, 3, "admin", false), /input/);
+  assert.throws(() => reopened.restore(999, 3, "admin", true), /not_found/);
+});
+
+test("draft preview preserves active bytes and does not reuse a key for another endpoint", (t) => {
+  const { store, file } = fixture(t);
+  store.save(draft(), "admin");
+  const before = readFileSync(file);
+  assert.equal(store.preview(draft({ expectedVersion: 1 })).apiKey, fallback.apiKey);
+  assert.throws(
+    () => store.preview(draft({ expectedVersion: 1, baseUrl: "https://other.example.cn/v1" })),
+    /key_confirmation/,
+  );
+  assert.deepEqual(readFileSync(file), before);
+  assert.equal(store.read().version, 1);
+});
+
+test("history and explicit restore API are masked, audited and version guarded", async (t) => {
+  const { store, app, headers, audits, file } = await apiFixture(t);
+  store.save(draft({ apiKey: "archive-secret" }), "admin");
+  store.save(draft({ model: "second-model", expectedVersion: 1 }), "admin");
+  const history = await app.inject({
+    url: "/api/v1/platform/ai-provider-settings/history",
+    headers,
+  });
+  assert.equal(history.statusCode, 200);
+  assert.ok(!history.body.includes("archive-secret"));
+  const response = await app.inject({
+    method: "POST",
+    url: "/api/v1/platform/ai-provider-settings/restore",
+    headers,
+    payload: { version: 1, expectedVersion: 2, chinaProcessingConfirmed: true },
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(response.json().data.version, 3);
+  assert.equal(store.read().apiKey, "archive-secret");
+  assert.equal(store.read().model, "new-model");
+  assert.ok(!JSON.stringify(audits).includes("archive-secret"));
+  const before = readFileSync(file);
+  const stale = await app.inject({
+    method: "POST",
+    url: "/api/v1/platform/ai-provider-settings/restore",
+    headers,
+    payload: { version: 2, expectedVersion: 2, chinaProcessingConfirmed: true },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.deepEqual(readFileSync(file), before);
+});
+
+test("new history/probe endpoints retain superadmin and same-origin gates", async (t) => {
+  const { app, headers } = await apiFixture(t, false);
+  assert.equal(
+    (await app.inject({ url: "/api/v1/platform/ai-provider-settings/history", headers }))
+      .statusCode,
+    403,
+  );
+  for (const endpoint of ["restore", "models", "test"]) {
+    assert.equal(
+      (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/platform/ai-provider-settings/${endpoint}`,
+          headers,
+          payload: draft(),
+        })
+      ).statusCode,
+      403,
+    );
+  }
+  const authorized = await apiFixture(t, true);
+  for (const endpoint of ["restore", "models", "test"]) {
+    assert.equal(
+      (
+        await authorized.app.inject({
+          method: "POST",
+          url: `/api/v1/platform/ai-provider-settings/${endpoint}`,
+          headers: { ...authorized.headers, origin: "https://other.invalid" },
+          payload: draft(),
+        })
+      ).statusCode,
+      403,
+    );
+  }
+});
+
+test("real local provider model discovery and synthetic inference use draft config without saving", async (t) => {
+  const ip = Object.values(networkInterfaces())
+    .flat()
+    .find(
+      (x) =>
+        x?.family === "IPv4" &&
+        !x.internal &&
+        /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./u.test(x.address),
+    )?.address;
+  assert.ok(ip);
+  let mode = "ok";
+  const requests = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (x) => (raw += x));
+    req.on("end", () => {
+      requests.push({
+        url: req.url,
+        authorization: req.headers.authorization,
+        body: raw ? JSON.parse(raw) : null,
+      });
+      res.setHeader("content-type", "application/json");
+      if (mode === "unauthorized") {
+        res.writeHead(401);
+        res.end(JSON.stringify({ error: "fixture-private-response-never-echo" }));
+        return;
+      }
+      if (req.url === "/v1/models") {
+        res.end(
+          JSON.stringify(
+            mode === "bad-list"
+              ? { wrong: [] }
+              : {
+                  data: [
+                    { id: "model-a" },
+                    { id: "model-a" },
+                    { id: "model-b" },
+                    { id: "bad\nmodel" },
+                  ],
+                },
+          ),
+        );
+        return;
+      }
+      res.end(
+        JSON.stringify({
+          choices: [{ message: { content: mode === "wrong-answer" ? "wrong" : "SCOUTOPS_AI_OK" } }],
+        }),
+      );
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "0.0.0.0", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const { app, headers, store, file } = await apiFixture(t);
+  const body = draft({
+    provider: "draft supplier",
+    baseUrl: `http://${ip}:${server.address().port}/v1`,
+    model: "model-b",
+    apiKey: "draft-secret",
+  });
+  const models = await app.inject({
+    method: "POST",
+    url: "/api/v1/platform/ai-provider-settings/models",
+    headers,
+    payload: { ...body, model: "" },
+  });
+  assert.equal(models.statusCode, 200, models.body);
+  assert.deepEqual(models.json().data.models, [{ id: "model-a" }, { id: "model-b" }]);
+  const tested = await app.inject({
+    method: "POST",
+    url: "/api/v1/platform/ai-provider-settings/test",
+    headers,
+    payload: body,
+  });
+  assert.equal(tested.json().data.inferenceVerified, true, tested.body);
+  assert.equal(tested.json().data.configurationSaved, false);
+  assert.equal(requests[0].authorization, "Bearer draft-secret");
+  assert.equal(requests[1].body.model, "model-b");
+  assert.equal(
+    requests[1].body.messages[0].content,
+    "Reply with exactly SCOUTOPS_AI_OK and nothing else.",
+  );
+  assert.equal(requests[1].body.max_tokens, 32);
+  assert.ok(!tested.body.includes("draft-secret"));
+  mode = "wrong-answer";
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/platform/ai-provider-settings/test",
+        headers,
+        payload: body,
+      })
+    ).json().data.inferenceVerified,
+    false,
+  );
+  mode = "unauthorized";
+  const failed = await app.inject({
+    method: "POST",
+    url: "/api/v1/platform/ai-provider-settings/test",
+    headers,
+    payload: body,
+  });
+  assert.equal(failed.json().data.status, 401);
+  assert.ok(!failed.body.includes("fixture-private-response"));
+  mode = "bad-list";
+  assert.equal(
+    (
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/platform/ai-provider-settings/models",
+        headers,
+        payload: body,
+      })
+    ).json().data.reachable,
+    false,
+  );
+  assert.equal(store.read().version, 0);
+  assert.equal(existsSync(file), false);
+  assert.equal(requests.length, 5);
+});
+
+test("legacy single-version encrypted payload remains readable without fabricated older history", (t) => {
+  const { store, file } = fixture(t);
+  const value = {
+    ...fallback,
+    version: 5,
+    source: "administrator",
+    updatedAt: new Date().toISOString(),
+    updatedBy: "legacy-admin",
+    chinaProcessingConfirmed: true,
+  };
+  const sealed = sealCredential(
+    { encoding: "utf8", value: JSON.stringify(value) },
+    "test-master-key-".repeat(4),
+    { assetId: "platform-ai-provider", assetVersion: 5, kind: "ai_provider", keyVersion: "v1" },
+  );
+  writeFileSync(
+    file,
+    JSON.stringify({
+      schema: 1,
+      version: 5,
+      keyVersion: "v1",
+      nonce: sealed.nonce.toString("base64"),
+      tag: sealed.authTag.toString("base64"),
+      ciphertext: sealed.ciphertext.toString("base64"),
+    }),
+    { mode: 0o600 },
+  );
+  assert.deepEqual(
+    store.history().map((x) => x.version),
+    [5],
+  );
+  store.save(draft({ expectedVersion: 5 }), "new-admin");
+  assert.deepEqual(
+    store.history().map((x) => x.version),
+    [6, 5],
+  );
+});
+
+test("history above the old32KiB limit stays encrypted and is not silently truncated", (t) => {
+  const { store, file } = fixture(t);
+  for (let i = 0; i < 14; i++)
+    store.save(
+      draft({
+        expectedVersion: i,
+        apiKey: "fixture-secret-" + "x".repeat(3000),
+        model: "model-" + i,
+      }),
+      "admin",
+    );
+  assert.ok(readFileSync(file).length > 32768);
+  assert.equal(store.history().length, 15);
+  assert.equal(store.history().at(-1).version, 0);
+  assert.ok(!readFileSync(file, "utf8").includes("fixture-secret"));
 });

@@ -234,6 +234,85 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/v1/platform/ai-provider-settings/history:
+    get:
+      summary: 超级管理员读取脱敏配置历史；不返回历史密钥
+      security: [{ HttpOnlySession: [] }]
+      responses:
+        "200":
+          description: 脱敏回执；列表可达不代表推理通过，测试通过不代表业务恢复
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"request_id": {"type": "string"}, "trace_id": {"type": "string"}, "data": {"type": "array", "items": {"$ref": "#/components/schemas/AdminAiSettingsEnvelope/properties/data"}}}}
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/platform/ai-provider-settings/restore:
+    post:
+      summary: 同源超级管理员切换历史配置；创建新版本而非覆盖旧记录
+      security: [{ HttpOnlySession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"type": "object", "additionalProperties": false, "required": ["version", "expectedVersion", "chinaProcessingConfirmed"], "properties": {"version": {"type": "integer", "minimum": 0}, "expectedVersion": {"type": "integer", "minimum": 0}, "chinaProcessingConfirmed": {"type": "boolean", "enum": [true]}}}
+      responses:
+        "200":
+          description: 脱敏回执；列表可达不代表推理通过，测试通过不代表业务恢复
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/AdminAiSettingsEnvelope"}
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/platform/ai-provider-settings/models:
+    post:
+      summary: 从当前编辑的供应商接口读取可选模型；不保存配置
+      security: [{ HttpOnlySession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"allOf": [{"$ref": "#/components/schemas/AdminAiDraftRequest"}]}
+      responses:
+        "200":
+          description: 脱敏回执；列表可达不代表推理通过，测试通过不代表业务恢复
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"request_id": {"type": "string"}, "trace_id": {"type": "string"}, "data": {"$ref": "#/components/schemas/AdminAiProbeResult"}}}
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/v1/platform/ai-provider-settings/test:
+    post:
+      summary: 对当前编辑的供应商和模型执行固定合成文本推理测试；不保存或启停模型
+      security: [{ HttpOnlySession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"allOf": [{"$ref": "#/components/schemas/AdminAiDraftRequest"}, {"properties": {"model": {"minLength": 1}}}]}
+      responses:
+        "200":
+          description: 脱敏回执；列表可达不代表推理通过，测试通过不代表业务恢复
+          content:
+            application/json:
+              schema: {"type": "object", "properties": {"request_id": {"type": "string"}, "trace_id": {"type": "string"}, "data": {"$ref": "#/components/schemas/AdminAiProbeResult"}}}
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /api/v1/platform/ai-provider-settings/check:
     post:
       summary: 超级管理员显式检查已保存接口的模型列表；非推理验收
@@ -6910,6 +6989,8 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorEnvelope" }
   schemas:
+    AdminAiDraftRequest: {"type": "object", "additionalProperties": false, "required": ["expectedVersion", "provider", "baseUrl", "model", "timeoutMs", "clearApiKey", "chinaProcessingConfirmed"], "properties": {"expectedVersion": {"type": "integer", "minimum": 0}, "provider": {"type": "string", "minLength": 1, "maxLength": 80}, "baseUrl": {"type": "string", "format": "uri", "maxLength": 500}, "model": {"type": "string", "maxLength": 160}, "apiKey": {"type": "string", "maxLength": 4096, "writeOnly": true}, "clearApiKey": {"type": "boolean"}, "timeoutMs": {"type": "integer", "minimum": 1000, "maximum": 300000}, "chinaProcessingConfirmed": {"type": "boolean", "enum": [true]}}}
+    AdminAiProbeResult: {"type": "object", "properties": {"reachable": {"type": "boolean"}, "status": {"type": "integer"}, "elapsedMs": {"type": "integer"}, "models": {"type": "array", "maxItems": 1000, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 160}}}}, "truncated": {"type": "boolean"}, "inferenceVerified": {"type": "boolean"}, "configurationSaved": {"type": "boolean", "enum": [false]}, "errorCode": {"type": "string", "nullable": true}}}
     AdminAiSettingsEnvelope:
       type: object
       properties:

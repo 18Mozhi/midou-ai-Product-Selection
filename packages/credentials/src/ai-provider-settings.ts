@@ -110,7 +110,7 @@ export class AiProviderSettingsStore {
       !stat.isFile() ||
       stat.isSymbolicLink() ||
       stat.nlink !== 1 ||
-      stat.size > 32768 ||
+      stat.size > 1048576 ||
       (process.platform !== "win32" && (stat.mode & 0o077) !== 0)
     )
       throw new AiSettingsError("ai_settings_file_unsafe");
@@ -182,6 +182,118 @@ export class AiProviderSettingsStore {
       throw new AiSettingsError("ai_settings_unreadable");
     }
   }
+  private archived(): AiProviderSettings[] {
+    const current = this.read();
+    if (current.version === 0) return [];
+    const envelope = JSON.parse(readFileSync(this.file, "utf8"));
+    const document = JSON.parse(
+      openCredential(
+        {
+          assetId: "platform-ai-provider",
+          assetVersion: envelope.version,
+          kind: "ai_provider",
+          keyVersion: envelope.keyVersion,
+          fingerprint: "",
+          nonce: Buffer.from(envelope.nonce, "base64"),
+          authTag: Buffer.from(envelope.tag, "base64"),
+          ciphertext: Buffer.from(envelope.ciphertext, "base64"),
+        },
+        this.master,
+      ).value,
+    );
+    const history = document.history ?? [];
+    if (!Array.isArray(history) || history.length > 1000)
+      throw new AiSettingsError("ai_settings_history_unreadable");
+    let previous = -1;
+    return history.map((entry) => {
+      if (
+        !Number.isSafeInteger(entry.version) ||
+        entry.version <= previous ||
+        entry.version >= current.version ||
+        !["environment", "administrator"].includes(entry.source) ||
+        !(entry.updatedAt === null || typeof entry.updatedAt === "string") ||
+        !(entry.updatedBy === null || typeof entry.updatedBy === "string")
+      )
+        throw new AiSettingsError("ai_settings_history_unreadable");
+      previous = entry.version;
+      return {
+        ...validateAiProvider(entry),
+        version: entry.version,
+        updatedAt: entry.updatedAt,
+        updatedBy: entry.updatedBy,
+        source: entry.source,
+      } as AiProviderSettings;
+    });
+  }
+  history() {
+    const before = this.read();
+    const history = this.archived();
+    const current = this.read();
+    if (before.version !== current.version)
+      throw new AiSettingsError("ai_settings_version_conflict");
+    return [...history, current].reverse().map(publicAiSettings);
+  }
+  preview(input: unknown): AiProviderConfig {
+    const x = input as Record<string, unknown>;
+    const allowed = [
+      "expectedVersion",
+      "provider",
+      "baseUrl",
+      "model",
+      "apiKey",
+      "clearApiKey",
+      "timeoutMs",
+      "chinaProcessingConfirmed",
+    ];
+    if (
+      !x ||
+      typeof x !== "object" ||
+      Array.isArray(x) ||
+      Object.keys(x).some((k) => !allowed.includes(k)) ||
+      x.chinaProcessingConfirmed !== true ||
+      !Number.isSafeInteger(x.expectedVersion) ||
+      typeof x.clearApiKey !== "boolean" ||
+      (x.apiKey !== undefined && typeof x.apiKey !== "string")
+    )
+      return invalid();
+    const before = this.read();
+    if (before.version !== x.expectedVersion)
+      throw new AiSettingsError("ai_settings_version_conflict");
+    const key = x.apiKey as string | undefined;
+    const candidate = validateAiProvider({
+      ...x,
+      apiKey: key || (x.clearApiKey ? "" : before.apiKey),
+    });
+    if (x.clearApiKey && key) return invalid();
+    if (candidate.baseUrl !== before.baseUrl.replace(/\/+$/u, "") && !key && !x.clearApiKey)
+      throw new AiSettingsError("ai_settings_key_confirmation_required");
+    return candidate;
+  }
+  restore(
+    version: number,
+    expectedVersion: number,
+    actorId: string,
+    confirmed: boolean,
+    auditId?: string,
+  ) {
+    if (!Number.isSafeInteger(version) || confirmed !== true) return invalid();
+    const entry = this.archived().find((x) => x.version === version);
+    if (!entry) throw new AiSettingsError("ai_settings_history_not_found");
+    return this.save(
+      {
+        provider: entry.provider,
+        baseUrl: entry.baseUrl,
+        model: entry.model,
+        apiKey: entry.apiKey,
+        timeoutMs: entry.timeoutMs,
+        clearApiKey: !entry.apiKey,
+        expectedVersion,
+        chinaProcessingConfirmed: true,
+      },
+      actorId,
+      auditId,
+    );
+  }
   save(input: unknown, actorId: string, auditId?: string): AiProviderSettings {
     const x = input as Record<string, unknown>;
     const allowed = [
@@ -236,6 +348,7 @@ export class AiProviderSettingsStore {
         updatedBy: actorId,
         auditId,
         chinaProcessingConfirmed: true,
+        history: [...this.archived(), before],
       };
       const sealed = sealCredential(
         { encoding: "utf8", value: JSON.stringify(value) },
@@ -255,6 +368,8 @@ export class AiProviderSettingsStore {
         tag: sealed.authTag.toString("base64"),
         ciphertext: sealed.ciphertext.toString("base64"),
       });
+      if (value.history.length > 1000 || Buffer.byteLength(envelope) > 1048576)
+        throw new AiSettingsError("ai_settings_history_full");
       temporary = this.file + "." + randomUUID() + ".tmp";
       const fd = openSync(temporary, "wx", 0o600);
       try {

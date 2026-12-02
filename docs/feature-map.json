@@ -6081,9 +6081,18 @@
       "routes": [
         "/platform-admin/credentials?section=ai",
         "/api/v1/platform/ai-provider-settings",
-        "/api/v1/platform/ai-provider-settings/check"
+        "/api/v1/platform/ai-provider-settings/check",
+        "/api/v1/platform/ai-provider-settings/history",
+        "/api/v1/platform/ai-provider-settings/restore",
+        "/api/v1/platform/ai-provider-settings/models",
+        "/api/v1/platform/ai-provider-settings/test"
       ],
       "permission": "platform:superadmin; write requires same-origin session",
+      "historyAndTests": {
+        "scope": "Encrypted append-only configuration versions, explicit historical switch, guarded draft model list and synthetic chat test; no model management or implicit save",
+        "limits": "1MiB encrypted file; at most1000 history entries, reject without deletion at capacity; model list at most1000 IDs; synthetic test max_tokens32 and15s cap",
+        "status": "local implementation; not deployed"
+      },
       "nativeNavigationRelease": {
         "route": "/platform-admin/ai-settings",
         "routeActivationCommand": "python -B scripts/deploy-account-baota.py --ai-settings-route-only",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { onMounted, reactive, ref, watch } from "vue";
 import { ApiClientError, createApiClient } from "../api-client";
 const props = defineProps<{ apiBaseUrl: string; embedded?: boolean }>();
 const request = createApiClient(props.apiBaseUrl || "/api/v1");
@@ -17,7 +17,12 @@ const current = ref<Settings | null>(null),
   busy = ref(false),
   message = ref(""),
   failed = ref(false),
-  uncertain = ref(false);
+  uncertain = ref(false),
+  history = ref<Settings[]>([]),
+  historyError = ref(""),
+  selectedHistory = ref(""),
+  models = ref<{ id: string }[]>([]),
+  manualModel = ref(false);
 const form = reactive({
   provider: "",
   baseUrl: "",
@@ -27,6 +32,110 @@ const form = reactive({
   clearApiKey: false,
   chinaProcessingConfirmed: false,
 });
+watch(
+  () => [form.provider, form.baseUrl, form.apiKey, form.clearApiKey],
+  () => {
+    models.value = [];
+    manualModel.value = false;
+  },
+);
+async function refreshHistory() {
+  try {
+    history.value = (await request<Settings[]>("/platform/ai-provider-settings/history")).data;
+    historyError.value = "";
+  } catch {
+    historyError.value = "历史读取失败，可重新读取；不影响已经确认的保存回执。";
+  }
+}
+async function probe(operation: "models" | "test") {
+  if (!current.value || busy.value || uncertain.value || !form.chinaProcessingConfirmed) return;
+  busy.value = true;
+  failed.value = false;
+  message.value = "";
+  try {
+    const result = (
+      await request<{
+        reachable: boolean;
+        status: number;
+        elapsedMs: number;
+        models?: { id: string }[];
+        truncated?: boolean;
+        inferenceVerified: boolean;
+        errorCode?: string;
+      }>(`/platform/ai-provider-settings/${operation}`, {
+        method: "POST",
+        body: { ...form, expectedVersion: current.value.version },
+      })
+    ).data;
+    if (operation === "models") {
+      models.value = result.models ?? [];
+      manualModel.value = false;
+      if (models.value.length && !models.value.some((m) => m.id === form.model)) form.model = "";
+      failed.value = !result.reachable || !models.value.length;
+      message.value =
+        result.reachable && !models.value.length
+          ? "接口可达，但未返回可选择模型；可手动填写模型 ID，尚未验证推理或保存配置。"
+          : result.reachable
+            ? `已读取 ${models.value.length} 个模型${result.truncated ? "（仅显示前1000项）" : ""}，请选择；尚未保存或验证推理。`
+            : `模型列表读取失败（HTTP ${result.status}），未保存配置。`;
+    } else {
+      failed.value = !result.inferenceVerified;
+      message.value = result.inferenceVerified
+        ? `实际模型调用测试通过（${result.elapsedMs} 毫秒），使用固定合成测试文本；尚未保存当前编辑。`
+        : `模型调用测试未通过（HTTP ${result.status}，${result.errorCode ?? "请求失败"}），未保存配置。`;
+    }
+  } catch (error) {
+    failed.value = true;
+    message.value = explain(error);
+  } finally {
+    busy.value = false;
+  }
+}
+async function restoreHistory() {
+  if (
+    !current.value ||
+    busy.value ||
+    uncertain.value ||
+    !selectedHistory.value ||
+    !form.chinaProcessingConfirmed
+  )
+    return;
+  busy.value = true;
+  message.value = "";
+  try {
+    const saved = (
+      await request<Settings>("/platform/ai-provider-settings/restore", {
+        method: "POST",
+        body: {
+          version: Number(selectedHistory.value),
+          expectedVersion: current.value.version,
+          chinaProcessingConfirmed: true,
+        },
+      })
+    ).data;
+    current.value = saved;
+    Object.assign(form, {
+      provider: saved.provider,
+      baseUrl: saved.baseUrl,
+      model: saved.model,
+      timeoutMs: saved.timeoutMs,
+      apiKey: "",
+      clearApiKey: false,
+      chinaProcessingConfirmed: false,
+    });
+    await refreshHistory();
+    failed.value = false;
+    selectedHistory.value = "";
+    message.value = "已切换到历史供应商与模型，并创建新的配置版本；旧记录保留，未重放历史任务。";
+  } catch (error) {
+    failed.value = true;
+    uncertain.value = true;
+    message.value = explain(error);
+  } finally {
+    form.apiKey = "";
+    busy.value = false;
+  }
+}
 function explain(error: unknown) {
   return error instanceof ApiClientError
     ? `${error.userMessage} ${error.actionHint}`
@@ -48,6 +157,7 @@ async function load() {
     });
     uncertain.value = false;
     failed.value = false;
+    await refreshHistory();
   } catch (error) {
     message.value = explain(error);
     failed.value = true;
@@ -66,6 +176,7 @@ async function save() {
         body: { ...form, expectedVersion: current.value.version },
       })
     ).data;
+    await refreshHistory();
     form.apiKey = "";
     form.clearApiKey = false;
     form.chinaProcessingConfirmed = false;
@@ -133,7 +244,18 @@ onMounted(load);
               placeholder="填写实际供应商名称"
           /></label>
           <label
-            >模型 ID<input
+            >模型 ID<select
+              v-if="models.length && !manualModel"
+              v-model="form.model"
+              aria-label="模型 ID"
+              required
+            >
+              <option disabled value="">请选择供应商返回的模型</option>
+              <option v-for="model in models" :key="model.id" :value="model.id">
+                {{ model.id }}
+              </option></select
+            ><input
+              v-else
               v-model="form.model"
               required
               maxlength="160"
@@ -186,13 +308,63 @@ onMounted(load);
             required
           />我已确认该服务在中国境内处理业务数据，并有权使用该服务。</label
         >
-        <button type="submit" :disabled="!form.chinaProcessingConfirmed">保存并启用</button>
+        <div class="ai-provider-actions">
+          <button type="button" :disabled="!form.chinaProcessingConfirmed" @click="probe('models')">
+            获取供应商模型列表
+          </button>
+          <button
+            type="button"
+            :disabled="!form.chinaProcessingConfirmed || !form.model"
+            @click="probe('test')"
+          >
+            测试当前供应商与模型
+          </button>
+          <button type="submit" :disabled="!form.chinaProcessingConfirmed">保存并启用</button>
+        </div>
+        <label v-if="models.length" class="ai-provider-check"
+          ><input v-model="manualModel" type="checkbox" />手动填写模型 ID</label
+        >
+        <small
+          >获取模型和调用测试使用当前编辑内容，不会保存或切换运行配置。测试只发送固定合成文本，不发送商品或客户数据。</small
+        >
       </fieldset>
       <button type="button" :disabled="busy || uncertain" @click="check">
         检查已保存接口与模型列表
       </button>
       <small>检查只读取已保存配置的模型列表，不发送商品或客户数据，不代表推理成功。</small>
     </form>
+    <details v-if="current" class="ai-provider-history">
+      <summary>配置历史与切换（{{ history.length }} 条）</summary>
+      <p v-if="historyError" role="alert">{{ historyError }}</p>
+      <label
+        >历史配置<select
+          v-model="selectedHistory"
+          aria-label="历史配置"
+          :disabled="busy || uncertain"
+        >
+          <option value="">选择要切换的历史版本</option>
+          <option
+            v-for="entry in history"
+            :key="entry.version"
+            :value="String(entry.version)"
+            :disabled="entry.version === current.version"
+          >
+            v{{ entry.version }} · {{ entry.provider }} · {{ entry.model }} ·
+            {{ entry.updatedAt ?? "初始环境配置" }}
+          </option>
+        </select></label
+      >
+      <p>
+        历史密钥只在后端加密保存，不回显。切换会新增版本，不覆盖旧记录；需先确认上方数据处理范围。
+      </p>
+      <button
+        type="button"
+        :disabled="busy || uncertain || !selectedHistory || !form.chinaProcessingConfirmed"
+        @click="restoreHistory"
+      >
+        切换到此历史配置
+      </button>
+    </details>
     <p v-if="uncertain">
       保存结果尚未确认或版本冲突：请点击“重新读取配置”核对后再编辑，不要反复提交。
     </p>
@@ -241,6 +413,7 @@ label {
   gap: 8px;
   font-weight: 600;
 }
+select,
 input:not([type="checkbox"]) {
   min-width: 0;
   width: 100%;
@@ -294,10 +467,24 @@ button {
   color: inherit;
   cursor: pointer;
 }
+select:focus-visible,
 input:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--so-primary, #1e40af);
   outline-offset: 2px;
+}
+.ai-provider-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.ai-provider-history {
+  margin-top: 20px;
+}
+.ai-provider-history summary {
+  cursor: pointer;
+  min-height: 44px;
 }
 button:disabled {
   cursor: not-allowed;
