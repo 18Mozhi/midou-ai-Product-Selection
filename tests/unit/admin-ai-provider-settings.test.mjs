@@ -1,5 +1,5 @@
 import test from "node:test";
-import { createServer } from "node:http";
+import { createServer, request as nativeRequest } from "node:http";
 import { networkInterfaces } from "node:os";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -12,6 +12,7 @@ import {
   publicAiSettings,
   resolveAiEndpoint,
   aiProviderFetch,
+  pinnedAiLookup,
 } from "../../packages/credentials/dist/index.js";
 import {
   configuredIntelligenceClassifier,
@@ -282,4 +283,49 @@ test("actual local HTTP transport sends selected provider model/key and preserve
     { model: "model-a", key: "Bearer fixture-a" },
     { model: "model-b", key: "Bearer fixture-b" },
   ]);
+});
+
+test("pinned DNS callback supports Node20 all-address lookup and one-address lookup", () => {
+  const lookup = pinnedAiLookup("192.168.1.203");
+  let all, one;
+  lookup("fixture.invalid", { all: true }, (error, address, family) => {
+    assert.equal(error, null);
+    all = { address, family };
+  });
+  lookup("fixture.invalid", { all: false }, (error, address, family) => {
+    assert.equal(error, null);
+    one = { address, family };
+  });
+  assert.deepEqual(all, { address: [{ address: "192.168.1.203", family: 4 }], family: undefined });
+  assert.deepEqual(one, { address: "192.168.1.203", family: 4 });
+});
+
+test("actual native HTTP all-address lookup uses the pinned address without DNS re-resolution", async (t) => {
+  const ip = Object.values(networkInterfaces())
+    .flat()
+    .find(
+      (x) =>
+        x &&
+        x.family === "IPv4" &&
+        !x.internal &&
+        /^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./u.test(x.address),
+    )?.address;
+  assert.ok(ip);
+  const server = createServer((_req, res) => res.end("fixture-ok"));
+  await new Promise((resolve) => server.listen(0, "0.0.0.0", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const value = await new Promise((resolve, reject) => {
+    const request = nativeRequest(
+      `http://fixture.invalid:${server.address().port}/`,
+      { lookup: pinnedAiLookup(ip), autoSelectFamily: true },
+      (response) => {
+        let body = "";
+        response.on("data", (part) => (body += part));
+        response.on("end", () => resolve(body));
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
+  assert.equal(value, "fixture-ok");
 });

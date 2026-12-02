@@ -6084,6 +6084,13 @@
         "/api/v1/platform/ai-provider-settings/check"
       ],
       "permission": "platform:superadmin; write requires same-origin session",
+      "independentRelease": {
+        "entrypoints": ["../scripts/baota-admin-ai-release.py", "../scripts/ai-settings-independent.vite.config.ts", "../scripts/build-admin-ai-model-admission-overlay.mjs", "../apps/web/src/admin-ai-independent.ts", "../apps/web/src/components/AdminAiPortal.vue"],
+        "command": "python -B scripts/deploy-account-baota.py --ai-settings-independent",
+        "scope": "Explicitly approved AI settings only; preserve deployed Vue SPA and base runtime; exact17 AI modules; state-machine only model-admission function; Node only; no migration purge Python source or concurrency change",
+        "acceptance": "superadmin launcher plus masked authenticated form; original strict full-release available gate retained",
+        "tests": ["../tests/unit/test_admin_ai_independent_release.py", "../tests/unit/admin-ai-independent-ui.test.mjs", "../tests/unit/admin-ai-model-admission-overlay.test.mjs"]
+      },
       "configuration": [
         "AI_PROVIDER_SETTINGS_FILE",
         "AI_BASE_URL",

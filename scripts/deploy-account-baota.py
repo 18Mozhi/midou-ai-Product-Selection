@@ -311,6 +311,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--execute", action="store_true")
+    action.add_argument("--ai-settings-independent", action="store_true")
     action.add_argument("--task-cleanup-node-only", action="store_true")
     action.add_argument("--amazon-cookie-session", action="store_true")
     action.add_argument("--amazon-cookie-session-frontend", action="store_true")
@@ -395,6 +396,17 @@ def main():
     parser.add_argument("--task-cleanup-approval-sha256")
     args = parser.parse_args()
     scripts = pathlib.Path(__file__).resolve().parent
+    if args.ai_settings_independent:
+        if any((args.expected_previous_sha, args.plan_sha256, args.expected_module_sha256,
+                args.expected_scheduler_sha256, args.expected_registry_sha256,
+                args.task_cleanup_operation, args.task_cleanup_operation_sha256,
+                args.task_cleanup_approval_sha256, args.interrupted_build_sha,
+                args.interrupted_plan_sha256, args.sealed_records)):
+            parser.error("AI settings independent release accepts no migration, cleanup or Worker-action parameters")
+        deploy = runpy.run_path(str(scripts / "deploy-baota.py"))
+        ai = runpy.run_path(str(scripts / "baota-admin-ai-release.py"))
+        print(json.dumps(ai["publish"](scripts.parent, deploy, project_ssh, transfer_exclusive)))
+        return
     suffix_args = (args.interrupted_build_sha, args.interrupted_plan_sha256, args.sealed_records)
     if not (args.continue_evidence_suffix or args.recover_retired_runtime) and any(suffix_args):
         parser.error("interruption arguments require a cutover recovery action")

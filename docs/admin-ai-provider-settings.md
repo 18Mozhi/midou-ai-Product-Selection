@@ -38,3 +38,19 @@ Node Worker 的情报关联、竞品标题、自动选品主品及货源分类�
 `node --test tests/unit/admin-ai-provider-settings.test.mjs`
 
 浏览器测试 `tests/e2e/admin-ai-provider-settings.spec.ts` 使用本地夹具，不连接业务数据库或真实供应商；不得将其冒充正式推理验收。
+
+## AI 离线时的独立上线（先设置入口，后完整发布）
+
+经用户明确批准，只通过 `python -B scripts/deploy-account-baota.py --ai-settings-independent` 执行，不允许与迁移、清理、其他 Worker 模块参数合用。
+发布器要求干净且与真实远端 main 相同的源码；复用已发布底座 `1b622274a6871d9d1ac3986223359b539a82aa76`，仅替换固定的 17 个 AI 相关编译文件。
+状态机只替换 `productionModelAdmission` 模型连通性函数及两条必需导入，原 SQL、租约和其他字节不变；不替换调度器、队列注册表、数据库包、来源模块、Python、环境配置或全局版本号。Worker 入口只启用既有且字节已核实的维护暂停函数，并接入 AI 配置快照，不调并发。
+整包发布的严格 `available` 门禁完全保留。独立入口仅在 API、Worker、MySQL/Redis 正常且新鲜调度快照无背压、卡住、快照失败或队列熔断时，允许唯一已观察的 `trend_projection/intelligence_model_unavailable` 降级；其他异常仍拒绝。
+沿用原四次连续全零领取暂停与最终复查，只通过宝塔重启 ai选品 Node；Python 身份不变。新模块写入后若结果未知，保留本次暂停并拒绝盲目重试。
+正式当前 Vue 页面和所有旧静态资源保持原样；仅在当前 index 追加独立 Vue 入口。超级管理员登录后右下角出现“AI 服务配置”，进入同域的独立设置页；普通账号不显示入口，直接访问也不挂载表单，API 仍单独鉴权。
+独立页使用内容散列静态地址，不新增 SPA 路由、Nginx 配置、依赖或服务。完整新版上线后由原生“AI 服务配置”标签替代，不将第一步当作六项改造全部验收。
+已有页面的入口资源逐字节随包核对，其他业务模块完整清单前后比对，不创建部署备份或永久 staging。临时上传及写入文件完成后删除。
+独立发布回执位于正式端 `runtime/verification/admin-ai-release-<source-sha>.json`，记录真实模块 SHA、Node/Python 身份、停写样本与仍真实的 available/degraded；不存密钥、Cookie 或业务正文。
+管理员随后自行配置有权使用且在中国境内处理数据的可用 AI；保存和模型列表检查不能代替真实推理验收。AI 恢复后再推进完整版本、兼容迁移与任务清理的原有门禁。
+
+本地定向验证：`python -B -m unittest discover -s tests/unit -p test_admin_ai_independent_release.py`；`node --test tests/unit/admin-ai-independent-ui.test.mjs tests/unit/admin-ai-provider-settings.test.mjs`。
+传输额外覆盖 Node20 all-address DNS 回调；域名只解析 IPv4 A 记录并固定已校验地址，双栈域名无需放行 IPv6。

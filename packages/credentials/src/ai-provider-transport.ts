@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { AiSettingsError } from "./ai-provider-settings.js";
@@ -22,7 +22,7 @@ async function boundedLookup(hostname: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      lookup(hostname, { all: true, verbatim: true }),
+      lookup(hostname, { all: true, family: 4, verbatim: true }),
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => reject(new AiSettingsError("ai_endpoint_dns_timeout")), 5000);
       }),
@@ -51,6 +51,13 @@ export async function resolveAiEndpoint(url: URL) {
     throw new AiSettingsError("ai_endpoint_https_required");
   return addresses[0]!;
 }
+/** Support Node20 autoSelectFamily without re-resolving a validated address. */
+export function pinnedAiLookup(address: string): LookupFunction {
+  return (_hostname, options, callback) => {
+    if (options.all) callback(null, [{ address, family: 4 }]);
+    else callback(null, address, 4);
+  };
+}
 /** Pin validated DNS address, preserve TLS hostname, never redirect or echo provider errors. */
 export const aiProviderFetch: typeof fetch = async (input, init = {}) => {
   const url = new URL(String(input));
@@ -64,7 +71,7 @@ export const aiProviderFetch: typeof fetch = async (input, init = {}) => {
       {
         method: init.method ?? "GET",
         headers,
-        lookup: (_hostname, _options, callback) => callback(null, endpoint.address, 4),
+        lookup: pinnedAiLookup(endpoint.address),
         signal: init.signal ?? undefined,
       },
       (response) => {
