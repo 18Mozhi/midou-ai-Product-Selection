@@ -256,14 +256,13 @@ export function buildTaskProvenancePlan(schema) {
       assertions.push(
         `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${quote(column)} <=> ${quote(history(column))});`,
       );
+    // With FK checks enabled MySQL5.7 adds constraints using COPY, which
+    // cannot combine DROP/ADD FOREIGN KEY in one ALTER. Keep each transition
+    // separately journaled and fenced; never disable integrity checks.
     forward.push(
-      `ALTER TABLE ${quote(table)} ${columns
-        .flatMap(({ column, parent, constraint, type }) => [
-          `DROP FOREIGN KEY ${quote(constraint)}`,
-          `MODIFY COLUMN ${quote(column)} ${type} NULL`,
-          `ADD CONSTRAINT ${quote(constraint)} FOREIGN KEY (${quote(column)}) REFERENCES ${quote(parent)} (${quote("id")}) ON DELETE SET NULL`,
-        ])
-        .join(", ")};`,
+      `ALTER TABLE ${quote(table)} ${columns.map(({ constraint }) => `DROP FOREIGN KEY ${quote(constraint)}`).join(", ")};`,
+      `ALTER TABLE ${quote(table)} ${columns.map(({ column, type }) => `MODIFY COLUMN ${quote(column)} ${type} NULL`).join(", ")};`,
+      `ALTER TABLE ${quote(table)} ${columns.map(({ column, parent, constraint }) => `ADD CONSTRAINT ${quote(constraint)} FOREIGN KEY (${quote(column)}) REFERENCES ${quote(parent)} (${quote("id")}) ON DELETE SET NULL`).join(", ")};`,
     );
     for (const event of ["INSERT", "UPDATE"]) {
       const name = "so_task_lineage_" + (event === "INSERT" ? "bi_" : "bu_") + table;
@@ -293,13 +292,11 @@ export function buildTaskProvenancePlan(schema) {
     }
     // A pre-purge inverse only; deleted execution rows are never manufactured.
     reverse.push(
+      `ALTER TABLE ${quote(table)} ${columns.map(({ constraint }) => `DROP FOREIGN KEY ${quote(constraint)}`).join(", ")};`,
+      `ALTER TABLE ${quote(table)} ${columns.map(({ column, type, c }) => `MODIFY COLUMN ${quote(column)} ${type} ${c.is_nullable === "YES" ? "NULL" : "NOT NULL"}`).join(", ")};`,
+      `ALTER TABLE ${quote(table)} ${columns.map(({ column, parent, constraint, fk }) => `ADD CONSTRAINT ${quote(constraint)} FOREIGN KEY (${quote(column)}) REFERENCES ${quote(parent)} (${quote("id")}) ON DELETE ${fk.delete_rule}`).join(", ")};`,
       `ALTER TABLE ${quote(table)} ${columns
-        .flatMap(({ column, parent, constraint, type, c, fk }) => [
-          `DROP FOREIGN KEY ${quote(constraint)}`,
-          `MODIFY COLUMN ${quote(column)} ${type} ${c.is_nullable === "YES" ? "NULL" : "NOT NULL"}`,
-          `ADD CONSTRAINT ${quote(constraint)} FOREIGN KEY (${quote(column)}) REFERENCES ${quote(parent)} (${quote("id")}) ON DELETE ${fk.delete_rule}`,
-          `DROP COLUMN ${quote(history(column))}`,
-        ])
+        .map(({ column }) => `DROP COLUMN ${quote(history(column))}`)
         .concat(
           querySnapshot
             ? [

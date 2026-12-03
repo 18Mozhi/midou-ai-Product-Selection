@@ -30,9 +30,11 @@ code = code.replace(
       rel === "./task-cleanup-preservation.mjs" ? adapter : new URL(rel, pathToFileURL(entry)).href,
     ),
 );
-const { runTaskCompatibility, createTaskCompatibilityJournal } = await import(
-  "data:text/javascript;base64," + Buffer.from(code).toString("base64")
-);
+const {
+  runTaskCompatibility,
+  createTaskCompatibilityJournal,
+  assertTaskCompatibilityMysql57Statement,
+} = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
 const schema = JSON.parse(
   await readFile("tests/fixtures/collection-task-provenance-schema.json", "utf8"),
 );
@@ -264,11 +266,11 @@ test("compatibility default verification checks pristine metadata and never exec
   const f = fixture();
   const result = await runTaskCompatibility(f.db, f.options);
   assert.equal(result.status, "verified_pristine_only");
-  assert.equal(result.statements, 70);
+  assert.equal(result.statements, f.plan.forward_statements.length);
   assert.equal(f.writes.length, 0);
   assert.deepEqual(f.captures, ["before"]);
 });
-test("compatibility applies exact70 statements once with real durable journal and fresh step readbacks", async () =>
+test("compatibility applies every exact compiled statement once with real durable journal and fresh step readbacks", async () =>
   journalFixture(async (journal) => {
     const f = fixture();
     const result = await runTaskCompatibility(f.db, { ...f.options, mode: "apply", journal });
@@ -276,10 +278,13 @@ test("compatibility applies exact70 statements once with real durable journal an
     assert.deepEqual(f.writes, f.plan.forward_statements);
     assert.deepEqual(f.captures, ["before", "after"]);
     const records = await journal.read();
-    assert.equal(records.length, 142);
+    assert.equal(records.length, f.plan.forward_statements.length * 2 + 2);
     assert.equal(records[0].kind, "begin");
     assert.equal(records.at(-1).kind, "complete");
-    assert.equal(records.filter((x) => x.kind === "verified").length, 70);
+    assert.equal(
+      records.filter((x) => x.kind === "verified").length,
+      f.plan.forward_statements.length,
+    );
     const writes = f.writes.length;
     await assert.rejects(
       runTaskCompatibility(f.db, { ...f.options, mode: "apply", journal }),
@@ -305,7 +310,10 @@ for (const fault of ["noApply", "ackLost", "lostFence", "business", "lineage"])
           e.message === "task_compatibility_stopped_no_automatic_replay" &&
           Number.isInteger(e.completed_steps),
       );
-      assert.equal(f.writes.length, ["business", "lineage"].includes(fault) ? 70 : 1);
+      assert.equal(
+        f.writes.length,
+        ["business", "lineage"].includes(fault) ? f.plan.forward_statements.length : 1,
+      );
       const records = await journal.read();
       assert.equal(records.at(-1).kind === "complete", false);
       await assert.rejects(
@@ -371,3 +379,21 @@ test("compatibility failed verified receipt retains an uncertain started step an
     );
     assert.equal(f.writes.length, 1);
   }));
+
+test("MySQL57 statement guard rejects mixed FK ALTER without executing SQL", () => {
+  assert.throws(
+    () =>
+      assertTaskCompatibilityMysql57Statement(
+        "ALTER TABLE `fixture` DROP FOREIGN KEY `fk`, ADD CONSTRAINT `fk` FOREIGN KEY (`id`) REFERENCES `parent` (`id`);",
+      ),
+    /mysql57_mixed_fk_alter_unsupported/,
+  );
+  assert.doesNotThrow(() =>
+    assertTaskCompatibilityMysql57Statement("ALTER TABLE `fixture` DROP FOREIGN KEY `fk`;"),
+  );
+  assert.doesNotThrow(() =>
+    assertTaskCompatibilityMysql57Statement(
+      "ALTER TABLE `fixture` ADD CONSTRAINT `fk` FOREIGN KEY (`id`) REFERENCES `parent` (`id`);",
+    ),
+  );
+});

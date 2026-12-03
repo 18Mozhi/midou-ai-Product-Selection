@@ -38,6 +38,13 @@ const fail = (condition, code) => {
   if (condition) throw Error(code);
 };
 
+export function assertTaskCompatibilityMysql57Statement(sql) {
+  fail(
+    /^ALTER TABLE /.test(sql) && /DROP FOREIGN KEY/.test(sql) && /ADD CONSTRAINT/.test(sql),
+    "task_compatibility_mysql57_mixed_fk_alter_unsupported",
+  );
+}
+
 // Exclusive creation only; never truncates or reuses a prior run. Payloads are
 // operation hashes, schema checks and preservation digests, not rows or secrets.
 export async function createTaskCompatibilityJournal(path) {
@@ -378,7 +385,10 @@ export async function runTaskCompatibility(
   pristine(state, pristineSchema, plan, tables);
   // Precompile every metadata transition before the first irreversible DDL.
   let projected = state;
-  for (const sql of plan.forward_statements) projected = advance(projected, sql);
+  for (const sql of plan.forward_statements) {
+    assertTaskCompatibilityMysql57Statement(sql);
+    projected = advance(projected, sql);
+  }
   const before = await captureTaskCompatibilityPreservation(db, {
     evidenceRoot,
     assertFence,

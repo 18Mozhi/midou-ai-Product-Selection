@@ -29,3 +29,17 @@ options 为内部参数：`pristineSchema`、`expectedSchemaSha256`、`evidenceR
 新测试用明确的 MySQL 元数据/DDL 模型和真实临时 JSONL 验证编排、70步、每步读回、日志损坏/未持久化、DDL回执丢失、结构漂移及拒绝盲重跑；原真实本地行/FK/事务/文件指纹测试继续执行。**模型不代表 MySQL5.7 DDL、权限、锁、格式规范化或真实吞吐验收**；不可将它报告成已对正式库迁移。临时日志目录由 finally 删除。无新增依赖、生产服务、环境配置或公开API；OpenAPI/.env.example/前端/Python消费端不适用。
 
 本轮仅本地开发和提交，未连接正式库、未发布、未重启、不动Python/1688/AI/并发，候选v6仍false/empty。下一阶段须将执行器接入固定宝塔协调器，核实全写入者停写边界能否符合现有“只重启Node、不动Python”的限制，并完成真实MySQL5.7只读结构/EXPLAIN/容量和同版本业务门禁；具体正式迁移、删除、服务操作仍需放行。不能直接运行旧协调器并据此停Python，也不通过新服务或新数据库绕过验证。
+
+## MySQL 5.7 外键计划拆分（仅本地验证）
+
+正式旧计划在 index=2 的外键替换步骤停止，只记录 started，未记录 verified。后续只读全库目录对照确认：只有 automatic_source_schedules.historical_last_task_id 新增，原外键、索引、列及表集合未变；旧版 Node 经另行授权核验恢复。没有取得原服务端底层错误码，不能把以下已确认的计划兼容缺陷声称为唯一生产根因。
+
+MySQL 5.7 的同一 ALTER 内 DROP/ADD FOREIGN KEY 需要 INPLACE，但开启 foreign_key_checks 时 ADD FOREIGN KEY 只能用 COPY：[ALTER TABLE 官方文档](https://docs.oracle.com/cd/E17952_01/mysql-5.7-en/alter-table.html)、[5.7 官方手册 Foreign Key Operations](https://downloads.mysql.com/docs/refman-5.7-en.pdf#page=2745)。不得关闭外键检查绕过。
+
+本地编译器把每张保留表的外键替换拆为三条：DROP FOREIGN KEY → MODIFY COLUMN → ADD CONSTRAINT。十三张保留表对应前向计划 70→96 条。每条继续沿原持锁会话独立 started/fsync/执行/fence/元数据读回/verified，不能把三条伪装成原子事务。受保护的清理前逆向计划同样拆分，原删除规则及空值属性恢复后，才独立删除历史列；42→81 条。删除后的逆向仍拒绝，不重建已删除任务。
+
+运行器在首条 DDL 和保全采样之前预编译整个计划，并额外拒绝任何混合 DROP/ADD FK ALTER。新计划不修改最终表结构、归属规则、溯源字段、证据指纹或九表清理边界。不新增环境变量、依赖、公开 API、CLI、并发或超时；OpenAPI、env.example、前端、Python 输入不变。
+
+新增 tests/unit/task-provenance-mysql57-fk-plan.test.mjs 覆盖开启外键检查时的文档限制模型、17条引用的分步顺序及逆向恢复顺序；它不是实际 MySQL 执行。原兼容运行器测试继续覆盖真实临时日志、每步元数据、未知回执与禁重放。正式 MySQL 的耗时、容量和整体保全仍须独立核验。
+
+**原073发布与迁移仍暂缓。** 原日志的 statement hash 属于旧70条计划，不能被新96条计划复用、改写或重置。部分 DDL 的显式对账/有审计续跑路径尚需完成；任何缺外键、未知 DDL/COMMIT 或目录差异均不得启动混合运行包或删除任务。本轮不连接正式库、不上传、不控制服务。未来上线必须取得新的具体授权并重新绑定实际源码、清单、计划和预检；不能因本地测试通过自动续跑。
