@@ -51,7 +51,7 @@ def install_native(upload, digest, ai, static, plan):
         raise RuntimeError("native_ai_plan_invalid")
     verify_ui_backend_contract(data["backend"],data["required_ai_modules"])
     import urllib.request, urllib.error
-    try: urllib.request.urlopen("https://midouai.medouai.com/api/v1/platform/ai-provider-settings/history",timeout=10)
+    try: urllib.request.urlopen("https://midouai.medouai.com/api/v1/platform/ai-provider-settings/configurations",timeout=10)
     except urllib.error.HTTPError as error:
         if error.code!=401:raise RuntimeError("native_ai_new_API_not_loaded")
     else:raise RuntimeError("native_ai_new_API_auth_missing")

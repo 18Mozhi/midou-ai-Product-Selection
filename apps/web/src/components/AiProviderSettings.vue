@@ -13,14 +13,33 @@ interface Settings {
   keyConfigured: boolean;
   updatedAt: string | null;
 }
+interface ModelConfiguration {
+  id: string;
+  name: string;
+  provider: string;
+  baseUrl: string;
+  model: string;
+  timeoutMs: number;
+  keyConfigured: boolean;
+  active: boolean;
+}
+interface ConfigurationList {
+  revision: number;
+  activeConfigurationId: string | null;
+  configurations: ModelConfiguration[];
+}
+const configurations = ref<ConfigurationList>({
+  revision: 0,
+  activeConfigurationId: null,
+  configurations: [],
+});
+const editingId = ref(""),
+  configurationName = ref("");
 const current = ref<Settings | null>(null),
   busy = ref(false),
   message = ref(""),
   failed = ref(false),
   uncertain = ref(false),
-  history = ref<Settings[]>([]),
-  historyError = ref(""),
-  selectedHistory = ref(""),
   models = ref<{ id: string }[]>([]),
   modelsLoading = ref(false),
   modelsMessage = ref(""),
@@ -39,8 +58,18 @@ let modelTimer: ReturnType<typeof setTimeout> | undefined;
 let modelGeneration = 0;
 let pendingModels = false;
 let disposed = false;
+const draftBaseline = computed(() =>
+  configurations.value.configurations.find((item) => item.id === editingId.value),
+);
 const sameEndpoint = () =>
-  form.baseUrl.replace(/\/+$/u, "") === current.value?.baseUrl.replace(/\/+$/u, "");
+  form.baseUrl.replace(/\/+$/u, "") === draftBaseline.value?.baseUrl.replace(/\/+$/u, "");
+const probeBody = () => ({
+  ...form,
+  expectedVersion: current.value!.version,
+  ...(editingId.value
+    ? { configurationId: editingId.value, expectedRevision: configurations.value.revision }
+    : {}),
+});
 const canLoadModels = computed(() => {
   if (!current.value || !form.provider.trim() || !form.chinaProcessingConfirmed) return false;
   try {
@@ -106,7 +135,7 @@ async function loadModels() {
   if (modelTimer !== undefined) clearTimeout(modelTimer);
   modelTimer = undefined;
   const generation = modelGeneration;
-  const draft = { ...form, model: "", expectedVersion: current.value.version };
+  const draft = { ...probeBody(), model: "" };
   modelsLoading.value = true;
   models.value = [];
   modelsMessage.value = "正在读取当前输入接口的模型列表，不会保存或切换配置。";
@@ -127,7 +156,7 @@ async function loadModels() {
     modelsFailed.value = !result.reachable || !models.value.length;
     modelsMessage.value = result.reachable
       ? models.value.length
-        ? `已从当前输入的接口加载 ${models.value.length} 个模型${result.truncated ? "（仅显示前1000项）" : ""}。请选择要使用的一个模型，再测试并保存。`
+        ? `已从当前输入的接口加载 ${models.value.length} 个模型${result.truncated ? "（仅显示前1000项）" : ""}。请选择配置要使用的模型，再测试并保存配置。`
         : "当前输入的接口未返回可选模型；可核对地址或手动填写模型 ID，尚未保存。"
       : `当前输入的接口读取模型失败（HTTP ${result.status}），不是旧配置的检查结果。请核对地址和密钥，修改后会重新加载；未保存或启用。`;
   } catch (error) {
@@ -143,14 +172,6 @@ async function loadModels() {
       pendingModels = false;
       scheduleModels();
     }
-  }
-}
-async function refreshHistory() {
-  try {
-    history.value = (await request<Settings[]>("/platform/ai-provider-settings/history")).data;
-    historyError.value = "";
-  } catch {
-    historyError.value = "历史读取失败，可重新读取；不影响已经确认的保存回执。";
   }
 }
 async function testModel() {
@@ -176,66 +197,17 @@ async function testModel() {
         errorCode?: string;
       }>("/platform/ai-provider-settings/test", {
         method: "POST",
-        body: { ...form, expectedVersion: current.value.version },
+        body: probeBody(),
       })
     ).data;
     failed.value = !result.inferenceVerified;
     message.value = result.inferenceVerified
-      ? `当前所选模型调用测试通过（${result.elapsedMs} 毫秒），仅使用固定合成文本；请保存后才用于后续任务。`
+      ? `当前所选模型调用测试通过（${result.elapsedMs} 毫秒），仅使用固定合成文本；可保存为独立配置，再点击使用。`
       : `当前所选模型调用测试未通过（HTTP ${result.status}，${result.errorCode ?? "请求失败"}），未保存或切换。`;
   } catch (error) {
     failed.value = true;
     message.value = `当前输入的模型调用测试未完成：${explain(error)}`;
   } finally {
-    busy.value = false;
-  }
-}
-async function restoreHistory() {
-  if (
-    !current.value ||
-    busy.value ||
-    modelsLoading.value ||
-    uncertain.value ||
-    !selectedHistory.value ||
-    !form.chinaProcessingConfirmed
-  )
-    return;
-  cancelModelLoad();
-  models.value = [];
-  modelsMessage.value = "";
-  busy.value = true;
-  message.value = "";
-  try {
-    const saved = (
-      await request<Settings>("/platform/ai-provider-settings/restore", {
-        method: "POST",
-        body: {
-          version: Number(selectedHistory.value),
-          expectedVersion: current.value.version,
-          chinaProcessingConfirmed: true,
-        },
-      })
-    ).data;
-    current.value = saved;
-    Object.assign(form, {
-      provider: saved.provider,
-      baseUrl: saved.baseUrl,
-      model: saved.model,
-      timeoutMs: saved.timeoutMs,
-      apiKey: "",
-      clearApiKey: false,
-      chinaProcessingConfirmed: false,
-    });
-    await refreshHistory();
-    failed.value = false;
-    selectedHistory.value = "";
-    message.value = "已切换到历史供应商与模型，并创建新的配置版本；旧记录保留，未重放历史任务。";
-  } catch (error) {
-    failed.value = true;
-    uncertain.value = true;
-    message.value = explain(error);
-  } finally {
-    form.apiKey = "";
     busy.value = false;
   }
 }
@@ -262,12 +234,22 @@ async function load() {
       clearApiKey: false,
       chinaProcessingConfirmed: false,
     });
+    configurations.value = (
+      await request<ConfigurationList>("/platform/ai-provider-settings/configurations")
+    ).data;
+    if (
+      !Array.isArray(configurations.value.configurations) ||
+      !Number.isSafeInteger(configurations.value.revision)
+    )
+      throw new Error("configuration_list_invalid");
+    editingId.value = "";
+    configurationName.value = "";
     uncertain.value = false;
     failed.value = false;
-    await refreshHistory();
   } catch (error) {
     message.value = explain(error);
     failed.value = true;
+    uncertain.value = true;
   } finally {
     busy.value = false;
   }
@@ -279,6 +261,7 @@ async function save() {
     modelsLoading.value ||
     uncertain.value ||
     !form.model ||
+    !configurationName.value.trim() ||
     !form.chinaProcessingConfirmed
   )
     return;
@@ -286,23 +269,98 @@ async function save() {
   busy.value = true;
   message.value = "";
   try {
-    current.value = (
-      await request<Settings>("/platform/ai-provider-settings", {
-        method: "PUT",
-        body: { ...form, expectedVersion: current.value.version },
-      })
+    const saved = (
+      await request<ConfigurationList & { id: string }>(
+        "/platform/ai-provider-settings/configurations",
+        {
+          method: "POST",
+          body: {
+            ...form,
+            name: configurationName.value,
+            expectedVersion: current.value.version,
+            expectedRevision: configurations.value.revision,
+            ...(editingId.value ? { id: editingId.value } : {}),
+          },
+        },
+      )
     ).data;
-    await refreshHistory();
+    configurations.value = saved;
+    editingId.value = saved.id;
     form.apiKey = "";
     form.clearApiKey = false;
-    form.chinaProcessingConfirmed = false;
     failed.value = false;
-    message.value =
-      "已保存并启用。后续 AI 任务使用此配置，正在运行的任务保持原配置；未自动重试历史任务。";
+    message.value = "模型配置已保存，尚未切换使用。点击配置卡片的“使用此配置”才会生效。";
   } catch (error) {
     message.value = explain(error);
     failed.value = true;
     uncertain.value = true;
+  } finally {
+    form.apiKey = "";
+    busy.value = false;
+  }
+}
+function editConfiguration(entry?: ModelConfiguration) {
+  if (busy.value || modelsLoading.value || uncertain.value) return;
+  cancelModelLoad();
+  models.value = [];
+  modelsMessage.value = "";
+  message.value = "";
+  busy.value = true;
+  editingId.value = entry?.id ?? "";
+  configurationName.value = entry?.name ?? "";
+  Object.assign(form, {
+    provider: entry?.provider ?? "",
+    baseUrl: entry?.baseUrl ?? "",
+    model: entry?.model ?? "",
+    timeoutMs: entry?.timeoutMs ?? 30000,
+    apiKey: "",
+    clearApiKey: false,
+    chinaProcessingConfirmed: Boolean(entry),
+  });
+  manualModel.value = false;
+  busy.value = false;
+  if (entry) scheduleModels();
+}
+async function useConfiguration(entry: ModelConfiguration) {
+  if (!current.value || busy.value || modelsLoading.value || uncertain.value || entry.active)
+    return;
+  cancelModelLoad();
+  busy.value = true;
+  message.value = "";
+  try {
+    const receipt = (
+      await request<ConfigurationList & { current: Settings }>(
+        `/platform/ai-provider-settings/configurations/${encodeURIComponent(entry.id)}/use`,
+        {
+          method: "POST",
+          body: {
+            expectedRevision: configurations.value.revision,
+            expectedVersion: current.value.version,
+          },
+        },
+      )
+    ).data;
+    current.value = receipt.current;
+    configurations.value = receipt;
+    editingId.value = entry.id;
+    configurationName.value = entry.name;
+    Object.assign(form, {
+      provider: receipt.current.provider,
+      baseUrl: receipt.current.baseUrl,
+      model: receipt.current.model,
+      timeoutMs: receipt.current.timeoutMs,
+      apiKey: "",
+      clearApiKey: false,
+      chinaProcessingConfirmed: true,
+    });
+    models.value = [];
+    modelsMessage.value = "";
+    failed.value = false;
+    message.value = `正在使用“${entry.name}”（${receipt.current.model}）。新任务只使用此配置，在途任务不变。`;
+  } catch (error) {
+    uncertain.value = true;
+    failed.value = true;
+    message.value = `切换结果尚未确认，请重新读取配置核对，不要重复点击。${explain(error)}`;
   } finally {
     form.apiKey = "";
     busy.value = false;
@@ -322,12 +380,55 @@ onMounted(load);
     </header>
     <p v-if="current">
       当前：{{ current.provider }} · {{ current.model }} ·
-      {{ current.source === "environment" ? "环境配置" : "管理员配置" }} v{{ current.version }} ·
-      密钥{{ current.keyConfigured ? "已配置（不回显）" : "未配置" }}
+      {{ current.source === "environment" ? "环境配置" : "管理员配置" }} · 密钥{{
+        current.keyConfigured ? "已配置（不回显）" : "未配置"
+      }}
     </p>
+    <section v-if="current" aria-label="已保存的模型配置">
+      <h3>我的模型配置</h3>
+      <p>每套配置独立保存供应商、接口、密钥和模型。点击“使用此配置”直接切换，只有一套正在使用。</p>
+      <button
+        type="button"
+        :disabled="busy || modelsLoading || uncertain"
+        @click="editConfiguration()"
+      >
+        新增模型配置
+      </button>
+      <p v-if="!configurations.configurations.length">还没有保存的配置，请在下方填写后保存。</p>
+      <ul class="ai-model-configurations">
+        <li v-for="entry in configurations.configurations" :key="entry.id" :aria-label="entry.name">
+          <h4>{{ entry.name }} <span v-if="entry.active">正在使用</span></h4>
+          <p>{{ entry.provider }} · {{ entry.model }}</p>
+          <p>
+            {{ entry.baseUrl }} · 密钥{{ entry.keyConfigured ? "已配置（不回显）" : "无需密钥" }}
+          </p>
+          <button
+            type="button"
+            :disabled="busy || modelsLoading || uncertain || entry.active"
+            @click="useConfiguration(entry)"
+          >
+            {{ entry.active ? "正在使用" : "使用此配置" }}
+          </button>
+          <button
+            type="button"
+            :disabled="busy || modelsLoading || uncertain"
+            @click="editConfiguration(entry)"
+          >
+            编辑配置
+          </button>
+        </li>
+      </ul>
+    </section>
     <form v-if="current" @submit.prevent="save">
       <fieldset :disabled="busy || uncertain">
-        <legend>供应商与模型</legend>
+        <legend>{{ editingId ? "编辑模型配置" : "新增模型配置" }}</legend>
+        <label
+          >配置名称<input
+            v-model="configurationName"
+            required
+            maxlength="160"
+            placeholder="例如：日常分析、备用模型"
+        /></label>
         <div class="ai-provider-grid">
           <label
             >供应商名称<input
@@ -350,12 +451,12 @@ onMounted(load);
               <option
                 v-if="
                   sameEndpoint() &&
-                  current.model &&
-                  !models.some((model) => model.id === current!.model)
+                  draftBaseline?.model &&
+                  !models.some((model) => model.id === draftBaseline!.model)
                 "
-                :value="current.model"
+                :value="draftBaseline!.model"
               >
-                {{ current.model }}（当前已使用，列表尚未加载）
+                {{ draftBaseline?.model }}（已保存的模型，列表尚未加载）
               </option>
               <option v-for="model in models" :key="model.id" :value="model.id">
                 {{ model.id }}
@@ -388,7 +489,7 @@ onMounted(load);
               autocomplete="new-password"
               maxlength="4096"
               :disabled="form.clearApiKey"
-              placeholder="留空保留现有密钥"
+              :placeholder="editingId ? '留空保留本配置密钥' : '填写本配置密钥'"
             /><small>更换接口地址必须重新填写密钥，或明确选择无需密钥。</small></label
           >
           <label
@@ -429,9 +530,14 @@ onMounted(load);
           </button>
           <button
             type="submit"
-            :disabled="!form.chinaProcessingConfirmed || !form.model || modelsLoading"
+            :disabled="
+              !form.chinaProcessingConfirmed ||
+              !form.model ||
+              !configurationName.trim() ||
+              modelsLoading
+            "
           >
-            保存并使用所选模型
+            保存模型配置
           </button>
         </div>
         <p
@@ -445,44 +551,10 @@ onMounted(load);
           ><input v-model="manualModel" type="checkbox" />手动填写模型 ID</label
         >
         <small
-          >填写地址和密钥（或明确无需密钥），确认处理范围后自动加载模型。一次只选择一个当前使用的模型；只有点击“保存并使用所选模型”才会启用。测试不保存配置，只发送固定合成文本。</small
+          >填写地址和密钥（或明确无需密钥），确认处理范围后自动加载模型。一次只选择一个当前使用的模型；保存不会切换；点击上方配置卡片的“使用此配置”才会启用。测试不保存配置，只发送固定合成文本。</small
         >
       </fieldset>
     </form>
-    <details v-if="current" class="ai-provider-history">
-      <summary>配置变更记录（{{ history.length }} 条）</summary>
-      <p v-if="historyError" role="alert">{{ historyError }}</p>
-      <label
-        >历史配置<select
-          v-model="selectedHistory"
-          aria-label="历史配置"
-          :disabled="busy || uncertain"
-        >
-          <option value="">选择要切换的历史版本</option>
-          <option
-            v-for="entry in history"
-            :key="entry.version"
-            :value="String(entry.version)"
-            :disabled="entry.version === current.version"
-          >
-            v{{ entry.version }} · {{ entry.provider }} · {{ entry.model }} ·
-            {{ entry.updatedAt ?? "初始环境配置" }}
-          </option>
-        </select></label
-      >
-      <p>
-        日常选择模型请使用上方下拉框；这里仅用于查看记录或高级恢复旧版本。密钥仅后端加密保存，不回显；恢复会新增版本，不覆盖旧记录。
-      </p>
-      <button
-        type="button"
-        :disabled="
-          busy || modelsLoading || uncertain || !selectedHistory || !form.chinaProcessingConfirmed
-        "
-        @click="restoreHistory"
-      >
-        高级：恢复此旧版本
-      </button>
-    </details>
     <p v-if="uncertain">
       保存结果尚未确认或版本冲突：请点击“重新读取配置”核对后再编辑，不要反复提交。
     </p>
@@ -597,13 +669,6 @@ button:focus-visible {
   gap: 12px;
   margin-bottom: 12px;
 }
-.ai-provider-history {
-  margin-top: 20px;
-}
-.ai-provider-history summary {
-  cursor: pointer;
-  min-height: 44px;
-}
 button:disabled {
   cursor: not-allowed;
   opacity: 0.6;
@@ -615,5 +680,30 @@ button:disabled {
   .ai-provider-settings {
     padding: 14px;
   }
+}
+</style>
+
+<style scoped>
+.ai-model-configurations {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+.ai-model-configurations li {
+  border: 1px solid var(--so-border, #dce2ea);
+  border-radius: 8px;
+  padding: 16px;
+  min-width: 0;
+}
+.ai-model-configurations h4 {
+  margin: 0 0 10px;
+}
+.ai-model-configurations span {
+  color: var(--so-primary, #2563eb);
+}
+.ai-model-configurations button + button {
+  margin-left: 8px;
 }
 </style>

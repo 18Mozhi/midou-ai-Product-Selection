@@ -6,7 +6,7 @@ defineProps<{ apiBaseUrl: string }>();
   <section class="admin-ai-workspace" aria-labelledby="admin-ai-title">
     <header class="admin-ai-workspace-heading">
       <h1 id="admin-ai-title">AI 服务配置</h1>
-      <p>管理当前使用的 AI 供应商、接口和模型。保存后新任务使用新配置，无需重启服务。</p>
+      <p>保存多套供应商、接口和模型配置。点击“使用此配置”后新任务使用，切换无需重启服务。</p>
     </header>
     <AiProviderSettings :api-base-url="apiBaseUrl" embedded />
   </section>

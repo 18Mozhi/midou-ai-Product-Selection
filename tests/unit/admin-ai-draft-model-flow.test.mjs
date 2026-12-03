@@ -47,10 +47,21 @@ test("native draft model selection and automatic discovery", async (t) => {
     await new Promise((done) => server.close(done));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  async function fixture(modelResponse) {
+  async function fixture(modelResponse, initialConfigurations = []) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
-    const calls = { models: [], tests: [], writes: [], restores: 0, legacyChecks: 0 };
+    const calls = {
+      models: [],
+      tests: [],
+      writes: [],
+      configurationSaves: [],
+      uses: [],
+      historyReads: 0,
+      restores: 0,
+      legacyChecks: 0,
+    };
+    let revision = 0;
+    let savedConfigurations = initialConfigurations.map((item) => ({ ...item }));
     let active = {
       provider: "saved supplier",
       baseUrl: "https://saved.example.cn/v1",
@@ -61,12 +72,55 @@ test("native draft model selection and automatic discovery", async (t) => {
       keyConfigured: true,
       updatedAt: null,
     };
+    const initialActive = savedConfigurations.find((item) => item.active);
+    if (initialActive) active = { ...active, ...initialActive };
+    const listed = () => ({
+      revision,
+      activeConfigurationId: savedConfigurations.find((item) => item.active)?.id ?? null,
+      configurations: savedConfigurations,
+    });
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       const respond = (data) => route.fulfill({ json: { data } });
       if (url.pathname === "/api/v1/me/navigation") return respond(navigation);
       if (url.pathname === "/api/v1/auth/session-status")
         return respond({ authenticated: true, account_rehearsal: true });
+      if (url.pathname === "/api/v1/platform/ai-provider-settings/configurations") {
+        if (route.request().method() === "POST") {
+          const body = route.request().postDataJSON();
+          calls.configurationSaves.push(body);
+          const id = body.id || `configuration-${calls.configurationSaves.length}`;
+          savedConfigurations = savedConfigurations.filter((item) => item.id !== id);
+          savedConfigurations.push({
+            id,
+            name: body.name,
+            provider: body.provider,
+            baseUrl: body.baseUrl,
+            model: body.model,
+            timeoutMs: body.timeoutMs,
+            keyConfigured: Boolean(body.apiKey),
+            active: false,
+          });
+          revision++;
+          return respond({ id, ...listed() });
+        }
+        return respond(listed());
+      }
+      if (
+        url.pathname.includes("/ai-provider-settings/configurations/") &&
+        url.pathname.endsWith("/use")
+      ) {
+        const id = url.pathname.split("/").at(-2),
+          entry = savedConfigurations.find((item) => item.id === id);
+        calls.uses.push({ id, ...route.request().postDataJSON() });
+        active = { ...active, ...entry, version: active.version + 1 };
+        savedConfigurations = savedConfigurations.map((item) => ({
+          ...item,
+          active: item.id === id,
+        }));
+        revision++;
+        return respond({ current: active, ...listed() });
+      }
       if (url.pathname === "/api/v1/platform/ai-provider-settings") {
         if (route.request().method() === "PUT") {
           const body = route.request().postDataJSON();
@@ -81,7 +135,10 @@ test("native draft model selection and automatic discovery", async (t) => {
         }
         return respond(active);
       }
-      if (url.pathname.endsWith("/ai-provider-settings/history")) return respond([active]);
+      if (url.pathname.endsWith("/ai-provider-settings/history")) {
+        calls.historyReads++;
+        return respond([active]);
+      }
       if (url.pathname.endsWith("/ai-provider-settings/check")) {
         calls.legacyChecks++;
         return respond({ reachable: false, status: 502, modelListed: false });
@@ -112,6 +169,7 @@ test("native draft model selection and automatic discovery", async (t) => {
     inferenceVerified: false,
   });
   async function enter(page, url = "https://draft.example.cn/v1", key = "fixture-draft-key") {
+    await page.getByLabel("配置名称", { exact: true }).fill("fixture configuration");
     await page.getByLabel("API 基础地址", { exact: false }).fill(url);
     await page.getByLabel("API 密钥", { exact: true }).fill(key);
   }
@@ -160,10 +218,21 @@ test("native draft model selection and automatic discovery", async (t) => {
           "fixture-draft-key",
         );
         assert.equal(f.calls.writes.length, 0);
-        await f.page.getByRole("button", { name: "保存并使用所选模型", exact: true }).click();
-        await f.page.getByRole("status").filter({ hasText: "已保存并启用" }).waitFor();
-        assert.equal(f.calls.writes.length, 1);
-        assert.equal(f.calls.writes[0].model, "chosen-model");
+        await f.page.getByRole("button", { name: "保存模型配置", exact: true }).click();
+        await f.page.getByRole("status").filter({ hasText: "模型配置已保存" }).waitFor();
+        assert.equal(f.calls.configurationSaves.length, 1);
+        assert.equal(f.calls.configurationSaves[0].model, "chosen-model");
+        assert.equal(f.active().model, "saved-model");
+        await f.page
+          .getByRole("listitem", { name: "fixture configuration", exact: true })
+          .getByRole("button", { name: "使用此配置", exact: true })
+          .click();
+        await f.page
+          .getByRole("status")
+          .filter({ hasText: "正在使用“fixture configuration”" })
+          .waitFor();
+        assert.equal(f.calls.uses.length, 1);
+        assert.equal(f.calls.historyReads, 0);
         assert.equal(f.calls.restores, 0);
         assert.equal(f.active().model, "chosen-model");
         assert.equal(await f.page.getByLabel("API 密钥", { exact: true }).inputValue(), "");
@@ -172,6 +241,60 @@ test("native draft model selection and automatic discovery", async (t) => {
             .getByRole("button", { name: "检查已保存接口与模型列表", exact: true })
             .count(),
           0,
+        );
+      } finally {
+        await f.context.close();
+      }
+    },
+  );
+
+  await t.test(
+    "saved configurations switch with one click without history or another global confirmation",
+    async () => {
+      const entries = [
+        {
+          id: "config-a",
+          name: "配置A",
+          provider: "A",
+          baseUrl: "https://a.example.cn/v1",
+          model: "a-model",
+          timeoutMs: 30000,
+          keyConfigured: true,
+          active: true,
+        },
+        {
+          id: "config-b",
+          name: "配置B",
+          provider: "B",
+          baseUrl: "https://b.example.cn/v1",
+          model: "b-model",
+          timeoutMs: 30000,
+          keyConfigured: true,
+          active: false,
+        },
+      ];
+      const f = await fixture(() => success([]), entries);
+      try {
+        assert.equal(await f.page.getByLabel("我已确认该服务").isChecked(), false);
+        const b = f.page.getByRole("listitem", { name: "配置B", exact: true });
+        await b.getByRole("button", { name: "使用此配置", exact: true }).click();
+        await b.getByRole("button", { name: "正在使用", exact: true }).waitFor();
+        assert.equal(f.active().model, "b-model");
+        await f.page
+          .getByRole("listitem", { name: "配置A", exact: true })
+          .getByRole("button", { name: "使用此配置", exact: true })
+          .click();
+        await f.page.getByRole("status").filter({ hasText: "正在使用“配置A”" }).waitFor();
+        assert.equal(f.active().model, "a-model");
+        assert.equal(f.calls.uses.length, 2);
+        assert.equal(f.calls.configurationSaves.length, 0);
+        assert.equal(f.calls.models.length, 0);
+        assert.equal(f.calls.historyReads, 0);
+        assert.equal(f.calls.restores, 0);
+        assert.equal(await f.page.locator(".ai-provider-history").count(), 0);
+        assert.equal(
+          await f.page.getByRole("button", { name: "正在使用", exact: true }).count(),
+          1,
         );
       } finally {
         await f.context.close();

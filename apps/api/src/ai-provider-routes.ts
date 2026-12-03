@@ -44,14 +44,16 @@ export function registerAiProviderRoutes(
       if (error instanceof ApiError) throw error;
       const code = error instanceof AiSettingsError ? error.code : "ai_settings_unavailable";
       throw new ApiError(
-        code.includes("conflict") || code.includes("busy")
-          ? 409
-          : code.includes("input") ||
-              code.includes("confirmation") ||
-              code.includes("forbidden") ||
-              code.includes("https")
-            ? 422
-            : 503,
+        code === "ai_configuration_not_found"
+          ? 404
+          : code.includes("conflict") || code.includes("busy")
+            ? 409
+            : code.includes("input") ||
+                code.includes("confirmation") ||
+                code.includes("forbidden") ||
+                code.includes("https")
+              ? 422
+              : 503,
         code,
         code.includes("conflict") ? "配置已被其他管理员更新，未覆盖。" : "AI 配置操作未完成。",
         "重新读取配置；检查地址、模型、密钥及受限配置文件权限。不要反复提交未知结果。",
@@ -110,6 +112,103 @@ export function registerAiProviderRoutes(
       r,
     );
   });
+  const configurations = () => o.store.configurations();
+  app.get("/api/v1/platform/ai-provider-settings/configurations", async (r, reply) => {
+    await actor(r);
+    reply.header("cache-control", "private, no-store");
+    return envelope(await run(() => configurations().list()), r);
+  });
+  app.post(
+    "/api/v1/platform/ai-provider-settings/configurations",
+    { bodyLimit: 14000 },
+    async (r, reply) => {
+      const id = await actor(r, true);
+      reply.header("cache-control", "private, no-store");
+      return envelope(
+        await run(async () => {
+          const body = r.body as { baseUrl?: unknown; expectedRevision?: unknown };
+          if (typeof body?.baseUrl !== "string")
+            throw new AiSettingsError("ai_settings_input_invalid");
+          await resolveAiEndpoint(new URL(body.baseUrl));
+          const auditId = randomUUID();
+          await o.audit.append({
+            id: auditId,
+            organization_id: null,
+            workspace_id: null,
+            actor_id: id,
+            action: "ai_provider.model_configuration_save_requested",
+            resource_type: "ai_model_configuration",
+            resource_id: null,
+            outcome: "succeeded",
+            request_id: String(r.headers["x-request-id"]),
+            trace_id: String(r.headers["x-trace-id"]),
+            metadata: {
+              expected_revision: Number.isSafeInteger(body.expectedRevision)
+                ? body.expectedRevision
+                : null,
+            },
+            occurred_at: new Date(),
+            schema_version: 1,
+          });
+          return configurations().save(r.body, id, auditId);
+        }),
+        r,
+      );
+    },
+  );
+  app.post(
+    "/api/v1/platform/ai-provider-settings/configurations/:id/use",
+    { bodyLimit: 2000 },
+    async (r, reply) => {
+      const actorId = await actor(r, true);
+      reply.header("cache-control", "private, no-store");
+      return envelope(
+        await run(async () => {
+          const body = r.body as { expectedRevision: number; expectedVersion: number };
+          if (
+            !body ||
+            Object.keys(body).some(
+              (key) => !["expectedRevision", "expectedVersion"].includes(key),
+            ) ||
+            !Number.isSafeInteger(body.expectedRevision) ||
+            !Number.isSafeInteger(body.expectedVersion)
+          )
+            throw new AiSettingsError("ai_settings_input_invalid");
+          const id = String((r.params as { id: string }).id),
+            registry = configurations();
+          await resolveAiEndpoint(new URL(registry.endpoint(id, body.expectedRevision)));
+          const auditId = randomUUID();
+          await o.audit.append({
+            id: auditId,
+            organization_id: null,
+            workspace_id: null,
+            actor_id: actorId,
+            action: "ai_provider.configuration_use_requested",
+            resource_type: "ai_model_configuration",
+            resource_id: id,
+            outcome: "succeeded",
+            request_id: String(r.headers["x-request-id"]),
+            trace_id: String(r.headers["x-trace-id"]),
+            metadata: {
+              configuration_id: id,
+              expected_revision: body.expectedRevision,
+              expected_version: body.expectedVersion,
+            },
+            occurred_at: new Date(),
+            schema_version: 1,
+          });
+          return registry.activate(
+            id,
+            body.expectedRevision,
+            body.expectedVersion,
+            actorId,
+            auditId,
+          );
+        }),
+        r,
+      );
+    },
+  );
   // Explicit metadata probe only: no inference, model management or business payload.
   app.post("/api/v1/platform/ai-provider-settings/check", async (r, reply) => {
     await actor(r, true);
@@ -202,11 +301,20 @@ export function registerAiProviderRoutes(
         return envelope(
           await run(async () => {
             const input = r.body as Record<string, unknown>;
-            const config = o.store.preview(
-              operation === "models" && input && input.model === ""
-                ? { ...input, model: "models-list-only" }
-                : input,
-            );
+            const { configurationId, expectedRevision, ...draft } = input ?? {};
+            const preview =
+              operation === "models" && draft.model === ""
+                ? { ...draft, model: "models-list-only" }
+                : draft;
+            if (
+              (configurationId === undefined) !== (expectedRevision === undefined) ||
+              (configurationId !== undefined && typeof configurationId !== "string")
+            )
+              throw new AiSettingsError("ai_settings_input_invalid");
+            const config =
+              configurationId === undefined
+                ? o.store.preview(preview)
+                : configurations().preview(String(configurationId), expectedRevision, preview);
             const started = Date.now();
             const response = await aiProviderFetch(
               config.baseUrl.replace(/\/+$/u, "") +

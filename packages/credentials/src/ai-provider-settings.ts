@@ -104,6 +104,14 @@ export class AiProviderSettingsStore {
     private readonly keyVersion: string,
     private readonly fallback: AiProviderConfig,
   ) {}
+  configurations() {
+    return new AiModelConfigurationStore(
+      this.file.replace(/\.json$/u, "") + ".configurations.json",
+      this.master,
+      this.keyVersion,
+      this,
+    );
+  }
   private checkFile(file = this.file) {
     const stat = lstatSync(file);
     if (
@@ -294,7 +302,12 @@ export class AiProviderSettingsStore {
       auditId,
     );
   }
-  save(input: unknown, actorId: string, auditId?: string): AiProviderSettings {
+  save(
+    input: unknown,
+    actorId: string,
+    auditId?: string,
+    archivePrevious = true,
+  ): AiProviderSettings {
     const x = input as Record<string, unknown>;
     const allowed = [
       "expectedVersion",
@@ -348,7 +361,7 @@ export class AiProviderSettingsStore {
         updatedBy: actorId,
         auditId,
         chinaProcessingConfirmed: true,
-        history: [...this.archived(), before],
+        history: archivePrevious ? [...this.archived(), before] : this.archived(),
       };
       const sealed = sealCredential(
         { encoding: "utf8", value: JSON.stringify(value) },
@@ -387,5 +400,306 @@ export class AiProviderSettingsStore {
       closeSync(lock);
       unlinkSync(this.file + ".lock");
     }
+  }
+}
+
+interface SavedAiModelConfiguration extends AiProviderConfig {
+  id: string;
+  name: string;
+  chinaProcessingConfirmed: true;
+  updatedAt: string;
+  updatedBy: string;
+  auditId?: string;
+}
+interface ModelConfigurationDocument {
+  revision: number;
+  configurations: SavedAiModelConfiguration[];
+  activeId: string | null;
+  activeVersion: number | null;
+}
+/** Reusable named configurations, not snapshots of the active configuration history. */
+export class AiModelConfigurationStore {
+  constructor(
+    readonly file: string,
+    private readonly master: string,
+    private readonly keyVersion: string,
+    private readonly active: AiProviderSettingsStore,
+  ) {}
+  private check() {
+    const stat = lstatSync(this.file);
+    if (
+      !stat.isFile() ||
+      stat.isSymbolicLink() ||
+      stat.nlink !== 1 ||
+      stat.size > 1048576 ||
+      (process.platform !== "win32" && (stat.mode & 0o077) !== 0) ||
+      realpathSync(this.file) !== resolve(this.file)
+    )
+      throw new AiSettingsError("ai_configurations_file_unsafe");
+  }
+  private read(): ModelConfigurationDocument {
+    try {
+      lstatSync(this.file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { revision: 0, configurations: [], activeId: null, activeVersion: null };
+      throw error;
+    }
+    try {
+      this.check();
+      const envelope = JSON.parse(readFileSync(this.file, "utf8"));
+      if (
+        envelope.schema !== 1 ||
+        envelope.keyVersion !== this.keyVersion ||
+        !Number.isSafeInteger(envelope.revision) ||
+        envelope.revision < 1
+      )
+        throw new Error();
+      const document = JSON.parse(
+        openCredential(
+          {
+            assetId: "platform-ai-configurations",
+            assetVersion: envelope.revision,
+            kind: "ai_provider",
+            keyVersion: envelope.keyVersion,
+            fingerprint: "",
+            nonce: Buffer.from(envelope.nonce, "base64"),
+            authTag: Buffer.from(envelope.tag, "base64"),
+            ciphertext: Buffer.from(envelope.ciphertext, "base64"),
+          },
+          this.master,
+        ).value,
+      ) as ModelConfigurationDocument;
+      if (
+        document.revision !== envelope.revision ||
+        !Array.isArray(document.configurations) ||
+        !(document.activeId === null || typeof document.activeId === "string") ||
+        !(document.activeVersion === null || Number.isSafeInteger(document.activeVersion))
+      )
+        throw new Error();
+      const ids = new Set<string>();
+      for (const item of document.configurations) {
+        if (
+          !/^[a-f0-9-]{36}$/u.test(item.id) ||
+          ids.has(item.id) ||
+          item.chinaProcessingConfirmed !== true ||
+          typeof item.updatedAt !== "string" ||
+          typeof item.updatedBy !== "string"
+        )
+          throw new Error();
+        bounded(item.name, 160);
+        validateAiProvider(item);
+        ids.add(item.id);
+      }
+      return document;
+    } catch {
+      throw new AiSettingsError("ai_configurations_unreadable");
+    }
+  }
+  private locked<T>(operation: () => T): T {
+    if (realpathSync(dirname(this.file)) !== resolve(dirname(this.file)))
+      throw new AiSettingsError("ai_configurations_path_invalid");
+    let lock: number;
+    try {
+      lock = openSync(this.file + ".lock", "wx", 0o600);
+    } catch {
+      throw new AiSettingsError("ai_configurations_busy");
+    }
+    try {
+      return operation();
+    } finally {
+      closeSync(lock);
+      unlinkSync(this.file + ".lock");
+    }
+  }
+  private write(document: ModelConfigurationDocument) {
+    if (!Number.isSafeInteger(document.revision) || document.revision < 1)
+      throw new AiSettingsError("ai_configurations_revision_conflict");
+    const sealed = sealCredential(
+      { encoding: "utf8", value: JSON.stringify(document) },
+      this.master,
+      {
+        assetId: "platform-ai-configurations",
+        assetVersion: document.revision,
+        kind: "ai_provider",
+        keyVersion: this.keyVersion,
+      },
+    );
+    const bytes = JSON.stringify({
+      schema: 1,
+      revision: document.revision,
+      keyVersion: this.keyVersion,
+      nonce: sealed.nonce.toString("base64"),
+      tag: sealed.authTag.toString("base64"),
+      ciphertext: sealed.ciphertext.toString("base64"),
+    });
+    if (Buffer.byteLength(bytes) > 1048576) throw new AiSettingsError("ai_configurations_full");
+    let temporary: string | undefined = this.file + "." + randomUUID() + ".tmp";
+    let created = false;
+    try {
+      const fd = openSync(temporary, "wx", 0o600);
+      created = true;
+      try {
+        writeFileSync(fd, bytes);
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      try {
+        lstatSync(this.file);
+        this.check();
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      renameSync(temporary, this.file);
+      temporary = undefined;
+    } finally {
+      if (temporary && created) unlinkSync(temporary);
+    }
+  }
+  private revision(document: ModelConfigurationDocument, expected: unknown) {
+    if (!Number.isSafeInteger(expected) || expected !== document.revision)
+      throw new AiSettingsError("ai_configurations_revision_conflict");
+  }
+  private same(a: AiProviderConfig, b: AiProviderConfig) {
+    return (["provider", "baseUrl", "model", "timeoutMs", "apiKey"] as const).every(
+      (key) => a[key] === b[key],
+    );
+  }
+  list() {
+    const before = this.active.read(),
+      document = this.read(),
+      after = this.active.read();
+    if (before.version !== after.version) throw new AiSettingsError("ai_settings_version_conflict");
+    const matches = document.configurations.filter((item) => this.same(item, after));
+    const marked = matches.find(
+      (item) => item.id === document.activeId && document.activeVersion === after.version,
+    );
+    const activeId = marked?.id ?? (matches.length === 1 ? matches[0]!.id : null);
+    return {
+      revision: document.revision,
+      activeConfigurationId: activeId,
+      configurations: document.configurations.map((item) => ({
+        id: item.id,
+        name: item.name,
+        provider: item.provider,
+        baseUrl: item.baseUrl,
+        model: item.model,
+        timeoutMs: item.timeoutMs,
+        keyConfigured: Boolean(item.apiKey),
+        updatedAt: item.updatedAt,
+        active: item.id === activeId,
+      })),
+    };
+  }
+  endpoint(id: string, expectedRevision: unknown) {
+    const document = this.read();
+    this.revision(document, expectedRevision);
+    const profile = document.configurations.find((item) => item.id === id);
+    if (!profile) throw new AiSettingsError("ai_configuration_not_found");
+    return profile.baseUrl;
+  }
+  preview(id: string, expectedRevision: unknown, input: unknown): AiProviderConfig {
+    const document = this.read();
+    this.revision(document, expectedRevision);
+    const profile = document.configurations.find((item) => item.id === id);
+    if (!profile) throw new AiSettingsError("ai_configuration_not_found");
+    const x = input as Record<string, unknown>;
+    // Reuse the active draft validator for all shape/version/confirmation checks,
+    // but resolve a blank secret only from this configuration's bound endpoint.
+    const rawKey = x?.apiKey;
+    if ((rawKey !== undefined && typeof rawKey !== "string") || typeof x?.clearApiKey !== "boolean")
+      return invalid();
+    if (x?.clearApiKey && rawKey) return invalid();
+    const target =
+      typeof x?.baseUrl === "string" ? new URL(x.baseUrl).href.replace(/\/+$/u, "") : "";
+    if (target !== profile.baseUrl && !rawKey && !x?.clearApiKey)
+      throw new AiSettingsError("ai_settings_key_confirmation_required");
+    const key = rawKey || (x.clearApiKey ? "" : profile.apiKey);
+    return this.active.preview({ ...x, apiKey: key, clearApiKey: !key });
+  }
+  save(input: unknown, actorId: string, auditId: string) {
+    const x = input as Record<string, unknown>;
+    if (
+      !x ||
+      typeof x !== "object" ||
+      Array.isArray(x) ||
+      Object.keys(x).some(
+        (key) =>
+          ![
+            "id",
+            "name",
+            "expectedRevision",
+            "expectedVersion",
+            "provider",
+            "baseUrl",
+            "model",
+            "apiKey",
+            "clearApiKey",
+            "timeoutMs",
+            "chinaProcessingConfirmed",
+          ].includes(key),
+      )
+    )
+      return invalid();
+    const name = bounded(x.name, 160);
+    return this.locked(() => {
+      const document = this.read();
+      this.revision(document, x.expectedRevision);
+      const { id: inputId, name: _name, expectedRevision: _revision, ...draft } = x;
+      if (inputId !== undefined && typeof inputId !== "string") return invalid();
+      if (!inputId && !draft.apiKey && draft.clearApiKey !== true)
+        throw new AiSettingsError("ai_settings_key_confirmation_required");
+      const candidate = inputId
+        ? this.preview(String(inputId), x.expectedRevision, draft)
+        : this.active.preview(draft);
+      const entry: SavedAiModelConfiguration = {
+        ...candidate,
+        id: inputId ? String(inputId) : randomUUID(),
+        name,
+        chinaProcessingConfirmed: true,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actorId,
+        auditId,
+      };
+      const index = document.configurations.findIndex((item) => item.id === entry.id);
+      if (index < 0) document.configurations.push(entry);
+      else document.configurations[index] = entry;
+      document.revision++;
+      this.write(document);
+      return { id: entry.id, ...this.list() };
+    });
+  }
+  activate(
+    id: string,
+    expectedRevision: unknown,
+    expectedVersion: unknown,
+    actorId: string,
+    auditId: string,
+  ) {
+    return this.locked(() => {
+      const document = this.read();
+      this.revision(document, expectedRevision);
+      const entry = document.configurations.find((item) => item.id === id);
+      if (!entry) throw new AiSettingsError("ai_configuration_not_found");
+      const saved = this.active.save(
+        {
+          ...validateAiProvider(entry),
+          clearApiKey: !entry.apiKey,
+          expectedVersion,
+          chinaProcessingConfirmed: entry.chinaProcessingConfirmed,
+        },
+        actorId,
+        auditId,
+        false,
+      );
+      // If this second atomic file write fails, the active config may already have
+      // changed. Return an error and force readback; never retry or claim no switch.
+      document.activeId = entry.id;
+      document.activeVersion = saved.version;
+      document.revision++;
+      this.write(document);
+      return { current: publicAiSettings(saved), ...this.list() };
+    });
   }
 }

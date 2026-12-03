@@ -6097,7 +6097,8 @@
         "scope": "Backward-compatible v1 read/v2 encrypted envelope writes prevent legacy writers dropping history; append-only configuration versions, explicit historical switch, guarded draft model list and synthetic chat test; no model management or implicit save",
         "limits": "1MiB encrypted file; at most1000 history entries, reject without deletion at capacity; model list at most1000 IDs; synthetic test max_tokens32 and15s cap",
         "status": "AI history/models/tests published in f5ad79bbf; current-draft autoload and direct-selection correction local-only until separately released",
-        "frontendReleaseGuard": "Refuse new UI until exact3 compiled backend SHA match and real history API is registered with401 auth gate; never upload new UI against old API"
+        "frontendReleaseGuard": "Refuse new UI until exact3 compiled backend SHA match and real configurations API is registered with401 auth gate; never upload new UI against old API",
+        "supersededBy": "namedModelConfigurations；旧历史 API 仅兼容，不再用于界面"
       },
       "nativeNavigationRelease": {
         "route": "/platform-admin/ai-settings",
@@ -6152,8 +6153,27 @@
       "directModelSelection": {
         "source": "../apps/web/src/components/AiProviderSettings.vue",
         "test": "../tests/unit/admin-ai-draft-model-flow.test.mjs",
-        "contract": "Choose one current model in the primary form; confirmed current draft loads models automatically after650ms with at most one provider request in flight; coalesce edits and discard stale results, no retry loop, no implicit save or activation. History remains secondary. Endpoint edit revokes confirmation; no legacy saved-check request, no key persistence in browser.",
-        "releaseScope": "Frontend only against already-published models/test APIs; no service restart, DB/config migration, provider switch, AI-off flag or model management."
+        "contract": "Choose one current model in the primary form; confirmed current draft loads models automatically after650ms with at most one provider request in flight; coalesce edits and discard stale results, no retry loop, no implicit save or activation. Superseded by namedModelConfigurations: no history UI. Endpoint edit revokes confirmation; no legacy saved-check request, no key persistence in browser.",
+        "releaseScope": "Superseded by namedModelConfigurations: paired backend/frontend release required; not yet deployed. No DB/Python/1688/concurrency or model management."
+      },
+      "namedModelConfigurations": {
+        "status": "implemented",
+        "deploymentStatus": "local-verified-not-deployed",
+        "behavior": [
+          "多套具名独立配置各自保存供应商、API、密钥、模型",
+          "保存不激活；使用此配置一键切换唯一当前模型",
+          "不展示或请求历史；旧审计和历史数据保留",
+          "编辑和测试只复用该配置自己的密钥",
+          "revision 与 expectedVersion 双重冲突检查；失败重读不自动重试"
+        ],
+        "routes": [
+          "GET /api/v1/platform/ai-provider-settings/configurations",
+          "POST /api/v1/platform/ai-provider-settings/configurations",
+          "POST /api/v1/platform/ai-provider-settings/configurations/{id}/use"
+        ],
+        "encryptedFile": "/www/wwwroot/ai选品/config/ai-provider-settings.configurations.json",
+        "test": "tests/unit/admin-ai-model-configurations.test.mjs",
+        "release": "前后端同版本发布；本轮未发布、未重启；不改数据库/Python/1688/并发"
       }
     },
     "aiAssistedAnalysis": {

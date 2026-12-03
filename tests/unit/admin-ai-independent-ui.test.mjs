@@ -58,10 +58,7 @@ test("actual independent Vue bundle preserves old page and isolates administrato
         );
         let writes = 0;
         await page.route("**/api/v1/platform/ai-provider-settings", (route) => {
-          if (route.request().method() === "PUT") {
-            writes++;
-            assert.equal(route.request().postDataJSON().model, "selected-model");
-          }
+          assert.equal(route.request().method(), "GET");
           return route.fulfill({
             json: {
               data: {
@@ -77,6 +74,26 @@ test("actual independent Vue bundle preserves old page and isolates administrato
             },
           });
         });
+        await page.route("**/api/v1/platform/ai-provider-settings/configurations", (route) => {
+          let configuration;
+          if (route.request().method() === "POST") {
+            writes++;
+            const body = route.request().postDataJSON();
+            assert.equal(body.model, "selected-model");
+            configuration = { id: "fixture-config", ...body, keyConfigured: true, active: false };
+            delete configuration.apiKey;
+          }
+          return route.fulfill({
+            json: {
+              data: {
+                ...(configuration ? { id: configuration.id } : {}),
+                revision: writes,
+                activeConfigurationId: null,
+                configurations: configuration ? [configuration] : [],
+              },
+            },
+          });
+        });
         await page.goto(base);
         await page.getByRole("link", { name: "AI 服务配置", exact: true }).waitFor();
         assert.equal(await page.locator("#app").textContent(), "original page retained");
@@ -84,10 +101,11 @@ test("actual independent Vue bundle preserves old page and isolates administrato
         await page.getByRole("link", { name: "AI 服务配置", exact: true }).click();
         await page.getByRole("heading", { name: "管理员 AI 设置", exact: true }).waitFor();
         assert.ok(page.url().endsWith(settingsPage));
+        await page.getByLabel("配置名称", { exact: true }).fill("Fixture configuration");
         await page.getByLabel("手动填写模型 ID", { exact: true }).check();
         await page.getByLabel("我已确认该服务").check();
-        await page.getByRole("button", { name: "保存并使用所选模型", exact: true }).click();
-        await page.getByRole("status").filter({ hasText: "已保存并启用" }).waitFor();
+        await page.getByRole("button", { name: "保存模型配置", exact: true }).click();
+        await page.getByRole("status").filter({ hasText: "模型配置已保存" }).waitFor();
         assert.equal(writes, 1);
         assert.equal(await page.getByLabel("API 密钥", { exact: true }).inputValue(), "");
         assert.equal(
@@ -116,7 +134,7 @@ test("actual independent Vue bundle preserves old page and isolates administrato
       await page.goto(base + "/" + settingsPage);
       await page.getByRole("alert").filter({ hasText: "超级管理员" }).waitFor();
       assert.equal(
-        await page.getByRole("button", { name: "保存并使用所选模型", exact: true }).count(),
+        await page.getByRole("button", { name: "保存模型配置", exact: true }).count(),
         0,
       );
       assert.equal(protectedReads, 0);

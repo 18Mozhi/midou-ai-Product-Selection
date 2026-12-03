@@ -38,7 +38,7 @@ class NativeAiTests(unittest.TestCase):
   with self.assertRaisesRegex(RuntimeError,"manifest_invalid"):ns["verify_ui_backend_contract"](required,{"arbitrary.js":"a"*64})
  def test_UI_requires_live_new_API_registration_as_well_as_disk_hashes(self):
   source=inspect.getsource(ns["install_native"])
-  self.assertIn('ai-provider-settings/history',source)
+  self.assertIn('ai-provider-settings/configurations',source)
   self.assertIn('error.code!=401',source)
   self.assertLess(source.index('verify_ui_backend_contract'),source.index('static["install"]'))
 if __name__=="__main__":unittest.main()
