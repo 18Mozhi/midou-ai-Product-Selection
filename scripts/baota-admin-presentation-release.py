@@ -146,5 +146,5 @@ def publish(repo, deploy, ssh_connection, transfer):
                 return deploy["remote_python"](ssh, code, timeout=180)
             finally:
                 if owned:
-                    code = "from pathlib import Path\nimport json\np=Path(" + repr(remote) + ")\nassert p.parent==Path("+repr(ROOT+"/runtime/tmp")+") and not p.is_symlink()\np.unlink(missing_ok=True)\nprint('SCOUTOPS_RESULT='+json.dumps({'status':True}))"
+                    code = "from pathlib import Path\nimport json\np=Path(" + repr(remote) + ")\nassert p.parent==Path("+repr(ROOT+"/runtime/tmp")+") and not p.is_symlink()\ntry:p.unlink()\nexcept FileNotFoundError:pass\nprint('SCOUTOPS_RESULT='+json.dumps({'status':True}))"
                     deploy["remote_python"](ssh, code, timeout=20)

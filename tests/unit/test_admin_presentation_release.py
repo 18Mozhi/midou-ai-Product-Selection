@@ -38,6 +38,12 @@ class PresentationRelease(unittest.TestCase):
             p = subprocess.run([sys.executable, "-B", "scripts/deploy-account-baota.py", "--admin-presentation-only", *extra], cwd=ROOT, capture_output=True)
             self.assertEqual(p.returncode, 2)
 
+    def test_cleanup_supports_panel_python_36(self):
+        import inspect
+        source = inspect.getsource(mod["publish"])
+        self.assertNotIn("missing_ok", source)
+        self.assertIn("except FileNotFoundError:pass", source)
+
     def test_publish_never_invokes_restart_or_mutates_runtime(self):
         import inspect
         s = inspect.getsource(mod["install"])
