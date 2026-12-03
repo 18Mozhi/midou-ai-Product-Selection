@@ -40,3 +40,9 @@ node --test tests/unit/account-runtime-ownership.test.mjs tests/unit/task-cleanu
 浏览器证据落库时，证据事件和发件箱继承已有任务归属，与文件、证据记录一起提交；任一登记失败整体回滚，不报告成功。已有重复采集回执不因此重写。两处都沿用既有账号与原因，不引入新归属规则、公开字段或权限。
 
 已存在的漏登记不会在启动或普通请求中自动修复。一次性数据修复必须另获授权、精确绑定缺失集合及父归属摘要、只 INSERT 缺失账本并保留独立审计；不覆盖已有登记、不改封存或业务正文，COMMIT 回执不明不得重试或宣称回滚成功。
+
+## 原生发件箱父事件
+
+2026-12-03 真实停写核验发现趋势发件箱 2840 条、机会发件箱 13 条被空通用引用清单全部拒绝：缺少父事件继承分支，不是据此认定账本需要修复。运行态只读校验现沿用原 staging 的精确事件关系：trend_outbox.id 对 trend_events.id，opportunity_outbox.event_id 对 opportunity_events.id；父事件必须存在且账本账号一致，并逐项核对 event_type、resource_type、resource_id、request_id、trace_id。缺字段、错事件、缺父账本、跨账号或任一字段差异仍拒绝。没有默认主账号、忽略失败或改写历史/业务数据；父事件本身继续原完整归属检查。
+
+定向验证：`node --test tests/unit/account-outbox-runtime-ownership.test.mjs tests/unit/account-runtime-ownership.test.mjs`。新增 SQLite 真实 SQL 测试只适配 MySQL BINARY/null-safe 语法；不代表正式库验证。正式发布仍须重新完整停写核验全部历史和新增数据及证据保全。该内部只读组件不新增 API、环境变量、配置或服务，OpenAPI/.env.example 不变。

@@ -10701,10 +10701,11 @@
       "tests/unit/task-cleanup-node-only-session.test.mjs",
       "tests/unit/test_baota_account_task_cleanup_session.py",
       "tests/unit/collection-intake-shutdown.test.mjs",
-      "tests/unit/collection-evidence-account-owner.test.mjs"
+      "tests/unit/collection-evidence-account-owner.test.mjs",
+      "tests/unit/account-outbox-runtime-ownership.test.mjs"
     ],
     "docs": ["docs/runbooks/account-runtime-ownership.md"],
-    "contract": "Keep the original immutable cutover audit unchanged. Under actual same-connection production lock and stopped-writer fence, independently reconcile sealed history plus all native ledger growth and verify each new account/parent/provider/current-history chain before the cleanup session handshake. Unknown tables, unexplained historical errors or invalid native ownership refuse before DDL/purge. Read-only, no account adoption or seal/data mutation, no public API/Python/1688/concurrency changes. Local tests are not production acceptance."
+    "contract": "Keep the original immutable cutover audit unchanged. Under actual same-connection production lock and stopped-writer fence, independently reconcile sealed history plus all native ledger growth and verify each new account/parent/provider/current-history chain before the cleanup session handshake. Unknown tables, unexplained historical errors or invalid native ownership refuse before DDL/purge. Read-only, no account adoption or seal/data mutation, no public API/Python/1688/concurrency changes. Local tests are not production acceptance. Native trend and opportunity outbox rows require their exact parent event ledger and matching event/resource/request/trace metadata; no ownership adoption or database mutation."
   },
   "taskCleanupJournalContinuity20261201": {
     "sourceFiles": [

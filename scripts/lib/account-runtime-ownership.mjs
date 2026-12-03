@@ -158,6 +158,16 @@ export function runtimeNativeOwnershipSql(table, columns) {
       ["aggregate_id", "competitor_monitor_rules", "event_type", "competitor.rule.created"],
       ["aggregate_id", "competitors", "event_type", "competitor.rule.created", "not"],
     );
+  if (table === "trend_outbox" || table === "opportunity_outbox") {
+    // Native producers inherit from their exact event, not actor or payload.
+    // The frozen staging manifest handles this relation separately as well.
+    const parent = table === "trend_outbox" ? "trend_events" : "opportunity_events";
+    const key = table === "trend_outbox" ? "id" : "event_id";
+    const metadata = ["event_type", "resource_type", "resource_id", "request_id", "trace_id"];
+    if (![key, ...metadata].every((field) => fields.has(field)))
+      throw Error("runtime_ownership_missing_outbox_event_column");
+    refs.push([key, parent]);
+  }
   for (const mapping of [
     accountScopeInheritedSources,
     accountScopeOptionalInheritedSources,
@@ -219,6 +229,13 @@ export function runtimeNativeOwnershipSql(table, columns) {
     errors.push(
       `((${applies}) AND t.${ident(field)} IS NOT NULL AND (NOT(${found.join(" OR ")}) OR ${invalid.join(" OR ")}))`,
     );
+  }
+  if (table === "trend_outbox" || table === "opportunity_outbox") {
+    const parent = table === "trend_outbox" ? "trend_events" : "opportunity_events";
+    const key = table === "trend_outbox" ? "id" : "event_id";
+    joins.push(`LEFT JOIN ${ident(parent)} exact_event ON exact_event.id=t.${ident(key)}`);
+    for (const field of ["event_type", "resource_type", "resource_id", "request_id", "trace_id"])
+      errors.push(`NOT(BINARY exact_event.${ident(field)}<=>BINARY t.${ident(field)})`);
   }
   const authority = fields.has("account_id")
     ? "t.account_id IS NULL OR NOT(t.account_id<=>o.account_id)"
