@@ -21,6 +21,19 @@ class ScoreClockRelease(unittest.TestCase):
     def health(self, status="degraded"):
         return {"status": status, "services": {"api": "available", "worker": "available"}}
 
+    def test_remote_loader_roundtrip_and_command_bound(self):
+        contents = {n: (ROOT / "scripts" / f).read_text(encoding="utf-8") for n, f in {
+            "clock": "baota-score-clock-release.py", "ai": "baota-admin-ai-release.py",
+            "trend": "baota-account-trend-release.py", "drain": "baota-account-claim-drain.py"}.items()}
+        loader = mod["remote_module_loader"](contents)
+        # remote_python adds base64 and shell quoting around this source.
+        import base64
+        self.assertLess(len(base64.b64encode(loader.encode())) + 4096, 120000)
+        scope = {}; exec(loader, scope)
+        self.assertEqual(scope["contents"], contents)
+        self.assertEqual(set(scope["modules"]), set(contents))
+        self.assertEqual(scope["modules"]["clock"]["BEFORE"], mod["BEFORE"])
+
     def test_only_known_lease_degradation(self):
         mod["guard_admission"](self.fixture(), self.health(), NOW)
         fresh = self.fixture(); fresh["queues"][0]["last_result_error_code"] = None

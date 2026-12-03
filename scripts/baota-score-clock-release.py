@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import zlib
 
 ROOT = "/www/wwwroot/ai选品"
 BASE = "1b622274a6871d9d1ac3986223359b539a82aa76"
@@ -112,6 +113,13 @@ def run_remote(upload, digest, modules):
             print("SCORE_CLOCK_PHASE=" + json.dumps({"phase": "stopped_requires_readback", "module_phase": trend.get("MODULE_PHASE"), "owner": drain.owner}), flush=True)
 
 
+def remote_module_loader(contents):
+    # Keep the SSH exec argument below the host's per-argument limit.
+    packed = base64.b64encode(zlib.compress(json.dumps(contents).encode(), 9)).decode()
+    return ("import base64,zlib,json\ncontents=json.loads(zlib.decompress(base64.b64decode(" + repr(packed) + ")))\n"
+            "modules={}\nfor n,s in contents.items():\n m={'__name__':'score_clock_'+n};exec(compile(s,n,'exec'),m);modules[n]=m\n")
+
+
 def publish(repo, deploy, ssh_connection, transfer):
     import runpy
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=repo).strip(): raise RuntimeError("score_clock_source_dirty")
@@ -124,7 +132,7 @@ def publish(repo, deploy, ssh_connection, transfer):
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=repo).strip() or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo).decode().strip() != identity["local_sha"]: raise RuntimeError("score_clock_source_changed_during_build")
     contents = {n: (repo / "scripts" / f).read_text(encoding="utf-8") for n, f in {
         "clock": "baota-score-clock-release.py", "ai": "baota-admin-ai-release.py", "trend": "baota-account-trend-release.py", "drain": "baota-account-claim-drain.py"}.items()}
-    load = "contents=" + repr(contents) + "\nmodules={}\nfor n,s in contents.items():\n m={'__name__':'score_clock_'+n};exec(compile(s,n,'exec'),m);modules[n]=m\n"
+    load = remote_module_loader(contents)
     with ssh_connection(deploy) as ssh:
         key = ssh.get_transport().get_remote_server_key()
         if "SHA256:" + base64.b64encode(hashlib.sha256(key.asbytes()).digest()).decode().rstrip("=") != FINGERPRINT: raise RuntimeError("score_clock_host_changed")
