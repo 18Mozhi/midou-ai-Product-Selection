@@ -6158,17 +6158,25 @@
       },
       "namedModelConfigurations": {
         "status": "implemented",
-        "deploymentStatus": "local-verified-not-deployed",
+        "deploymentStatus": "named-configurations-deployed-a2d607ed6; layout-and-probe-release-status-in-versioned-receipt",
         "savePermissionRepair": "Node UID1001 lacked parent write permission; dedicated config/ai-provider owner Node0700; parent/env unchanged; legacy data blocks publication; typed pre-lock errors",
         "permissionReleaseCommand": "python -B scripts/deploy-account-baota.py --ai-settings-configurations",
         "permissionReleaseTest": "tests/unit/test_admin_ai_configurations_release.py",
+        "inferenceProbeRepair": {
+          "status": "implemented",
+          "scope": "Common synthetic test only: max_tokens1024, single request15s cap, strict final sentinel preserved; HTTP acceptance, complete response and instruction verification are distinct.",
+          "metadata": "responseComplete plus bounded diagnostics; no response/reasoning body or key echo",
+          "tests": ["tests/unit/admin-ai-inference-probe.test.mjs", "tests/unit/test_admin_ai_inference_release.py"],
+          "releaseCommand": "python -B scripts/deploy-account-baota.py --ai-settings-inference",
+          "productionScope": "Exact API module plus native frontend; Node restart only; preserve configuration files and permissions, Python/1688/concurrency/database unchanged."
+        },
         "layoutRedesign": {
           "status": "implemented",
-          "deploymentStatus": "local-only-not-published",
+          "releaseEvidence": "runtime/verification/admin-ai-inference-release-<source_sha>.json",
           "sources": ["apps/web/src/components/AiProviderSettings.vue", "apps/web/src/components/AdminAiSettingsPage.vue"],
           "test": "tests/unit/admin-ai-settings-layout.test.mjs",
           "contract": "Current model summary; desktop library/editor split; 1100px stacked and 640px single-column controls; native advanced timeout; explicit edit focus; existing three themes; no API, credential, consent, save or switch contract changes.",
-          "release": "Scoped frontend only if separately authorized; no restart, backend, database, provider activation or credential action."
+          "release": "Layout alone is frontend-only; this authorized release pairs common inference API repair and restarts Node only, with no database, provider activation or credential action."
         },
         "behavior": [
           "多套具名独立配置各自保存供应商、API、密钥、模型",
@@ -6184,7 +6192,7 @@
         ],
         "encryptedFile": "/www/wwwroot/ai选品/config/ai-provider/ai-provider-settings.configurations.json",
         "test": "tests/unit/admin-ai-model-configurations.test.mjs",
-        "release": "前后端同版本发布；本轮未发布、未重启；不改数据库/Python/1688/并发"
+        "release": "前后端同版本精确发布，状态以正式回执为准；只重启Node，不改数据库/Python/1688/并发"
       }
     },
     "aiAssistedAnalysis": {

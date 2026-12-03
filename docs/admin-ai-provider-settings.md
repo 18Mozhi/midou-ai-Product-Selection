@@ -1,10 +1,21 @@
-## AI 配置页布局重制（本地新版，未发布）
+## 全模型共用的调用测试流程修复
+
+原探针只允许32输出tokens，并把HTTP200下的全部无效输出都归为 inference_response_invalid；不适合需要思考预算的模型，也无法区分真实无响应、截断和指令不匹配。当前固定合成请求改为 max_tokens=1024（非业务任务预算），仍只发一次、最多15秒且取用户超时较小值，不增加并发、重试、白名单或供应商专属 thinking 参数。
+
+- HTTP连通、完整最终文本（responseComplete）与严格挑战文本校验（inferenceVerified）分离。仍仅trim后严格等于SCOUTOPS_AI_OK才算严格通过；截断、仅思考、空/拒绝/工具调用/供应商异常/非assistant角色/异常结构均不通过。旧兼容响应省略finish_reason时保留原校验；显式结束原因必须为stop。
+- 失败码分别为 inference_response_truncated、inference_reasoning_only、inference_empty_response、inference_response_mismatch、inference_refused、inference_tool_call、inference_provider_terminated、inference_response_invalid。前端显示中文原因，不再把完整但未匹配指令的回答描述为空响应或密钥保存失败。
+- diagnostics仅含允许的finishReason枚举、内容类型、有上限字符数和是否有思考，不含回答/思考正文、密钥、工具参数、供应商原错误文本。测试永不保存、切换或重放业务任务。
+- 只读核对时正式端没有已保存配置，当前浏览器未保留失败草稿；无法追补用户旧失败响应。本地有真实HTTP合成服务的同输入回放，不能代替用户实际供应商验收。不要将全部模型失败未经证据归咎某个模型。
+- 官方依据：[智谱对话补全](https://docs.bigmodel.cn/api-reference/模型-api/对话补全.md)说明max_tokens、reasoning_content及length等终止原因，并建议至少1024输出预算；不以HTTP200或思考字段冒充最终回答。
+- 精确发布命令：`python -B scripts/deploy-account-baota.py --ai-settings-inference`，仅替换API测试模块与本次原生前端，配置库/密钥文件及私有目录权限保持不变，四次全零后只重启ai选品 Node；任何门禁失败都停止，不动Python/1688/数据库/并发，不自动切换供应商。
+
+## AI 配置页布局重制（本次同版本发布范围）
 
 - 路由不变：`/platform-admin/ai-settings`。当前使用的模型单独展示；桌面采用配置库/编辑器双栏，1100px 以下自动堆叠，640px 以下表单单列。沿用本平台三种主题、Vue 原生表单和图标，无新依赖。
 - 编辑按“连接与凭证→选择与测试模型→保存”分区；模型刷新与模型选择相邻，测试说明与结果就近呈现，保存为唯一编辑主操作。请求超时放入可展开的高级设置，取值及租约限制不变。长模型和地址卡片最多显示两行，完整值保留在文本及提示和编辑字段中。
 - 点击新增/编辑后将焦点移到配置名称，窄屏可直接看到编辑器。不改变草稿、密钥、同源、确认、自动加载串行/防抖/过期响应处理或保存/启用逻辑；无新 API、字段、配置、环境变量、数据库或 Python 消费方变化。
 - 定向验证：`node --test tests/unit/admin-ai-settings-layout.test.mjs tests/unit/admin-ai-draft-model-flow.test.mjs tests/unit/admin-ai-native-navigation.test.mjs tests/unit/admin-ai-independent-ui.test.mjs`。先运行 `node scripts/build-admin-ai-native-frontend.mjs` 生成真实原生 Vue 构建。布局覆盖 320/390/768/1024/1280/1440px、三种既有主题、空库与长文本、控件尺寸和对比度、键盘焦点与无隐式写入。
-- 本轮只做本地实现与提交，未更改正式端。后续如获准，只发布本次前端即可；现有后端契约完全复用，不需要重启 Node/Python，保存与切换也不要求重启。不得将本地模拟接口截图当作正式账号或供应商调用验收。
+- 布局本身仅前端；本轮已获准与公共推理测试后端修复同版本发布，使用本文顶部 --ai-settings-inference 精确入口，只重启 Node，不动 Python。配置保存及切换仍动态生效，无需重启。最终上线状态以同版本正式回执为准，不得将本地模拟截图当作真实供应商验收。
 
 <!-- 本轮发布命令：python -B scripts/deploy-account-baota.py --ai-settings-configurations；发布前必须干净提交与远端 main 一致，精确3个Node文件及原生AI前端，四次全零，不迁移数据库。 -->
 ## 保存权限故障修复（当前版本）

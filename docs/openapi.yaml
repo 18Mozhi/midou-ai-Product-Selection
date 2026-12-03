@@ -353,6 +353,7 @@ paths:
   /api/v1/platform/ai-provider-settings/test:
     post:
       summary: 对当前编辑的供应商和模型执行固定合成文本推理测试；不保存或启停模型
+      description: 单次请求 max_tokens=1024，仍受配置和15秒上限约束；HTTP200不是推理成功，区分截断、仅思考、空答案、拒绝、工具调用、异常结构与指令不匹配。仅完整文本严格匹配挑战值才 inferenceVerified=true；responseComplete 单独表示收到完整文本。
       security: [{ HttpOnlySession: [] }]
       requestBody:
         required: true
@@ -7119,7 +7120,7 @@ components:
           },
       }
     AdminAiDraftRequest: {"type": "object", "additionalProperties": false, "required": ["expectedVersion", "provider", "baseUrl", "model", "timeoutMs", "clearApiKey", "chinaProcessingConfirmed"], "properties": {"expectedVersion": {"type": "integer", "minimum": 0}, "provider": {"type": "string", "minLength": 1, "maxLength": 80}, "baseUrl": {"type": "string", "format": "uri", "maxLength": 500}, "model": {"type": "string", "maxLength": 160}, "apiKey": {"type": "string", "maxLength": 4096, "writeOnly": true}, "clearApiKey": {"type": "boolean"}, "timeoutMs": {"type": "integer", "minimum": 1000, "maximum": 300000}, "chinaProcessingConfirmed": {"type": "boolean", "enum": [true]}, "configurationId": {"type": "string", "description": "与 expectedRevision 同时提供；仅复用该独立配置密钥"}, "expectedRevision": {"type": "integer", "minimum": 0}}}
-    AdminAiProbeResult: {"type": "object", "properties": {"reachable": {"type": "boolean"}, "status": {"type": "integer"}, "elapsedMs": {"type": "integer"}, "models": {"type": "array", "maxItems": 1000, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 160}}}}, "truncated": {"type": "boolean"}, "inferenceVerified": {"type": "boolean"}, "configurationSaved": {"type": "boolean", "enum": [false]}, "errorCode": {"type": "string", "nullable": true}}}
+    AdminAiProbeResult: {"type": "object", "properties": {"reachable": {"type": "boolean"}, "status": {"type": "integer"}, "elapsedMs": {"type": "integer"}, "models": {"type": "array", "maxItems": 1000, "items": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 160}}}}, "truncated": {"type": "boolean"}, "inferenceVerified": {"type": "boolean"}, "configurationSaved": {"type": "boolean", "enum": [false]}, "errorCode": {"type": "string", "nullable": true}, "responseComplete": {"type": "boolean", "description": "完成的非空最终文本；不等于固定测试指令通过，不会保存或启用"}, "diagnostics": {"type": "object", "additionalProperties": false, "properties": {"finishReason": {"type": "string", "nullable": true, "enum": ["stop", "length", "tool_calls", "function_call", "content_filter", "sensitive", "network_error", "model_context_window_exceeded", "other", null]}, "contentType": {"type": "string"}, "answerCharacters": {"type": "integer", "minimum": 0, "maximum": 65536}, "reasoningPresent": {"type": "boolean"}, "reasoningCharacters": {"type": "integer", "minimum": 0, "maximum": 65536}}, "description": "只返回有界结构元数据，不返回供应商文本、思考正文、密钥或工具参数"}}}
     AdminAiSettingsEnvelope:
       type: object
       properties:

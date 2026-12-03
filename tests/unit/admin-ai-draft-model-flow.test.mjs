@@ -47,7 +47,12 @@ test("native draft model selection and automatic discovery", async (t) => {
     await new Promise((done) => server.close(done));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  async function fixture(modelResponse, initialConfigurations = [], saveError = null) {
+  async function fixture(
+    modelResponse,
+    initialConfigurations = [],
+    saveError = null,
+    testResponse = null,
+  ) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
     const calls = {
@@ -161,7 +166,7 @@ test("native draft model selection and automatic discovery", async (t) => {
       }
       if (url.pathname.endsWith("/ai-provider-settings/test")) {
         calls.tests.push(route.request().postDataJSON());
-        return respond({ status: 200, elapsedMs: 3, inferenceVerified: true });
+        return respond(testResponse ?? { status: 200, elapsedMs: 3, inferenceVerified: true });
       }
       if (url.pathname.endsWith("/ai-provider-settings/restore")) {
         calls.restores++;
@@ -185,6 +190,39 @@ test("native draft model selection and automatic discovery", async (t) => {
     await page.getByLabel("API 密钥", { exact: true }).fill(key);
   }
 
+  await t.test(
+    "HTTP200 probe failures explain truncation versus a complete unmatched answer without saving or retry",
+    async () => {
+      for (const [errorCode, responseComplete, text] of [
+        ["inference_response_truncated", false, "模型输出达到本次测试的上限"],
+        ["inference_reasoning_only", false, "没有最终答案"],
+        ["inference_response_mismatch", true, "接口已连通，模型已返回完整文本"],
+      ]) {
+        const f = await fixture(() => success(["chosen-model"]), [], null, {
+          status: 200,
+          elapsedMs: 5,
+          inferenceVerified: false,
+          responseComplete,
+          errorCode,
+        });
+        try {
+          await enter(f.page);
+          await f.page.getByLabel("我已确认该服务").check();
+          await f.page
+            .getByRole("combobox", { name: "模型 ID", exact: true })
+            .selectOption("chosen-model");
+          await f.page.getByRole("button", { name: "测试所选模型", exact: true }).click();
+          await f.page.getByRole("alert").filter({ hasText: text }).waitFor();
+          assert.equal(f.calls.tests.length, 1);
+          assert.equal(f.calls.configurationSaves.length, 0);
+          assert.equal(f.calls.uses.length, 0);
+          assert.equal(f.active().model, "saved-model");
+        } finally {
+          await f.context.close();
+        }
+      }
+    },
+  );
   await t.test(
     "permission rejection is a definite unsaved result, not a version conflict, and is not retried",
     async () => {

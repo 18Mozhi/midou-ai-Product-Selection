@@ -176,6 +176,22 @@ async function loadModels() {
     }
   }
 }
+function inferenceTestHint(code: string | undefined) {
+  const hints: Record<string, string> = {
+    inference_response_truncated:
+      "模型输出达到本次测试的上限，答案不完整；并非密钥保存失败。可改选适合短回答的模型后手动测试，不会自动重试。",
+    inference_reasoning_only: "接口只返回思考内容，没有最终答案，尚不能确认推理通过。",
+    inference_empty_response: "接口返回成功，但最终答案为空，尚不能确认推理通过。",
+    inference_response_mismatch: "模型返回了最终文本，但没有按测试要求作答，不能判为通过。",
+    inference_response_invalid: "接口返回结构不符合对话补全协议；请核对所选模型与 API 基础地址。",
+    inference_refused: "模型拒绝作答或触发了供应商过滤，未通过测试。",
+    inference_tool_call: "模型返回工具调用而非最终文本；本次测试不会执行工具。",
+    inference_provider_terminated: "供应商报告推理异常或上下文限制，未得到完整答案。",
+    provider_response_invalid: "接口没有返回可解析的 JSON 对话结果，请核对 API 基础地址。",
+    provider_http_error: "供应商返回 HTTP 错误，请核对该模型的访问权限、额度及接口地址。",
+  };
+  return hints[code ?? ""] ?? "未收到符合测试要求的完整结果，请核对后再手动测试。";
+}
 async function testModel() {
   if (
     !current.value ||
@@ -196,6 +212,7 @@ async function testModel() {
         status: number;
         elapsedMs: number;
         inferenceVerified: boolean;
+        responseComplete?: boolean;
         errorCode?: string;
       }>("/platform/ai-provider-settings/test", {
         method: "POST",
@@ -205,7 +222,9 @@ async function testModel() {
     failed.value = !result.inferenceVerified;
     message.value = result.inferenceVerified
       ? `当前所选模型调用测试通过（${result.elapsedMs} 毫秒），仅使用固定合成文本；可保存为独立配置，再点击使用。`
-      : `当前所选模型调用测试未通过（HTTP ${result.status}，${result.errorCode ?? "请求失败"}），未保存或切换。`;
+      : result.responseComplete
+        ? `接口已连通，模型已返回完整文本，但没有匹配固定测试指令（HTTP ${result.status}，${result.errorCode ?? "请求失败"}）；不是空响应或密钥保存失败，尚未通过严格测试。未保存或切换。`
+        : `当前所选模型调用测试未通过（HTTP ${result.status}，${result.errorCode ?? "请求失败"}）。${inferenceTestHint(result.errorCode)}未保存或切换。`;
   } catch (error) {
     failed.value = true;
     message.value = `当前输入的模型调用测试未完成：${explain(error)}`;

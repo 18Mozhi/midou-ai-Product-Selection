@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import ts from "typescript";
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { resolve, sep } from "node:path";
@@ -65,18 +66,60 @@ test("UI redesign leaves provider requests, consent, saving and activation logic
     { encoding: "utf8" },
   );
   const candidate = await readFile("apps/web/src/components/AiProviderSettings.vue", "utf8");
-  const script = (s) => s.slice(0, s.indexOf("<template>"));
-  const clean = (s) =>
-    script(s)
-      .replace('import AppIcon from "./AppIcon.vue";', "")
-      .replace(/\bnextTick\s*,/u, "")
-      .replace("const configurationNameInput = ref<HTMLInputElement | null>(null);", "")
-      .replace("void nextTick(() => configurationNameInput.value?.focus());", "")
-      .replace(/\s+/gu, "");
+  const parse = (s) =>
+    ts.createSourceFile(
+      "component.ts",
+      s.slice(s.indexOf(">") + 1, s.indexOf("</script>")),
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS,
+    );
+  const normalize = (s) => s.replace(/\s+/gu, "");
+  const functions = (s) =>
+    new Map(
+      parse(s)
+        .statements.filter(ts.isFunctionDeclaration)
+        .map((n) => [n.name?.text, n]),
+    );
+  const before = functions(parent),
+    after = functions(candidate);
+  for (const name of [
+    "save",
+    "useConfiguration",
+    "load",
+    "loadModels",
+    "scheduleModels",
+    "cancelModelLoad",
+    "explain",
+  ])
+    assert.equal(
+      normalize(after.get(name).getText()),
+      normalize(before.get(name).getText()),
+      name + " transport/save semantics must not change",
+    );
   assert.equal(
-    clean(candidate),
-    clean(parent),
-    "only visual imports and explicit editor focus may differ from released request logic",
+    normalize(
+      after
+        .get("editConfiguration")
+        .getText()
+        .replace("void nextTick(() => configurationNameInput.value?.focus());", ""),
+    ),
+    normalize(before.get("editConfiguration").getText()),
+  );
+  const calls = (n) => {
+    const found = [];
+    const visit = (x) => {
+      if (ts.isCallExpression(x) && x.expression.getText() === "request")
+        found.push(x.arguments.map((a) => normalize(a.getText())));
+      ts.forEachChild(x, visit);
+    };
+    visit(n);
+    return found;
+  };
+  assert.deepEqual(
+    calls(after.get("testModel")),
+    calls(before.get("testModel")),
+    "new test diagnostics may change feedback, never its endpoint, method, consent or payload",
   );
 });
 

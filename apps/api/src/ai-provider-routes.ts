@@ -13,6 +13,87 @@ import {
 import { sessionToken } from "./auth-routes.js";
 import { ApiError } from "./api-foundation.js";
 
+/** Single bounded synthetic probe, never a business-model budget or retry policy. */
+export const AI_PROBE_MAX_TOKENS = 1024;
+export function inspectAiProbeResponse(input: unknown) {
+  const object = (value: unknown): value is Record<string, unknown> =>
+    Boolean(value && typeof value === "object" && !Array.isArray(value));
+  const root = object(input) ? input : undefined;
+  const choice =
+    Array.isArray(root?.choices) && root.choices.length === 1 && object(root.choices[0])
+      ? root.choices[0]
+      : undefined;
+  const message = object(choice?.message) ? choice.message : undefined;
+  const content = message?.content,
+    reasoning = message?.reasoning_content;
+  const finish = choice?.finish_reason;
+  const knownReasons = [
+    "stop",
+    "length",
+    "tool_calls",
+    "function_call",
+    "content_filter",
+    "sensitive",
+    "network_error",
+    "model_context_window_exceeded",
+  ];
+  const diagnostics = {
+    finishReason:
+      finish === undefined || finish === null
+        ? null
+        : typeof finish === "string" && knownReasons.includes(finish)
+          ? finish
+          : "other",
+    contentType:
+      content === undefined
+        ? "missing"
+        : content === null
+          ? "null"
+          : Array.isArray(content)
+            ? "array"
+            : typeof content,
+    answerCharacters: typeof content === "string" ? Math.min(content.length, 65536) : 0,
+    reasoningPresent: typeof reasoning === "string" && reasoning.trim().length > 0,
+    reasoningCharacters: typeof reasoning === "string" ? Math.min(reasoning.length, 65536) : 0,
+  };
+  let errorCode: string | null = null;
+  if (!root || !choice || !message || (root.error !== undefined && root.error !== null))
+    errorCode = "inference_response_invalid";
+  else if (finish === "length") errorCode = "inference_response_truncated";
+  else if (
+    finish === "content_filter" ||
+    finish === "sensitive" ||
+    (message.refusal !== undefined && message.refusal !== null && message.refusal !== "")
+  )
+    errorCode = "inference_refused";
+  else if (
+    finish === "tool_calls" ||
+    finish === "function_call" ||
+    (message.tool_calls !== undefined &&
+      (!Array.isArray(message.tool_calls) || message.tool_calls.length > 0))
+  )
+    errorCode = "inference_tool_call";
+  else if (finish === "network_error" || finish === "model_context_window_exceeded")
+    errorCode = "inference_provider_terminated";
+  else if (
+    (message.role !== undefined && message.role !== "assistant") ||
+    (finish !== undefined && finish !== "stop") ||
+    (content !== undefined && content !== null && typeof content !== "string")
+  )
+    errorCode = "inference_response_invalid";
+  else if (typeof content !== "string" || !content.trim())
+    errorCode = diagnostics.reasoningPresent
+      ? "inference_reasoning_only"
+      : "inference_empty_response";
+  else if (content.trim() !== "SCOUTOPS_AI_OK") errorCode = "inference_response_mismatch";
+  return {
+    inferenceVerified: errorCode === null,
+    responseComplete: errorCode === null || errorCode === "inference_response_mismatch",
+    errorCode,
+    diagnostics,
+  };
+}
+
 export function registerAiProviderRoutes(
   app: FastifyInstance,
   o: {
@@ -348,7 +429,7 @@ export function registerAiProviderRoutes(
                             content: "Reply with exactly SCOUTOPS_AI_OK and nothing else.",
                           },
                         ],
-                        max_tokens: 32,
+                        max_tokens: AI_PROBE_MAX_TOKENS,
                         stream: false,
                       }),
                     }
@@ -415,15 +496,12 @@ export function registerAiProviderRoutes(
                 inferenceVerified: false,
               };
             }
-            const inferenceVerified =
-              typeof body?.choices?.[0]?.message?.content === "string" &&
-              body.choices[0].message.content.trim() === "SCOUTOPS_AI_OK";
+            const result = inspectAiProbeResponse(body);
             return {
               reachable: true,
               status,
               elapsedMs,
-              inferenceVerified,
-              errorCode: inferenceVerified ? null : "inference_response_invalid",
+              ...result,
               configurationSaved: false,
             };
           }),

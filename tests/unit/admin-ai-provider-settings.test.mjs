@@ -534,7 +534,7 @@ test("real local provider model discovery and synthetic inference use draft conf
     requests[1].body.messages[0].content,
     "Reply with exactly SCOUTOPS_AI_OK and nothing else.",
   );
-  assert.equal(requests[1].body.max_tokens, 32);
+  assert.equal(requests[1].body.max_tokens, 1024);
   assert.ok(!tested.body.includes("draft-secret"));
   mode = "wrong-answer";
   assert.equal(
