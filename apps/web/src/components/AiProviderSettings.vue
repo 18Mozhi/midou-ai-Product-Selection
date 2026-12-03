@@ -374,7 +374,7 @@ onMounted(load);
               required
               type="url"
               maxlength="500"
-              placeholder="填写包含 /v1 的实际接口地址"
+              placeholder="填写供应商提供的 OpenAI 兼容 API 基础地址"
             /><small
               >不要填写 /chat/completions；公网地址必须使用
               HTTPS，禁止本机和云元数据地址。更换地址后请重新确认下方处理范围。</small

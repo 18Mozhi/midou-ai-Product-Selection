@@ -121,7 +121,7 @@ test("native draft model selection and automatic discovery", async (t) => {
     async () => {
       const f = await fixture(() => success(["chosen-model", "not-used-model"]));
       try {
-        await enter(f.page);
+        await enter(f.page, "https://open.bigmodel.cn/api/paas/v4");
         await pause(800);
         assert.equal(
           f.calls.models.length,
@@ -133,7 +133,7 @@ test("native draft model selection and automatic discovery", async (t) => {
           .getByRole("combobox", { name: "模型 ID", exact: true })
           .selectOption("chosen-model", { timeout: 3000 });
         assert.equal(f.calls.models.length, 1);
-        assert.equal(f.calls.models[0].baseUrl, "https://draft.example.cn/v1");
+        assert.equal(f.calls.models[0].baseUrl, "https://open.bigmodel.cn/api/paas/v4");
         assert.equal(f.calls.models[0].apiKey, "fixture-draft-key");
         assert.equal(f.calls.models[0].expectedVersion, 7);
         assert.equal(f.calls.legacyChecks, 0);
