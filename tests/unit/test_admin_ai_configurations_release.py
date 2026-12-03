@@ -35,3 +35,7 @@ class NamedConfigurationReleaseTests(unittest.TestCase):
     (root/'backend'/name).write_bytes(b'baseline');files[name]['content']=base64.b64encode(b'unknown').decode()
     with self.assertRaises(RuntimeError):prepare(root,package,lambda p,limit:p.read_bytes(),ai)
   finally:g['BEFORE']=prior
+
+ def test_publisher_imports_runpy_before_loading_shared_release_modules(self):
+  self.assertIn('runpy',ns['publish'].__globals__)
+  self.assertTrue(callable(ns['publish'].__globals__['runpy'].run_path))
