@@ -58,6 +58,7 @@ function fixture(options = {}) {
   const pool = {
     query: async (sql, params) => {
       calls.push({ sql, params });
+      if (sql.startsWith("SELECT control_schedule.id")) return [[{ id: "enabled" }]];
       if (sql.startsWith("SELECT slot FROM account_ownership_cutover")) return [[]];
       return [options.idle ? [] : [row]];
     },
@@ -194,3 +195,112 @@ test("recovery uses the current locked-stage image rather than a stale candidate
   assert.equal(await f.run(), true);
   assert.equal(f.scheduled[0][3].image_url, currentImage);
 });
+
+test("native account recovery admission never references retired tenant columns", async () => {
+  const { nativeAccountRecoveredSourcingCandidateSql: sql } =
+    await import("../../apps/worker/dist/automatic-sourcing-retry-policy.js");
+  assert.doesNotMatch(sql, /\b(?:o|ss|t|q)\.(?:organization_id|workspace_id)\b/);
+  for (const proof of [
+    "o.account_id=so.account_id",
+    "oo.account_id=so.account_id",
+    "too.account_id=so.account_id",
+    "qo.account_id=so.account_id",
+    "cut.contract_version=25",
+    "rc.recovered_at>q.updated_at",
+    "q.error_code='source_circuit_open'",
+  ])
+    assert.ok(sql.includes(proof), proof);
+  const calls = [];
+  const pool = {
+    query: async (sql) => {
+      calls.push(sql);
+      if (sql.startsWith("SELECT slot")) return [[{ slot: "current" }]];
+      if (sql.startsWith("SHOW COLUMNS FROM opportunities")) return [[{ Field: "account_id" }]];
+      assert.doesNotMatch(sql, /\b(?:o|ss|t|q)\.(?:organization_id|workspace_id)\b/);
+      return [[]];
+    },
+    getConnection: async () => {
+      throw Error("must_not_open_write_transaction");
+    },
+  };
+  assert.equal(
+    await recoverCircuitHeldSourcing(
+      pool,
+      async () => {
+        throw Error("must_not_schedule");
+      },
+      new Date(),
+    ),
+    false,
+  );
+  assert.ok(calls.at(-1).endsWith("ORDER BY q.updated_at,ss.id"));
+});
+
+for (const invalid of ["foreign_owner", "lost_eligibility", "lost_image", "valid"])
+  test(`native account recovery fails closed after ${invalid}`, async () => {
+    let inTransaction = false,
+      detailReads = 0;
+    const calls = [];
+    const nativeRow = {
+      ...row,
+      account_id: "account",
+      subquery_id: "query",
+      organization_id: "",
+      workspace_id: "",
+    };
+    const query = async (sql, args = []) => {
+      calls.push(sql);
+      if (sql.startsWith("SELECT slot")) return [[{ slot: "current" }]];
+      if (sql.startsWith("SHOW COLUMNS")) return [[{ Field: "account_id" }]];
+      if (sql.startsWith("SELECT ss.id"))
+        return [inTransaction && invalid === "lost_eligibility" ? [] : [nativeRow]];
+      if (sql.startsWith("SELECT collection_task_id"))
+        return [[{ collection_task_id: row.previous_task_id }]];
+      if (sql.startsWith("SELECT cut.primary_account_id"))
+        return [[{ primary_account_id: "account", account_id: "account", reason: "shared" }]];
+      if (sql.startsWith("SELECT account_id FROM account_owned_records"))
+        return [
+          args[0].map(() => ({ account_id: invalid === "foreign_owner" ? "foreign" : "account" })),
+        ];
+      if (sql.includes("provider_status") && sql.includes("payload_json")) {
+        detailReads++;
+        if (inTransaction && invalid === "lost_image") return [[]];
+        return [
+          [
+            {
+              payload_json: {
+                asin: "B000000001",
+                image_url: "https://m.media-amazon.com/images/I/proof.jpg",
+              },
+            },
+          ],
+        ];
+      }
+      throw Error("unexpected native SQL: " + sql);
+    };
+    const c = {
+      query,
+      beginTransaction: async () => {
+        inTransaction = true;
+      },
+      commit: async () => calls.push("COMMIT"),
+      rollback: async () => calls.push("ROLLBACK"),
+      release() {},
+    };
+    const execute = () =>
+      recoverCircuitHeldSourcing(
+        { query, getConnection: async () => c },
+        async () => {
+          throw Error(invalid === "valid" ? "schedule_reached" : "must_not_schedule");
+        },
+        new Date(),
+      );
+    if (invalid === "valid") await assert.rejects(execute(), /schedule_reached/);
+    else assert.equal(await execute(), false);
+    assert.ok(detailReads >= 2);
+    assert.equal(
+      calls.some((sql) => /^(INSERT|UPDATE|DELETE)/.test(sql)),
+      false,
+    );
+    assert.equal(calls.at(-1), invalid === "valid" ? "ROLLBACK" : "COMMIT");
+  });

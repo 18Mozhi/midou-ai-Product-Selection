@@ -35,10 +35,20 @@ function setup(
     release: () => calls.push(["release"]),
     query: async (sql, values) => {
       calls.push([sql, values]);
-      if (sql.startsWith("SELECT slot FROM account_ownership_cutover")) return [account ? [{slot:"current"}] : []];
-      if (sql.startsWith("SELECT cut.primary_account_id")) return [account ? [{primary_account_id:"primary",account_id:"primary",reason:"shared"}] : []];
+      if (sql.startsWith("SELECT slot FROM account_ownership_cutover"))
+        return [account ? [{ slot: "current" }] : []];
+      if (sql.startsWith("SELECT cut.primary_account_id"))
+        return [
+          account
+            ? [{ primary_account_id: "primary", account_id: "primary", reason: "shared" }]
+            : [],
+        ];
       if (sql.startsWith("SELECT account_id FROM account_owned_records"))
-        return [values[0].map(([table])=>({account_id:account.foreign && table==="collection_tasks" ? "other" : "primary"}))];
+        return [
+          values[0].map(([table]) => ({
+            account_id: account.foreign && table === "collection_tasks" ? "other" : "primary",
+          })),
+        ];
       if (sql.startsWith("SHOW COLUMNS FROM sourcing_events"))
         return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       if (sql.startsWith("SELECT id,code FROM providers")) return [providers];
@@ -62,12 +72,18 @@ function setup(
       if (sql === automaticPrimaryRefreshCandidateSql) return [[]];
       if (sql.startsWith("SELECT c.id,c.organization_id")) return [refreshRows];
       if (sql.startsWith("SELECT o.id discovery_opportunity_id")) return [discoveryRows];
-      if (sql.startsWith("UPDATE sourcing_searches")) return [{ affectedRows: account?.stale ? 0 : 1 }];
+      if (sql.startsWith("UPDATE sourcing_searches"))
+        return [{ affectedRows: account?.stale ? 0 : 1 }];
       throw new Error(`unexpected query: ${sql}`);
     },
   };
   const worker = new TrendProjectionPersistence(
-    { getConnection: async () => connection, query: async () => [[]] },
+    {
+      getConnection: async () => connection,
+      query: async (sql) => [
+        sql.startsWith("SELECT control_schedule.id") ? [{ id: "enabled" }] : [],
+      ],
+    },
     "worker-1",
     () => new Date("2026-10-17T00:00:00Z"),
   );
@@ -167,26 +183,41 @@ test("historical sourcing repair uses the primary image and schedules a shared s
   assert.deepEqual(calls.at(-1), ["release"]);
 });
 
-test("sealed repair matches seed event and parents by account without rewriting original input",async()=>{
-  for (const options of [{},{foreign:true},{stale:true}]) {
-    const {worker,calls,tasks}=setup([{...row,previous_task_id:"original-task"}],undefined,[],[],[],null,options);
-    if(options.stale) await assert.rejects(worker.enqueueMissingAutomaticDownstream(),/sourcing_repair_link_changed/);
-    else assert.equal(await worker.enqueueMissingAutomaticDownstream(),!options.foreign);
-    const [select]=calls.find(([sql])=>sql.startsWith("SELECT o.id opportunity_id"));
-    assert.doesNotMatch(select,/\b(?:src|ss|se|sq)\.(organization_id|workspace_id)/);
-    assert.match(select,/eo.source_id=evt.id AND eo.account_id=so.account_id/);
-    assert.match(select,/query_owner.account_id=task_owner.account_id/);
-    assert.match(select,/ss.input_ref=o.id/);
-    assert.match(select,/NOT EXISTS \(SELECT 1 FROM sourcing_candidates prior_offer WHERE prior_offer.search_id=ss.id\)/);
-    const update=calls.find(([sql])=>sql.startsWith("UPDATE sourcing_searches"));
-    if(options.foreign) {
-      assert.equal(tasks.length,0);
-      assert.equal(update,undefined);
+test("sealed repair matches seed event and parents by account without rewriting original input", async () => {
+  for (const options of [{}, { foreign: true }, { stale: true }]) {
+    const { worker, calls, tasks } = setup(
+      [{ ...row, previous_task_id: "original-task" }],
+      undefined,
+      [],
+      [],
+      [],
+      null,
+      options,
+    );
+    if (options.stale)
+      await assert.rejects(
+        worker.enqueueMissingAutomaticDownstream(),
+        /sourcing_repair_link_changed/,
+      );
+    else assert.equal(await worker.enqueueMissingAutomaticDownstream(), !options.foreign);
+    const [select] = calls.find(([sql]) => sql.startsWith("SELECT o.id opportunity_id"));
+    assert.doesNotMatch(select, /\b(?:src|ss|se|sq)\.(organization_id|workspace_id)/);
+    assert.match(select, /eo.source_id=evt.id AND eo.account_id=so.account_id/);
+    assert.match(select, /query_owner.account_id=task_owner.account_id/);
+    assert.match(select, /ss.input_ref=o.id/);
+    assert.match(
+      select,
+      /NOT EXISTS \(SELECT 1 FROM sourcing_candidates prior_offer WHERE prior_offer.search_id=ss.id\)/,
+    );
+    const update = calls.find(([sql]) => sql.startsWith("UPDATE sourcing_searches"));
+    if (options.foreign) {
+      assert.equal(tasks.length, 0);
+      assert.equal(update, undefined);
     } else {
-      assert.equal(tasks.length,1);
-      assert.doesNotMatch(update[0],/input_ref|organization_id|workspace_id/);
-      assert.deepEqual(update[1].slice(-2),["search-1","original-task"]);
-      assert.deepEqual(calls.at(-2),[options.stale?"rollback":"commit"]);
+      assert.equal(tasks.length, 1);
+      assert.doesNotMatch(update[0], /input_ref|organization_id|workspace_id/);
+      assert.deepEqual(update[1].slice(-2), ["search-1", "original-task"]);
+      assert.deepEqual(calls.at(-2), [options.stale ? "rollback" : "commit"]);
     }
   }
 });
@@ -396,10 +427,7 @@ test("stale primary or competitor refresh uses the existing detail queue with sc
     read[0],
     /ct_refresh\.organization_id=c\.organization_id AND ct_refresh\.workspace_id=c\.workspace_id/,
   );
-  assert.match(
-    read[0],
-    /JOIN collection_tasks ct_refresh ON ct_refresh\.id=q_refresh\.task_id/,
-  );
+  assert.match(read[0], /JOIN collection_tasks ct_refresh ON ct_refresh\.id=q_refresh\.task_id/);
   assert.doesNotMatch(read[0], /busy\.active_count/);
   assert.match(
     read[0],

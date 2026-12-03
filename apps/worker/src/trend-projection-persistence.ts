@@ -378,6 +378,9 @@ export class TrendProjectionPersistence {
     }
   }
   async enqueueMissingAutomaticDownstream(): Promise<boolean> {
+    // Fence admission scans and identity repair too, not only the final task insert.
+    // The per-owner locking check in scheduleCoreCollection remains authoritative.
+    if (!(await automaticCollectionIntakeEnabled(this.pool))) return false;
     try {
       if (this.preferSourcingRefresh && (await this.enqueueSourcingRefresh())) {
         this.preferSourcingRefresh = false;

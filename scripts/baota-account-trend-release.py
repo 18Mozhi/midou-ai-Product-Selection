@@ -678,7 +678,7 @@ def restart_identity_valid(before, after, python_transport=False):
 
 
 def install(root, expected_runtime, expected_module, build, encoded, digest, scheduler=None, rollback=False,
-            report_action=None, amazon_modules=None, collection=None, admin_ai=None):
+            report_action=None, amazon_modules=None, collection=None, admin_ai=None, pre_repair_available=None):
     root = Path(root)
     if root != Path("/www/wwwroot/ai选品"):
         raise RuntimeError("trend_project_mismatch")
@@ -693,6 +693,8 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
     import urllib.request
 
     global MODULE_PHASE
+    if pre_repair_available is not None and admin_ai is None:
+        raise RuntimeError("trend_pre_repair_health_scope_invalid")
     if admin_ai is not None and (expected_runtime != REPORT_RUNTIME_BASE or scheduler is not None
                                  or rollback or report_action is not None or amazon_modules is not None or collection is not None):
         raise RuntimeError("admin_ai_release_scope_invalid")
@@ -759,10 +761,14 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
             with urllib.request.urlopen(base + "/api/v1/health/" + ep, timeout=4) as reply:
                 return json.load(reply)["data"]
 
-        def ready(base):
+        def ready(base, before_repair=False):
+            def availability():
+                if before_repair and pre_repair_available is not None:
+                    return pre_repair_available(base)
+                return get_health(base, "available")
             return (get_health(base, "version").get("build_sha") == expected_runtime
                     and get_health(base, "ready").get("status") == "ready"
-                    and get_health(base, "available").get("services") ==
+                    and availability().get("services") ==
                     {"api": "available", "worker": "available"})
 
         def processes():
@@ -810,7 +816,7 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
         local = "http://127.0.0.1:4101"
         domain = "https://midouai.medouai.com"
         pids = processes()
-        if (not pids.get("api") or not pids.get("worker") or not ready(local)
+        if (not pids.get("api") or not pids.get("worker") or not ready(local, before_repair=True)
                 or python_transport and not pids.get("python")):
             raise RuntimeError("trend_baseline_not_ready")
         staged, replaced = {}, []

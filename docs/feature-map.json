@@ -4526,7 +4526,12 @@
       "liveGateCredentialBoundary": "Fixed BaoTa SSH execution; Redis credentials remain in the server restricted environment file.",
       "purposes": ["cache", "queue", "rate", "sse"],
       "keyScope": "scoutops:v1:<purpose>:org:<organization_id>:ws:<workspace_id>:...",
-      "ttlPolicy": { "cache": 300, "queue": 86400, "rate": 60, "sse": 86400 },
+      "ttlPolicy": {
+        "cache": 300,
+        "queue": 86400,
+        "rate": 60,
+        "sse": 86400
+      },
       "runtimeEndpoint": "/api/v1/platform/operations/redis",
       "status": "verified",
       "statusDetail": "module_verified"
@@ -8017,7 +8022,12 @@
       "loading": "profile is loaded and rendered first from the valid account session even without organization context; authorization, sessions, notifications and assets settle independently in the background with explicit partial-failure feedback, and tenant-owned sections remain unavailable until a real organization and workspace are selected",
       "status": "implemented"
     },
-    { "path": "/home", "view": "HomeDashboard", "domain": "work", "status": "implemented" },
+    {
+      "path": "/home",
+      "view": "HomeDashboard",
+      "domain": "work",
+      "status": "implemented"
+    },
     {
       "path": "/work",
       "view": "Redirect",
@@ -10555,5 +10565,20 @@
     ],
     "docs": ["docs/runbooks/account-same-version-frontend.md"],
     "contract": "Existing frontend-only entry gains exact same clean/pushed-main Node SHA handling with original source gates and emitted Node-only inventory proof, actual private ready journal/version, complete fixed backend SHA/identity and unchanged stable assets before/after. Exact same-source helper ZIP is SHA-required only here; other stable overwrites remain forbidden. Full metadata travels through pinned SSH stdin. Strict public health, no degraded exemption, no Node/Python/AI/1688/concurrency/DB mutation or automatic recovery. Local tests not live Cookie acceptance."
+  },
+  "adminAiHistoryExactRelease": {
+    "sourceFiles": [
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-admin-ai-history-release.py",
+      "apps/worker/src/automatic-sourcing-retry-policy.ts",
+      "apps/worker/src/trend-projection-persistence.ts"
+    ],
+    "testFiles": [
+      "tests/unit/test_admin_ai_history_release.py",
+      "tests/unit/sourcing-circuit-retry.test.mjs",
+      "tests/unit/automatic-collection-intake-switch.test.mjs"
+    ],
+    "docs": ["docs/admin-ai-provider-settings.md"],
+    "contract": "Exact AI history/model UI and five Node modules only; four-zero drain, Node-only BaoTa restart, strict post-health, no database changes, no provider switch or dead-letter replay. Disabled automatic intake fences scans and repairs; native circuit recovery uses account ownership and original evidence chains."
   }
 }

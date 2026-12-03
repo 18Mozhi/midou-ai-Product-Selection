@@ -314,6 +314,7 @@ def main():
     action.add_argument("--ai-settings-route-only", action="store_true")
     action.add_argument("--ai-settings-navigation-only", action="store_true")
     action.add_argument("--ai-settings-independent", action="store_true")
+    action.add_argument("--ai-settings-history", action="store_true")
     action.add_argument("--task-cleanup-node-only", action="store_true")
     action.add_argument("--amazon-cookie-session", action="store_true")
     action.add_argument("--amazon-cookie-session-frontend", action="store_true")
@@ -399,7 +400,7 @@ def main():
     parser.add_argument("--task-cleanup-approval-sha256")
     args = parser.parse_args()
     scripts = pathlib.Path(__file__).resolve().parent
-    if args.ai_settings_independent or args.ai_settings_navigation_only or args.ai_settings_route_only:
+    if args.ai_settings_independent or args.ai_settings_navigation_only or args.ai_settings_route_only or args.ai_settings_history:
         if any((args.expected_previous_sha, args.plan_sha256, args.expected_module_sha256,
                 args.expected_scheduler_sha256, args.expected_registry_sha256,
                 args.task_cleanup_operation, args.task_cleanup_operation_sha256,
@@ -407,6 +408,12 @@ def main():
                 args.interrupted_plan_sha256, args.sealed_records)):
             parser.error("AI settings independent release accepts no migration, cleanup or Worker-action parameters")
         deploy = runpy.run_path(str(scripts / "deploy-baota.py"))
+        if args.ai_settings_history:
+            if args.ai_settings_resume_receipt:
+                parser.error("AI history release cannot blindly resume a previous install")
+            history = runpy.run_path(str(scripts / "baota-admin-ai-history-release.py"))
+            print(json.dumps(history["publish"](scripts.parent, deploy, project_ssh, transfer_exclusive)))
+            return
         if args.ai_settings_route_only:
             if args.ai_settings_resume_receipt:
                 parser.error("Native AI route cannot resume Node publication")

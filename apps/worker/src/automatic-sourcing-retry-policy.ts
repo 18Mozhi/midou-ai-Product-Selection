@@ -8,13 +8,19 @@ import {
 } from "./opportunity-calculation-ownership.js";
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import { appendSourcingEvent, selectionPrimaryAsinSql } from "@scoutops/database";
-import { automaticPrimaryImageSql } from "./automatic-selection-evidence.js";
+import {
+  automaticPrimaryImageSql,
+  readAutomaticPrimaryEvidence,
+} from "./automatic-selection-evidence.js";
+import { nativeOpportunityStorage } from "./opportunity-storage.js";
+import { normalizedProductFields } from "./automatic-selection-evaluation.js";
 import { buildSupplierSearchQuery } from "./trend-projection-calculation.js";
 
 /** Only an empty automatic task blocked by a circuit that has since recovered. */
 const recoveryCandidate = (
   account: boolean,
-) => `SELECT ss.id search_id,${account ? "o" : "ss"}.organization_id,${account ? "o" : "ss"}.workspace_id,
+  native = false,
+) => `SELECT ss.id search_id,${native ? "'' organization_id,'' workspace_id" : `${account ? "o" : "ss"}.organization_id,${account ? "o" : "ss"}.workspace_id`},
   ss.collection_task_id previous_task_id,ss.input_ref opportunity_id,t.created_by,${account ? "q.id subquery_id,so.account_id," : ""}
   p.id provider_id,rc.recovered_at,o.name,q.updated_at blocked_updated_at
   FROM providers p JOIN provider_runtime_circuits rc ON rc.provider_id=p.id AND rc.state='closed'
@@ -34,7 +40,7 @@ const recoveryCandidate = (
   JOIN organizations org ON org.id=ss.organization_id AND org.status='active'
   JOIN workspaces ws ON ws.id=ss.workspace_id AND ws.organization_id=ss.organization_id AND ws.status='active'`
   }
-  WHERE p.code='1688_search' AND p.status='enabled' AND p.access_mode='authenticated_browser'
+  WHERE ${native ? "o.account_id=so.account_id AND " : ""}p.code='1688_search' AND p.status='enabled' AND p.access_mode='authenticated_browser'
     ${account ? "" : "AND ss.organization_id=t.organization_id AND ss.workspace_id=t.workspace_id AND o.organization_id=ss.organization_id AND o.workspace_id=ss.workspace_id"}
     AND p.terms_review_status='approved' AND CHAR_LENGTH(p.terms_version)>0
     AND (p.terms_permanent=1 OR p.terms_expires_at>?)
@@ -50,6 +56,31 @@ const recoveryCandidate = (
 
 export const recoveredSourcingCandidateSql = recoveryCandidate(false);
 export const accountRecoveredSourcingCandidateSql = recoveryCandidate(true);
+export const nativeAccountRecoveredSourcingCandidateSql = recoveryCandidate(true, true);
+
+async function nativeRecoveryImage(db: Pick<Pool, "query">, row: RowDataPacket) {
+  const { linked, detail } = await readAutomaticPrimaryEvidence(db, {
+    opportunityId: String(row.opportunity_id),
+    accountId: String(row.account_id),
+    organizationId: "",
+    workspaceId: "",
+  });
+  // Preserve the original primary/detail proof; do not accept an arbitrary linked image.
+  if (!linked || !detail) return undefined;
+  for (const record of [linked, detail]) {
+    const payload =
+      typeof record.payload_json === "string"
+        ? JSON.parse(record.payload_json)
+        : record.payload_json;
+    const image = normalizedProductFields(payload).image_url;
+    if (
+      typeof image === "string" &&
+      /^https:\/\/(m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)\//.test(image)
+    )
+      return image;
+  }
+  return undefined;
+}
 /** Resolve each actionable primary once and reject missing images before the FIFO limit. */
 const recoveryImageCandidate = (candidateSql: string) => `SELECT o.* FROM (
   SELECT recovery.*,o.id,${selectionPrimaryAsinSql} primary_asin
@@ -77,13 +108,23 @@ type Schedule = (
 /** One PK lock and a fresh eligibility read; never lock the historical scan. */
 export async function recoverCircuitHeldSourcing(pool: Pool, schedule: Schedule, now: Date) {
   const accountMode = await hasCalculationAccountCutover(pool);
-  const candidateSql = accountMode
-    ? accountRecoveredSourcingCandidateSql
-    : recoveredSourcingCandidateSql;
-  const [candidates] = await pool.query<RowDataPacket[]>(recoveryImageCandidate(candidateSql), [
-    now,
-  ]);
-  const candidate = candidates[0];
+  const native = accountMode && (await nativeOpportunityStorage(pool));
+  const candidateSql = native
+    ? nativeAccountRecoveredSourcingCandidateSql
+    : accountMode
+      ? accountRecoveredSourcingCandidateSql
+      : recoveredSourcingCandidateSql;
+  const [candidates] = await pool.query<RowDataPacket[]>(
+    native ? candidateSql + " ORDER BY q.updated_at,ss.id" : recoveryImageCandidate(candidateSql),
+    [now],
+  );
+  let candidate: RowDataPacket | undefined;
+  for (const item of candidates) {
+    if (!native || (await nativeRecoveryImage(pool, item))) {
+      candidate = item;
+      break;
+    }
+  }
   if (!candidate) return false;
   const c = await pool.getConnection();
   try {
@@ -125,12 +166,15 @@ export async function recoverCircuitHeldSourcing(pool: Pool, schedule: Schedule,
       await c.commit();
       return false;
     }
-    const [images] = await c.query<RowDataPacket[]>(
-      `SELECT ${automaticPrimaryImageSql} image_url FROM (SELECT o.*,${selectionPrimaryAsinSql} primary_asin
+    const image = native
+      ? await nativeRecoveryImage(c, row)
+      : (
+          await c.query<RowDataPacket[]>(
+            `SELECT ${automaticPrimaryImageSql} image_url FROM (SELECT o.*,${selectionPrimaryAsinSql} primary_asin
        FROM opportunities o WHERE o.id=? AND o.organization_id=? AND o.workspace_id=? LIMIT 1) o`,
-      [row.opportunity_id, row.organization_id, row.workspace_id],
-    );
-    const image = images[0]?.image_url;
+            [row.opportunity_id, row.organization_id, row.workspace_id],
+          )
+        )[0][0]?.image_url;
     if (
       typeof image !== "string" ||
       !/^https:\/\/(m\.media-amazon\.com|images-na\.ssl-images-amazon\.com)\//.test(image)
