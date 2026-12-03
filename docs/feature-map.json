@@ -6359,7 +6359,13 @@
       ],
       "verificationRunId": "1b290819-ac45-4e21-99f0-7d84d844d25e",
       "status": "verified",
-      "statusDetail": "backend_compatibility_retained_member_ui_removed"
+      "statusDetail": "backend_compatibility_retained_member_ui_removed",
+      "promptContractRecovery": {
+        "source": "apps/worker/src/ai-analysis-worker.ts",
+        "test": "tests/unit/ai-analysis-prompt-contract.test.mjs",
+        "docs": "docs/ai-analysis-prompt-recovery.md",
+        "contract": "Clarify existing opportunity-assist-v1 nested fields and bounds in request; strict validator, evidence references, model snapshots, JSON mode, retries and timeouts unchanged; no automatic dead-letter replay or retired member UI restoration. Local and synthetic-input live provider validation only; not published."
+      }
     },
     "businessTaskCenter": {
       "module": "M05-01",
