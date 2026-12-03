@@ -50,3 +50,13 @@ python -B tests/unit/test_account_release_package.py
 无新依赖、环境变量、数据库定义、公开API或前端/Python采集字段；OpenAPI/.env.example不新增参数。新增内部CLI/包协议已同步生产/消费方与功能图。当前无需重启；未来仅经本入口、明确同版本维护/迁移/删除批准及宝塔Node控制执行，不能复制命令直接越过门禁。
 
 下一步应从干净且获准的main构建真实Node候选，并按同一候选补真实只读MySQL5.7权限/结构/EXPLAIN/容量/归属/证据预检，随后申请同版本正式放行。完整六项需求及真实来源、UI、1688人工操作、Chrome Cookie读取仍未签收。
+
+## 参数摘要必须在停机前复算
+
+正式 3061e82ab 的一次尝试因运维参数写出时对嵌套对象递归排序，改变了现有结构编译器的字节序，出现 expected 52114105 与 actual 2bc81c77 不一致。原始字段和数据未变，但不能据此改签摘要。该尝试在 fenced 握手之前以 task_cleanup_session_binding_invalid 中断，兼容日志为空，没有执行迁移或清理；原 Node 已按原门禁恢复，原失败审计和 prepared 记录保留，仅追加实际旧版 runtime_ready 事实及独立中断说明，不复用已中断的候选或审计。
+
+新增本地 `verify_task_cleanup_schema_binding`：从读回的运维参数中保留 pristine_schema 嵌套字段顺序，用现有 Node 编译器复算并匹配原 schema_sha256。错误在构建、SSH、上传、暂停之前拒绝，不重排或重签结构摘要，不改变独立批准、权限、未知提交保护和实际迁移门禁。运维参数不要使用递归 sort_keys；写出后必须重新读取并验证。
+
+正式会话子进程的 stderr 保存在 runtime/tmp 内的匿名临时描述符中，finally 关闭；只允许固定机器错误码通过 task_cleanup_child_ 返回，未知 stderr 不回显，避免把 Cookie、密钥或正文带入错误消息。没有新依赖、环境变量、CLI 开关、API 字段或数据库规则；OpenAPI 和 .env.example 不变。测试源码覆盖环境变量仅用于本地回退副本验证，不是运行配置。
+
+验证：`python -B tests/unit/test_task_cleanup_schema_admission.py`、`python -B tests/unit/test_baota_account_task_cleanup_session.py`、`python -B tests/unit/test_baota_account_task_cleanup_package.py`。真实结构 fixture 的 JSON 往返与字段排序差异、本地入口禁止提前构建/联网、匿名诊断描述符关闭及未知 stderr 不回显均单独覆盖。

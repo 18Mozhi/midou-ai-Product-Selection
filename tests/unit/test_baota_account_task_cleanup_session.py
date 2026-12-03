@@ -45,6 +45,7 @@ class TaskCleanupSessionTest(unittest.TestCase):
             entry.parent.mkdir(parents=True)
             entry.write_bytes(b"immutable module")
             (root / "backend/node_modules").mkdir(parents=True)
+            (root / "runtime/tmp").mkdir(parents=True)
             (root / "config/release.env").write_bytes(b"public fixture release")
             manifest = {"build_sha": "a" * 40, "files": {"backend/scripts/serve-task-cleanup-node-only.mjs": hashlib.sha256(entry.read_bytes()).hexdigest()}}
             (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")

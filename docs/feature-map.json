@@ -10763,5 +10763,18 @@
     "docs": ["docs/runbooks/opportunity-score-lease-clock.md"],
     "releaseCommand": "python -B scripts/deploy-account-baota.py --opportunity-score-clock-only",
     "contract": "Fresh Date lease comparisons use the same mysql2 clock basis as claim; preserve owner/attempt/expiry guards; one Worker module and Node restart only; no timezone/concurrency/DB changes or replay; full collection release gate remains strict."
+  },
+  "taskCleanupSchemaAdmission": {
+    "sourceFiles": [
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-account-release-coordinator.py"
+    ],
+    "testFiles": [
+      "tests/unit/test_task_cleanup_schema_admission.py",
+      "tests/unit/test_baota_account_task_cleanup_package.py",
+      "tests/unit/test_baota_account_task_cleanup_session.py"
+    ],
+    "docs": ["docs/runbooks/task-cleanup-node-package.md"],
+    "contract": "Recompile read-back pristine_schema with the unchanged Node compiler before package build, SSH, upload or pause; preserve nested ordering and pinned digest. Child EOF relays only bounded machine error codes through an anonymous runtime/tmp descriptor, closed in finally. No action from loaded content, authorization waiver, DB mutation/replay, service/concurrency/Python/1688 changes, new flags or dependencies."
   }
 }

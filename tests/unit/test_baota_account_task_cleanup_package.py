@@ -149,7 +149,8 @@ class TaskCleanupNodePackageTest(unittest.TestCase):
                 deploy = {"HOST": "192.168.1.220", "PROJECT_ROOT": "/www/wwwroot/ai选品",
                     "CREDENTIAL_TARGET": "ssh@192.168.1.220:22/root", "PANEL_PYTHON": "/panel/python",
                     "remote_python": remote, "production_identity_source": lambda: "identity",
-                    "verify_production_sha_history": lambda *a: None, "verify_public": health}
+                    "verify_production_sha_history": lambda *a: None, "verify_public": health,
+                    "local_node_executable": lambda: "node"}
                 def load(path):
                     if str(path).endswith("account-release-package.py"): return {"build_node_only_archive": build, "MIGRATION": PACKAGE["MIGRATION"]}
                     if str(path).endswith("baota-account-release-coordinator.py"): return COORD
@@ -157,15 +158,16 @@ class TaskCleanupNodePackageTest(unittest.TestCase):
                     return deploy
                 fn = LOCAL["execute_task_cleanup"]
                 with patch.object(fn.__globals__["runpy"], "run_path", side_effect=load), patch.dict(fn.__globals__,
-                        project_ssh=ssh, transfer_exclusive=lambda *a: events.append("upload"), remote_source=lambda *a: "fixed fixture coordinator"):
+                        project_ssh=ssh, transfer_exclusive=lambda *a: events.append("upload"), remote_source=lambda *a: "fixed fixture coordinator",
+                        verify_task_cleanup_schema_binding=lambda *a: events.append("schema_gate")):
                     if healthy:
                         result = fn(root, old, PLAN, path, SHA(path.read_bytes()), "e" * 64)
                         self.assertTrue(result["status"])
-                        self.assertEqual(events, ["local_build", "old_health", "upload", "coordinator", "new_health"])
+                        self.assertEqual(events, ["schema_gate", "local_build", "old_health", "upload", "coordinator", "new_health"])
                     else:
                         with self.assertRaisesRegex(RuntimeError, "fixture_runtime_degraded"):
                             fn(root, old, PLAN, path, SHA(path.read_bytes()), "e" * 64)
-                        self.assertEqual(events, ["local_build", "old_health"])
+                        self.assertEqual(events, ["schema_gate", "local_build", "old_health"])
 
     def test_real_producer_emits_scoped_manifest_and_reopens_node_only_bytes(self):
         with tempfile.TemporaryDirectory(prefix="scoutops-node-packet-") as d:

@@ -9,6 +9,7 @@ import pathlib
 import re
 import select
 import subprocess
+import tempfile
 
 ROOT = pathlib.Path("/www/wwwroot/ai选品")
 NODE = "/www/server/nodejs/v20.19.6/bin/node"
@@ -282,9 +283,25 @@ class CutoverProcess:
 class TaskCleanupProcess(CutoverProcess):
     kind = "task_cleanup_node_only"
 
-    def __init__(self, process, identity):
+    def __init__(self, process, identity, stderr_log=None):
         super().__init__(process, None)
         self.identity = json.loads(json.dumps(identity))
+        self.stderr_log = stderr_log
+
+    def receive(self, expected, timeout):
+        try:
+            return super().receive(expected, timeout)
+        except RuntimeError as error:
+            if str(error) == "account_release_database_session_lost" and self.stderr_log is not None:
+                try:
+                    self.stderr_log.seek(0)
+                    lines = self.stderr_log.read(4096).decode("utf-8", "replace").strip().splitlines()
+                except (OSError, ValueError):
+                    lines = []
+                if lines and len(lines[-1]) <= 200 and re.fullmatch(
+                        r"(?:(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|cleanup_|account_release_)[a-z0-9_]+|ER_[A-Z0-9_]+|ERR_[A-Z0-9_]+)", lines[-1]):
+                    raise RuntimeError("task_cleanup_child_" + lines[-1]) from error
+            raise
 
     def task_cleanup_fence(self, identity):
         if identity != self.identity:
@@ -694,10 +711,12 @@ try {
                 raise RuntimeError("task_cleanup_session_dependency_link_changed")
             modules.unlink()
         process = None
+        stderr_log = None
         try:
+            stderr_log = tempfile.TemporaryFile(dir=str(ROOT / "runtime/tmp"))
             process = subprocess.Popen([NODE, "--env-file=" + str(ROOT / "config/product_scout.env"),
                 str(entry), *cli], cwd=str(backend), stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                stdout=subprocess.PIPE, stderr=stderr_log)
             binding = {"pristineSchema": pristine_schema, "expectedSchemaSha256": schema_sha,
                 "identity": boundary.identity, "pythonHashes": boundary.hashes,
                 "accountPlanSha": self.plan, "sealedRecords": self.sealed_records}
@@ -707,7 +726,7 @@ try {
                     releaseBeforeSha256=approved["releaseBeforeSha256"])
             process.stdin.write((json.dumps(binding) + "\n").encode())
             process.stdin.flush()
-            session = TaskCleanupProcess(process, boundary.identity)
+            session = TaskCleanupProcess(process, boundary.identity, stderr_log)
             # Complete historical/native ownership scan, not just lock acquisition.
             # EOF fails closed; the approved window is rechecked by the fence.
             session.receive("fenced", None)
@@ -720,18 +739,22 @@ try {
                 raise RuntimeError("task_cleanup_session_exit_failed")
             self.task_cleanup_database_released = True
         finally:
-            if process is not None:
-                process.stdin.close()
-                if process.poll() is None:
-                    process.terminate()
-                    try:
-                        process.wait(timeout=15)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
-                        process.wait()
-                process.stdout.close()
-            if modules_linked:
-                unlink_owned_modules()
+            try:
+                if process is not None:
+                    process.stdin.close()
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=15)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                    process.stdout.close()
+                if modules_linked:
+                    unlink_owned_modules()
+            finally:
+                if stderr_log is not None:
+                    stderr_log.close()
 
     def complete_task_cleanup_node_identity(self, database, installed, original_release_sha):
         boundary = getattr(self, "task_cleanup_boundary", None)

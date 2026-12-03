@@ -254,6 +254,18 @@ def assert_task_cleanup_module_delta(operation, manifest, observed):
         raise RuntimeError("task_cleanup_exact_module_delta_required")
 
 
+def verify_task_cleanup_schema_binding(repo, node, operation):
+    import subprocess
+    # Preserve nested field order: this is the existing compiler's pinned digest,
+    # not a newly normalized/re-signed schema or an authorization decision.
+    source = "import fs from 'node:fs';import {buildTaskProvenancePlan} from './scripts/lib/collection-task-provenance-plan.mjs';process.stdout.write(buildTaskProvenancePlan(JSON.parse(fs.readFileSync(0,'utf8'))).schema_sha256);"
+    result = subprocess.run([str(node), "--input-type=module", "-e", source], cwd=repo,
+        input=json.dumps(operation["pristine_schema"], ensure_ascii=False, separators=(",", ":")),
+        capture_output=True, text=True, encoding="utf-8", timeout=30)
+    if result.returncode or result.stdout.strip() != operation["schema_sha256"]:
+        raise RuntimeError("task_cleanup_operation_schema_binding_invalid")
+
+
 def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha):
     # Explicit entry only. Operation JSON supplies parameters, never an action,
     # host, executable path, authorization policy or service selector.
@@ -273,6 +285,7 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
     if (deploy["HOST"] != "192.168.1.220" or deploy["PROJECT_ROOT"] != "/www/wwwroot/ai选品" or
             deploy["CREDENTIAL_TARGET"] != "ssh@192.168.1.220:22/root"):
         raise RuntimeError("task_cleanup_fixed_host_required")
+    verify_task_cleanup_schema_binding(repo, deploy["local_node_executable"](), operation)
     with tempfile.TemporaryDirectory(prefix="scoutops-node-cleanup-package-") as temporary:
         archive = pathlib.Path(temporary) / "node-runtime.tar.gz"
         artifact = package["build_node_only_archive"](repo, plan, archive)
