@@ -37,6 +37,20 @@ class ScoreClockRelease(unittest.TestCase):
         bad = copy.deepcopy(current); bad["queues"][0]["last_result_error_code"] = "intelligence_model_unavailable"
         with self.assertRaises(RuntimeError): mod["guard_admission"](bad, self.health(), NOW+timedelta(seconds=120), baseline)
 
+    def test_restarted_pause_requires_zero_errors_and_strict_after_resume(self):
+        current = self.fixture(); current.update(active_runs=0, failed_total=0, timed_out_total=0, backpressure=True)
+        current["queues"][0].update(active_runs=0, last_result_error_code=None, last_failed_at=None)
+        mod["guard_drained_restart"](current, self.health(), NOW)
+        for key, value in [("active_runs", 1), ("failed_total", 1), ("backpressure", False)]:
+            bad = copy.deepcopy(current); bad[key] = value
+            with self.assertRaises(RuntimeError): mod["guard_drained_restart"](bad, self.health(), NOW)
+        bad = copy.deepcopy(current); bad["queues"][0]["last_result_error_code"] = "opportunity_score_lease_lost"
+        with self.assertRaises(RuntimeError): mod["guard_drained_restart"](bad, self.health(), NOW)
+        import inspect
+        source = inspect.getsource(mod["run_remote"])
+        self.assertLess(source.index("guard_drained_restart("), source.index("drain.resume_owned()"))
+        self.assertLess(source.index("drain.resume_owned()"), source.index('ai["control_health"]'))
+
     def test_remote_loader_roundtrip_and_command_bound(self):
         contents = {n: (ROOT / "scripts" / f).read_text(encoding="utf-8") for n, f in {
             "clock": "baota-score-clock-release.py", "ai": "baota-admin-ai-release.py",
@@ -86,7 +100,7 @@ class ScoreClockRelease(unittest.TestCase):
     def test_reuses_exact_installer_and_four_zero_not_new_controls(self):
         import inspect
         s = inspect.getsource(mod["run_remote"])
-        for token in ("drain.pause()", "drain.drain()", "drain.verify_final()", 'trend["install"]', "drain.verify_active(BASE)", 'health.get("status") != "available"', "backend_inventory", "python_identity"):
+        for token in ("drain.pause()", "drain.drain()", "drain.verify_final()", 'trend["install"]', "drain.verify_active(BASE)", 'health.get("status") == "available"', "backend_inventory", "python_identity"):
             self.assertIn(token, s)
         for token in ("UPDATE ", "DELETE FROM", "SET time_zone", "replay", "copyfile", "systemctl"):
             if token == "replay": continue

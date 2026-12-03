@@ -62,6 +62,18 @@ def guard_admission(snapshot, health, now=None, paused_baseline=None):
     return health
 
 
+def guard_drained_restart(snapshot, health, now=None):
+    now = now or datetime.now(timezone.utc)
+    age = (now - datetime.fromisoformat(snapshot["observed_at"].replace("Z", "+00:00"))).total_seconds()
+    if (not 0 <= age <= 20 or snapshot.get("status") != "running" or snapshot.get("active_runs") != 0
+            or any(snapshot.get(k) != 0 for k in ("failed_total", "timed_out_total", "failed_last_minute", "suspected_stuck_runs", "snapshot_publish_failed_total"))
+            or not snapshot.get("queues") or any(q.get("active_runs") != 0 or q.get("last_result_error_code") or q.get("last_failed_at") or q.get("circuit_state") != "closed" for q in snapshot["queues"])
+            or health.get("services") != {"api": "available", "worker": "available"}
+            or health.get("status") not in ("available", "degraded")
+            or (health.get("status") == "degraded" and snapshot.get("backpressure") is not True)):
+        raise RuntimeError("score_clock_restarted_boundary_invalid")
+
+
 def prepare(root, package, read_file, ai):
     if set(package["files"]) != {MODULE} or ai["backend_inventory"](root) != package["backend_before"]:
         raise RuntimeError("score_clock_backend_manifest_drift")
@@ -113,9 +125,24 @@ def run_remote(upload, digest, modules):
         if ai["backend_inventory"](root) != expected or ai["python_identity"](root) != package["python_before"]:
             raise RuntimeError("score_clock_post_install_drift")
         drain.verify_active(BASE)
-        health = ai["control_health"](root, BASE)
-        if health.get("status") != "available": raise RuntimeError("score_clock_strict_post_health_failed")
+        # A held claim pause itself accumulates due-queue backpressure. Prove the
+        # fresh, zero-error new Worker first; strict availability follows resume.
+        drain.drain(); drain.verify_final()
+        claim = drain.claim_action("status")
+        if not claim["paused"] or claim["maintenanceId"] != drain.owner:
+            raise RuntimeError("score_clock_post_restart_pause_changed")
+        with urllib.request.urlopen("https://midouai.medouai.com/api/v1/health/available", timeout=10) as response:
+            held_health = json.load(response)["data"]
+        guard_drained_restart(json.loads((root / "runtime/worker-scheduler.json").read_bytes()), held_health)
         drain.resume_owned()
+        import time
+        for attempt in range(30):
+            try:
+                health = ai["control_health"](root, BASE)
+                if health.get("status") == "available": break
+            except RuntimeError: pass
+            time.sleep(2)
+        else: raise RuntimeError("score_clock_strict_post_health_failed")
         if sha((root / "frontend/index.html").read_bytes()) != package["index_before"] or sha((root / "config/release.env").read_bytes()) != package["release_before"]:
             raise RuntimeError("score_clock_protected_files_changed")
         receipt = {"status": True, "scope": "opportunity_scoring_clock_one_worker_module", "source_sha": package["source"], "runtime_base": BASE,
