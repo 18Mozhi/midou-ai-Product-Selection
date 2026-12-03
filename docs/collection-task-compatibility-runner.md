@@ -55,3 +55,17 @@ MySQL 5.7 的同一 ALTER 内 DROP/ADD FOREIGN KEY 需要 INPLACE，但开启 fo
 本轮通过 SFTP 只读双读实际073兼容日志，SHA保持 d3bb3f5516404c29508cd5f294ce9f1aa3eb79aa4f366fa860c46c0f0499973d；原073源码编译的70条语句与日志 forward SHA逐条绑定。目录来自2026-12-03 15:20 UTC的封存只读采样，不是最新正式结构。初始目录候选仅剔除唯一已确认新增的历史列；原第0、1步目录回执均精确匹配。结果为 verified_steps=2、uncertain_step=2，未知步骤前后目录均吻合，执行状态仍未知。没有把原始日志另存为本地备份，也没有连接业务数据库或修改远端文件。
 
 新增 `node --test tests/unit/task-compatibility-reconciliation.test.mjs` 覆盖上述绑定、异常拒绝和不可变性。合成测试及实际日志的离线对照不能替代新维护边界、当前完整保全、原账本与业务归属重验，亦不能解决已恢复旧版后数据持续变化的问题。真正有审计的重基准/续跑执行器仍待开发和单独放行，原日志不改写、不截断，完整发布继续暂缓。没有新增生产环境变量、配置、公开API/路由、前端/Python输入或依赖，OpenAPI与env.example无需变化。
+
+## 中断后的新审计链提案（仍无执行入口）
+
+`proposeTaskCompatibilityRebase` 只生成离线提案，不创建审计文件、不执行 SQL、不接入正式协调器。仅支持已核实的本项目原70步日志：verified_steps=2、unknown index=2，且未知步骤前后目录完全等价。它重新调用只读对账，绑定新96步计划 SHA；精确限制 automatic_source_schedules 的历史列和外键前缀，不接受其他中断情形。
+
+新旧 ALTER 子句集合必须完全相同，所有回填/触发器等非 ALTER 语句及顺序必须逐字节相同；原70步、新96步，以及从封存现有结构开始的剩余91步，必须得到同一最终目录 SHA。允许描述新计划 index0..4 的“已核实结构采纳候选”，绝不声称这些语句已执行，更不把原未知index2改为成功。新旧日志不能混用，也不能按新计划覆盖旧日志。
+
+输出只含摘要、候选索引和必须重新满足的门禁，不返回 SQL 或保全载荷。当前执行、当前数据匹配、保全、续跑和清理标志始终为 false，调用方传入 authorized/fresh 等字段也不能改变。未来至少需要：新的具体批准、同连接真实停写 fence、当前完整归属、当前完整表定义、全量数据/证据文件保全、历史编号逐字节匹配，以及关联旧日志 SHA 的新追加式审计。编号匹配必须检查当前 automatic_source_schedules 的 last_task_id 与 historical_last_task_id 的 BINARY 空值安全相等；非零差异拒绝采纳，不自动重填或覆盖历史列。
+
+本轮对真实旧日志和封存目录的离线提案得到候选5步、剩余91步，最终目录摘要6622b26ebbb08e0c6284dcfe0a51d29451696bcbb043ce4f460674a46f72865c与原计划一致；原未知执行仍是unknown。目录依然为旧封存采样，不能证明当前结构、数据或业务链已保全。没有正式数据库查询、迁移、清理或服务操作，仅只读SFTP日志。
+
+验证：`node --test tests/unit/task-compatibility-rebase-proposal.test.mjs`，覆盖原073语句摘要绑定、新计划摘要、DDL/回填/触发器变动拒绝、未知DML拒绝、非法执行声明不生效、输入不可变与不输出 SQL。既有兼容、保全、清理及授权会话回归仍必须通过。无新 CLI、生产环境变量、API、前端/Python输入、依赖、数据库结构；OpenAPI与env.example不变，本轮无需重启。真正的新审计续跑执行器尚待确认上述规则后开发，正式发布继续暂缓，不能用这个提案替代执行或完整六项验收。
+
+注意：目录推演只覆盖现有 columns/fks/triggers/indexes/engines 字段，未包含列默认值、FK UPDATE_RULE 等完整定义；提案显式标注此范围，current_table_definition_verified 恒为 false。未来采纳前还必须只读核对完整表定义（含默认值、更新规则及表选项），不能以现有目录摘要替代。

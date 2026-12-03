@@ -201,6 +201,135 @@ export function reconcileTaskCompatibilityJournal({
   };
 }
 
+/** Describe a possible NEW audited run, never claim or execute the old unknown step. */
+export function proposeTaskCompatibilityRebase({
+  reconciliationInput,
+  replacementStatements,
+  expectedReplacementForwardSha256,
+}) {
+  const reject = (condition, suffix) =>
+    fail(condition, "task_compatibility_rebase_proposal_" + suffix);
+  const diagnosis = reconcileTaskCompatibilityJournal(reconciliationInput);
+  const original = reconciliationInput.originalStatements;
+  reject(
+    original.length !== 70 ||
+      diagnosis.verified_steps !== 2 ||
+      diagnosis.uncertain_step !== 2 ||
+      diagnosis.uncertain_execution !== "unknown" ||
+      !same(diagnosis.metadata_matches, ["after_verified_prefix", "after_uncertain_statement"]),
+    "unsupported_interruption",
+  );
+  reject(
+    !Array.isArray(replacementStatements) ||
+      replacementStatements.length !== 96 ||
+      replacementStatements.some(
+        (sql) => typeof sql !== "string" || !sql.trim() || sql.length > 65536,
+      ) ||
+      !/^[a-f0-9]{64}$/.test(expectedReplacementForwardSha256 ?? "") ||
+      hash(replacementStatements) !== expectedReplacementForwardSha256,
+    "replacement_binding_invalid",
+  );
+  const prefix = "ALTER TABLE `automatic_source_schedules` ";
+  const expected = [
+    prefix +
+      "ADD COLUMN `historical_last_task_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_general_ci NULL;",
+    "UPDATE `automatic_source_schedules` SET `historical_last_task_id`=`last_task_id`;",
+    prefix + "DROP FOREIGN KEY `fk_automatic_source_schedule_task`;",
+    prefix +
+      "MODIFY COLUMN `last_task_id` CHAR(36) CHARACTER SET ascii COLLATE ascii_general_ci NULL;",
+    prefix +
+      "ADD CONSTRAINT `fk_automatic_source_schedule_task` FOREIGN KEY (`last_task_id`) REFERENCES `collection_tasks` (`id`) ON DELETE SET NULL;",
+  ];
+  const oldAlter =
+    prefix +
+    expected
+      .slice(2)
+      .map((sql) => sql.slice(prefix.length, -1))
+      .join(", ") +
+    ";";
+  reject(
+    !same(replacementStatements.slice(0, 5), expected) ||
+      !same(original.slice(0, 3), [expected[0], expected[1], oldAlter]),
+    "known_prefix_required",
+  );
+  const effects = (statements) => {
+    const alterations = [],
+      other = [];
+    for (const sql of statements) {
+      const match = /^ALTER TABLE `([^`]+)` ([\s\S]+);$/.exec(sql);
+      if (match) {
+        alterations.push(...clauses(match[2]).map((clause) => JSON.stringify([match[1], clause])));
+      } else other.push(sql);
+    }
+    return { alterations: alterations.sort(), other };
+  };
+  reject(!same(effects(original), effects(replacementStatements)), "plan_effects_changed");
+  const ordered = (value) =>
+    Object.fromEntries(
+      ["columns", "fks", "triggers", "indexes", "engines"].map((key) => [
+        key,
+        structuredClone(value[key]),
+      ]),
+    );
+  const initial = ordered(reconciliationInput.initialCatalog);
+  const observed = ordered(reconciliationInput.observedCatalog);
+  reject(
+    initial.triggers.some((row) => row.table === "automatic_source_schedules") ||
+      initial.columns.some(
+        (row) => row.table === "automatic_source_schedules" && (row.extra || row.generation),
+      ),
+    "prefix_column_or_trigger_effects",
+  );
+  const projected = (state, statements) => statements.reduce(advance, state);
+  const metadataHash = (state) => hash(normalized(state));
+  const final = metadataHash(projected(initial, original));
+  reject(
+    metadataHash(projected(initial, replacementStatements.slice(0, 5))) !==
+      metadataHash(observed) ||
+      metadataHash(projected(initial, replacementStatements)) !== final ||
+      metadataHash(projected(observed, replacementStatements.slice(5))) !== final,
+    "metadata_projection_changed",
+  );
+  // This predicate is a FUTURE same-connection read gate, not a claim that rows match now.
+  const lineagePredicate =
+    "SELECT COUNT(*) mismatches FROM automatic_source_schedules " +
+    "WHERE NOT (CAST(last_task_id AS BINARY) <=> CAST(historical_last_task_id AS BINARY))";
+  return {
+    status: "offline_rebase_proposal_only",
+    original_journal_sha256: diagnosis.original_journal_sha256,
+    original_forward_sha256: diagnosis.original_forward_sha256,
+    original_uncertain_step: diagnosis.uncertain_step,
+    original_uncertain_execution: "unknown",
+    replacement_forward_sha256: expectedReplacementForwardSha256,
+    replacement_statement_count: replacementStatements.length,
+    adoption_mode: "observed_state_candidate_not_execution_receipt",
+    adoption_candidate_indices: [0, 1, 2, 3, 4],
+    remaining_start_index: 5,
+    remaining_statement_count: replacementStatements.length - 5,
+    remaining_statements_sha256: hash(replacementStatements.slice(5)),
+    final_catalog_equivalent: true,
+    catalog_equivalence_scope: "tracked_columns_fks_triggers_indexes_engines_only",
+    final_catalog_sha256: final,
+    required_history_predicate_sha256: hash(lineagePredicate),
+    required_gates: [
+      "new_specific_authorization",
+      "same_connection_stopped_writer_fence",
+      "current_full_ownership",
+      "current_full_table_definition",
+      "current_full_data_and_file_preservation",
+      "current_byte_exact_history_match",
+      "new_append_only_audit_link",
+    ],
+    requires_new_approval: true,
+    current_table_definition_verified: false,
+    current_data_match_verified: false,
+    preservation_verified: false,
+    execution_enabled: false,
+    can_resume: false,
+    can_purge: false,
+  };
+}
+
 // Exclusive creation only; never truncates or reuses a prior run. Payloads are
 // operation hashes, schema checks and preservation digests, not rows or secrets.
 export async function createTaskCompatibilityJournal(path) {

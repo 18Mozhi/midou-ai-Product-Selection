@@ -10611,7 +10611,8 @@
       "tests/unit/task-compatibility-runner.test.mjs",
       "tests/unit/task-cleanup-preservation.test.mjs",
       "tests/unit/task-provenance-mysql57-fk-plan.test.mjs",
-      "tests/unit/task-compatibility-reconciliation.test.mjs"
+      "tests/unit/task-compatibility-reconciliation.test.mjs",
+      "tests/unit/task-compatibility-rebase-proposal.test.mjs"
     ],
     "docs": ["docs/collection-task-compatibility-runner.md"],
     "contract": "Local internal locally compiled96-statement MySQL5.7 separated-FK compatibility runner,verify default,no external SQL or runtime/CLI registration.Requires original source/schema pin,real stopped-writer coordinator and existing lock/native25/disabled drained intake;fresh original metadata and TRIGGER visibility,all metadata transitions compiled before DDL,original before/after DB/file hashes.Exclusive0600 JSONL append/fsync/readback logs started/verified;executeMigrationStatement retries disabled;every step exact live metadata readback.No auto replay partial/completed runs,no DDL rollback claim,no automatic purge.Candidatev6 false/empty and production untouched.RealMySQL5.7/catalog normalization/permission/lock/capacity and Node-only coordinator acceptance still pending;no Python/1688/AI/concurrency/source recovery/dead-letter replay. Mixed DROP/ADD FK ALTER rejected during precompilation before preservation/DDL. Guarded inverse81 statements,original rules restored before history-column drop;old70-step interrupted journals never reused or reset. Offline restriction model is not production MySQL acceptance.",
@@ -10620,6 +10621,12 @@
       "contract": "Pure offline strict original journal/plan/catalog SHA and contiguous receipt checks. Metadata equivalence never resolves unknown DDL/DML execution. Always can_resume=false,can_purge=false,preservation_verified=false. No CLI,runtime registration,DB/files/services mutation or raw payload return.8MiB diagnostic inputs,1000 statements maximum.",
       "test": "tests/unit/task-compatibility-reconciliation.test.mjs",
       "productionAcceptance": "Fresh read-only SFTP original073 journal with retained20261203T152000Z catalog only; verified2,uncertain2,matching before/after but execution unknown. Not current preservation or authorization."
+    },
+    "offlineRebaseProposal": {
+      "function": "proposeTaskCompatibilityRebase",
+      "contract": "Specific original70 verified2/uncertain2 catalog-equivalent case only;replacement96 SHA,identical ALTER clauses/exact ordered non-ALTER bytes,three-way final catalog equality.5 observed-state candidates and remaining91 hashes,never executed-step claims or SQL output.Original unknown/journal unchanged.All execution/data/preservation/resume/purge flags false;new authorization,fresh stopped-writer ownership/full preservation,BINARY lineage and linked new append-only audit required. Catalog equality limited to existing tracked fields,not defaults/FK UPDATE_RULE/full definition;current_full_table_definition gate required and verified flag always false.",
+      "test": "tests/unit/task-compatibility-rebase-proposal.test.mjs",
+      "runtime": "Not an executor or CLI;no production registration or mutation;actual continuation implementation and authorization still pending."
     }
   },
   "taskCleanupNodeOnlyWriterBoundary20261201": {
