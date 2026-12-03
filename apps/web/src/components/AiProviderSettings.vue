@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ApiClientError, createApiClient } from "../api-client";
+import AppIcon from "./AppIcon.vue";
 const props = defineProps<{ apiBaseUrl: string; embedded?: boolean }>();
 const request = createApiClient(props.apiBaseUrl || "/api/v1");
 interface Settings {
@@ -33,6 +34,7 @@ const configurations = ref<ConfigurationList>({
   activeConfigurationId: null,
   configurations: [],
 });
+const configurationNameInput = ref<HTMLInputElement | null>(null);
 const editingId = ref(""),
   configurationName = ref("");
 const current = ref<Settings | null>(null),
@@ -325,6 +327,7 @@ function editConfiguration(entry?: ModelConfiguration) {
   manualModel.value = false;
   busy.value = false;
   if (entry) scheduleModels();
+  void nextTick(() => configurationNameInput.value?.focus());
 }
 async function useConfiguration(entry: ModelConfiguration) {
   if (!current.value || busy.value || modelsLoading.value || uncertain.value || entry.active)
@@ -376,339 +379,1018 @@ onMounted(load);
 
 <template>
   <section class="ai-provider-settings" :aria-busy="busy">
-    <header>
-      <div v-if="!embedded">
+    <header v-if="!embedded" class="ai-toolbar">
+      <div>
         <h2>AI 服务配置</h2>
-        <p>更换供应商、接口和模型。仅支持 OpenAI 兼容接口，不会启动或管理模型服务。</p>
+        <p>管理供应商与模型，保存后按需一键切换。</p>
       </div>
-      <button type="button" :disabled="busy || modelsLoading" @click="load">重新读取配置</button>
-    </header>
-    <p v-if="current">
-      当前：{{ current.provider }} · {{ current.model }} ·
-      {{ current.source === "environment" ? "环境配置" : "管理员配置" }} · 密钥{{
-        current.keyConfigured ? "已配置（不回显）" : "未配置"
-      }}
-    </p>
-    <section v-if="current" aria-label="已保存的模型配置">
-      <h3>我的模型配置</h3>
-      <p>每套配置独立保存供应商、接口、密钥和模型。点击“使用此配置”直接切换，只有一套正在使用。</p>
       <button
+        class="ai-button ai-button-quiet"
         type="button"
-        :disabled="busy || modelsLoading || uncertain"
-        @click="editConfiguration()"
+        :disabled="busy || modelsLoading"
+        @click="load"
       >
-        新增模型配置
+        <AppIcon name="refresh" :size="16" />重新读取配置
       </button>
-      <p v-if="!configurations.configurations.length">还没有保存的配置，请在下方填写后保存。</p>
-      <ul class="ai-model-configurations">
-        <li v-for="entry in configurations.configurations" :key="entry.id" :aria-label="entry.name">
-          <h4>{{ entry.name }} <span v-if="entry.active">正在使用</span></h4>
-          <p>{{ entry.provider }} · {{ entry.model }}</p>
-          <p>
-            {{ entry.baseUrl }} · 密钥{{ entry.keyConfigured ? "已配置（不回显）" : "无需密钥" }}
-          </p>
+    </header>
+    <section v-if="current" class="ai-current" aria-label="当前运行配置">
+      <div class="ai-current-icon"><AppIcon name="settings" :size="22" /></div>
+      <div class="ai-current-content">
+        <p class="ai-eyebrow">当前使用的模型</p>
+        <h3>{{ current.model }}</h3>
+        <p>
+          {{ current.provider
+          }}<span class="ai-source-label">{{
+            current.source === "environment" ? "环境默认" : "管理员配置"
+          }}</span>
+        </p>
+      </div>
+      <div class="ai-current-note">
+        <button
+          v-if="embedded"
+          class="ai-button ai-button-quiet"
+          type="button"
+          :disabled="busy || modelsLoading"
+          @click="load"
+        >
+          <AppIcon name="refresh" :size="16" />重新读取配置</button
+        ><small>仅对新任务生效，无需重启服务。</small>
+      </div>
+    </section>
+    <div v-if="current" class="ai-config-layout">
+      <section class="ai-library ai-panel" aria-label="已保存的模型配置">
+        <div class="ai-panel-heading">
+          <div>
+            <p class="ai-eyebrow">配置库 · {{ configurations.configurations.length }} 套</p>
+            <h3>我的模型配置</h3>
+          </div>
           <button
-            type="button"
-            :disabled="busy || modelsLoading || uncertain || entry.active"
-            @click="useConfiguration(entry)"
-          >
-            {{ entry.active ? "正在使用" : "使用此配置" }}
-          </button>
-          <button
+            class="ai-button ai-button-quiet ai-add"
             type="button"
             :disabled="busy || modelsLoading || uncertain"
-            @click="editConfiguration(entry)"
+            @click="editConfiguration()"
           >
-            编辑配置
+            <AppIcon name="plus" :size="16" />新增模型配置
           </button>
-        </li>
-      </ul>
-    </section>
-    <form v-if="current" @submit.prevent="save">
-      <fieldset :disabled="busy || uncertain">
-        <legend>{{ editingId ? "编辑模型配置" : "新增模型配置" }}</legend>
-        <label
-          >配置名称<input
-            v-model="configurationName"
-            required
-            maxlength="160"
-            placeholder="例如：日常分析、备用模型"
-        /></label>
-        <div class="ai-provider-grid">
-          <label
-            >供应商名称<input
-              v-model="form.provider"
-              required
-              maxlength="80"
-              placeholder="填写实际供应商名称"
-          /></label>
-          <label
-            >要使用的模型<select
-              v-if="!manualModel"
-              v-model="form.model"
-              aria-label="模型 ID"
-              :disabled="modelsLoading"
-              required
-            >
-              <option disabled value="">
-                {{ modelsLoading ? "正在加载当前接口的模型…" : "请选择要使用的模型" }}
-              </option>
-              <option
-                v-if="
-                  sameEndpoint() &&
-                  draftBaseline?.model &&
-                  !models.some((model) => model.id === draftBaseline!.model)
-                "
-                :value="draftBaseline!.model"
+        </div>
+        <p class="ai-library-description">选择已保存的配置，点击“使用”即可切换。</p>
+        <div v-if="!configurations.configurations.length" class="ai-library-empty">
+          <span class="ai-empty-icon"><AppIcon name="settings" :size="25" /></span>
+          <h4>还没有模型配置</h4>
+          <p>填写配置并保存，即可在这里一键切换。</p>
+          <small>每套独立保存供应商、地址、密钥和模型。</small>
+        </div>
+        <ul v-else class="ai-model-configurations">
+          <li
+            v-for="entry in configurations.configurations"
+            :key="entry.id"
+            :aria-label="entry.name"
+            :class="{ 'is-active': entry.active, 'is-editing': editingId === entry.id }"
+          >
+            <div class="ai-config-card-heading">
+              <h4>{{ entry.name }}</h4>
+              <span v-if="entry.active" class="ai-badge"
+                ><AppIcon name="check" :size="13" />正在使用</span
+              ><span v-else-if="editingId === entry.id" class="ai-editing-label">编辑中</span>
+            </div>
+            <dl class="ai-config-facts">
+              <div>
+                <dt>供应商</dt>
+                <dd>{{ entry.provider }}</dd>
+              </div>
+              <div>
+                <dt>模型</dt>
+                <dd :title="entry.model">{{ entry.model }}</dd>
+              </div>
+            </dl>
+            <p class="ai-config-address" :title="entry.baseUrl">{{ entry.baseUrl }}</p>
+            <p class="ai-key-state">
+              <AppIcon name="key" :size="14" />{{
+                entry.keyConfigured ? "密钥已配置 · 不回显" : "无需密钥"
+              }}
+            </p>
+            <div class="ai-card-actions">
+              <button
+                class="ai-button"
+                :class="entry.active ? 'ai-button-active' : 'ai-button-primary'"
+                type="button"
+                :disabled="busy || modelsLoading || uncertain || entry.active"
+                @click="useConfiguration(entry)"
               >
-                {{ draftBaseline?.model }}（已保存的模型，列表尚未加载）
-              </option>
-              <option v-for="model in models" :key="model.id" :value="model.id">
-                {{ model.id }}
-              </option></select
-            ><input
-              v-else
-              v-model="form.model"
-              aria-label="模型 ID"
-              required
-              maxlength="160"
-              placeholder="填写供应商提供的模型 ID"
-          /></label>
-          <label class="ai-provider-wide"
-            >API 基础地址<input
-              v-model="form.baseUrl"
-              required
-              type="url"
-              maxlength="500"
-              placeholder="填写供应商提供的 OpenAI 兼容 API 基础地址"
-            /><small
-              >不要填写 /chat/completions；公网地址必须使用
-              HTTPS，禁止本机和云元数据地址。更换地址后请重新确认下方处理范围。</small
-            ></label
-          >
-          <label
-            >API 密钥<input
-              v-model="form.apiKey"
-              aria-label="API 密钥"
-              type="password"
-              autocomplete="new-password"
-              maxlength="4096"
-              :disabled="form.clearApiKey"
-              :placeholder="editingId ? '留空保留本配置密钥' : '填写本配置密钥'"
-            /><small>更换接口地址必须重新填写密钥，或明确选择无需密钥。</small></label
-          >
-          <label
-            >请求超时（毫秒）<input
-              v-model.number="form.timeoutMs"
-              type="number"
-              min="1000"
-              max="300000"
-              step="1000"
-              required
-            /><small>不会修改并发或重试次数；仍受各任务原有租约上限约束。</small></label
-          >
+                <AppIcon :name="entry.active ? 'check' : 'arrow-right'" :size="16" />{{
+                  entry.active ? "正在使用" : "使用此配置"
+                }}</button
+              ><button
+                class="ai-button ai-button-quiet"
+                type="button"
+                :disabled="busy || modelsLoading || uncertain"
+                @click="editConfiguration(entry)"
+              >
+                编辑配置
+              </button>
+            </div>
+          </li>
+        </ul>
+        <div class="ai-library-footnote">
+          <AppIcon name="shield" :size="16" />
+          <p>保存不会自动启用。只有标记“正在使用”的配置会用于新任务。</p>
         </div>
-        <label class="ai-provider-check"
-          ><input
-            v-model="form.clearApiKey"
-            type="checkbox"
-            @change="form.apiKey = ''"
-          />此接口无需密钥，清除已有密钥</label
-        >
-        <label class="ai-provider-check"
-          ><input
-            v-model="form.chinaProcessingConfirmed"
-            type="checkbox"
-            required
-          />我已确认该服务在中国境内处理业务数据，并有权使用该服务。</label
-        >
-        <div class="ai-provider-actions">
-          <button type="button" :disabled="!canLoadModels || modelsLoading" @click="loadModels">
-            {{ modelsLoading ? "正在加载模型" : "重新加载当前接口模型" }}
-          </button>
-          <button
-            type="button"
-            :disabled="!form.chinaProcessingConfirmed || !form.model || modelsLoading"
-            @click="testModel"
-          >
-            测试所选模型
-          </button>
-          <button
-            type="submit"
-            :disabled="
-              !form.chinaProcessingConfirmed ||
-              !form.model ||
-              !configurationName.trim() ||
-              modelsLoading
-            "
-          >
-            保存模型配置
-          </button>
-        </div>
-        <p
-          :role="modelsFailed ? 'alert' : 'status'"
-          :aria-busy="modelsLoading"
-          v-if="modelsMessage"
-        >
-          {{ modelsMessage }}
-        </p>
-        <label class="ai-provider-check"
-          ><input v-model="manualModel" type="checkbox" />手动填写模型 ID</label
-        >
-        <small
-          >填写地址和密钥（或明确无需密钥），确认处理范围后自动加载模型。一次只选择一个当前使用的模型；保存不会切换；点击上方配置卡片的“使用此配置”才会启用。测试不保存配置，只发送固定合成文本。</small
-        >
-      </fieldset>
-    </form>
-    <p v-if="uncertain">
-      保存结果尚未确认或版本冲突：请点击“重新读取配置”核对后再编辑，不要反复提交。
-    </p>
-    <p v-if="message" :role="failed ? 'alert' : 'status'">{{ message }}</p>
+      </section>
+      <form class="ai-editor ai-panel" aria-label="模型配置编辑器" @submit.prevent="save">
+        <fieldset class="ai-editor-fields" :disabled="busy || uncertain">
+          <legend class="ai-editor-title">{{ editingId ? "编辑模型配置" : "新增模型配置" }}</legend>
+          <p class="ai-editor-intro">
+            {{
+              editingId
+                ? "编辑这套配置；保存后仍需点击“使用此配置”才会切换。"
+                : "先连接供应商，再选择模型。可保存多套配置，按需切换。"
+            }}
+          </p>
+          <section class="ai-editor-section" aria-labelledby="ai-connection-heading">
+            <div class="ai-step-heading">
+              <span class="ai-step-number" aria-hidden="true">01</span>
+              <div>
+                <h4 id="ai-connection-heading">连接与凭证</h4>
+                <p>填写供应商提供的接口信息。</p>
+              </div>
+            </div>
+            <div class="ai-provider-grid">
+              <label
+                >配置名称<input
+                  ref="configurationNameInput"
+                  v-model="configurationName"
+                  required
+                  maxlength="160"
+                  placeholder="例如：日常分析、备用模型"
+              /></label>
+              <label
+                >供应商名称<input
+                  v-model="form.provider"
+                  required
+                  maxlength="80"
+                  placeholder="填写实际供应商名称"
+              /></label>
+              <label class="ai-provider-wide"
+                >API 基础地址<input
+                  v-model="form.baseUrl"
+                  required
+                  type="url"
+                  maxlength="500"
+                  placeholder="填写供应商提供的 OpenAI 兼容 API 基础地址"
+                /><small
+                  >填写基础地址，不要附加 /chat/completions。公网接口须使用 HTTPS。</small
+                ></label
+              >
+              <label class="ai-provider-wide"
+                >API 密钥<input
+                  v-model="form.apiKey"
+                  aria-label="API 密钥"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="4096"
+                  :disabled="form.clearApiKey"
+                  :placeholder="editingId ? '留空保留本配置密钥' : '填写本配置密钥'"
+                /><small>{{
+                  editingId
+                    ? "留空仅保留本配置的密钥；更换接口地址须重新填写。"
+                    : "密钥仅加密保存到后台，不会显示在配置卡片中。"
+                }}</small></label
+              >
+            </div>
+            <label class="ai-provider-check ai-key-option"
+              ><input
+                v-model="form.clearApiKey"
+                type="checkbox"
+                @change="form.apiKey = ''"
+              />此接口无需密钥，清除已有密钥</label
+            >
+            <div class="ai-consent">
+              <AppIcon name="shield" :size="18" /><label class="ai-provider-check"
+                ><input
+                  v-model="form.chinaProcessingConfirmed"
+                  type="checkbox"
+                  required
+                />我已确认该服务在中国境内处理业务数据，并有权使用该服务。</label
+              >
+            </div>
+            <p class="ai-consent-hint">
+              确认后自动加载模型。更换接口地址需要重新确认，不会替你勾选。
+            </p>
+          </section>
+          <section class="ai-editor-section" aria-labelledby="ai-model-heading">
+            <div class="ai-step-heading">
+              <span class="ai-step-number" aria-hidden="true">02</span>
+              <div>
+                <h4 id="ai-model-heading">选择与测试模型</h4>
+                <p>从当前接口加载，一次选择一个模型。</p>
+              </div>
+            </div>
+            <div class="ai-model-control">
+              <label
+                >要使用的模型<select
+                  v-if="!manualModel"
+                  v-model="form.model"
+                  aria-label="模型 ID"
+                  :disabled="modelsLoading"
+                  required
+                >
+                  <option disabled value="">
+                    {{ modelsLoading ? "正在加载当前接口的模型…" : "请选择要使用的模型" }}
+                  </option>
+                  <option
+                    v-if="
+                      form.model &&
+                      !sameEndpoint() &&
+                      !models.some((model) => model.id === form.model)
+                    "
+                    disabled
+                    :value="form.model"
+                  >
+                    请先加载并选择要使用的模型
+                  </option>
+                  <option
+                    v-if="
+                      sameEndpoint() &&
+                      draftBaseline?.model &&
+                      !models.some((model) => model.id === draftBaseline!.model)
+                    "
+                    :value="draftBaseline!.model"
+                  >
+                    {{ draftBaseline?.model }}（已保存的模型，列表尚未加载）
+                  </option>
+                  <option v-for="model in models" :key="model.id" :value="model.id">
+                    {{ model.id }}
+                  </option></select
+                ><input
+                  v-else
+                  v-model="form.model"
+                  aria-label="模型 ID"
+                  required
+                  maxlength="160"
+                  placeholder="填写供应商提供的模型 ID" /></label
+              ><button
+                class="ai-button ai-button-quiet"
+                type="button"
+                :disabled="!canLoadModels || modelsLoading"
+                @click="loadModels"
+              >
+                <AppIcon name="refresh" :size="16" />{{
+                  modelsLoading ? "正在加载模型" : "重新加载当前接口模型"
+                }}
+              </button>
+            </div>
+            <label class="ai-provider-check ai-manual-option"
+              ><input v-model="manualModel" type="checkbox" />手动填写模型 ID</label
+            >
+            <p
+              v-if="modelsMessage"
+              class="ai-feedback"
+              :class="{ 'ai-feedback-error': modelsFailed }"
+              :role="modelsFailed ? 'alert' : 'status'"
+              :aria-busy="modelsLoading"
+            >
+              {{ modelsMessage }}
+            </p>
+            <div class="ai-test-row">
+              <button
+                class="ai-button"
+                type="button"
+                :disabled="!form.chinaProcessingConfirmed || !form.model || modelsLoading"
+                @click="testModel"
+              >
+                测试所选模型<AppIcon name="arrow-right" :size="16" /></button
+              ><small>仅发送固定测试文本，不发送商品或客户数据；测试不会保存或切换配置。</small>
+            </div>
+          </section>
+          <details class="ai-advanced">
+            <summary>高级设置<span>请求超时</span></summary>
+            <label
+              >请求超时（毫秒）<input
+                v-model.number="form.timeoutMs"
+                type="number"
+                min="1000"
+                max="300000"
+                step="1000"
+                required
+              /><small>不会调整并发或重试次数，仍受原任务租约上限约束。</small></label
+            >
+          </details>
+          <div class="ai-save-area">
+            <div class="ai-save-intro">
+              <span class="ai-step-number" aria-hidden="true">03</span>
+              <div>
+                <h4>保存这套配置</h4>
+                <p>保存到配置库，不会自动切换当前服务。</p>
+              </div>
+            </div>
+            <p v-if="uncertain" class="ai-feedback ai-feedback-error">
+              保存结果尚未确认或版本冲突：请点击“重新读取配置”核对后再编辑，不要反复提交。
+            </p>
+            <p
+              v-if="message"
+              class="ai-feedback"
+              :class="{ 'ai-feedback-error': failed }"
+              :role="failed ? 'alert' : 'status'"
+            >
+              {{ message }}
+            </p>
+            <div class="ai-save-actions">
+              <small><AppIcon name="shield" :size="15" />保存后，在配置库点击“使用此配置”。</small
+              ><button
+                class="ai-button ai-button-primary ai-save-button"
+                type="submit"
+                :disabled="
+                  !form.chinaProcessingConfirmed ||
+                  !form.model ||
+                  !configurationName.trim() ||
+                  modelsLoading
+                "
+              >
+                保存模型配置<AppIcon name="check" :size="16" />
+              </button>
+            </div>
+          </div>
+        </fieldset>
+      </form>
+    </div>
+    <div v-else class="ai-panel ai-initial-state">
+      <button
+        v-if="embedded"
+        class="ai-button ai-button-quiet"
+        type="button"
+        :disabled="busy || modelsLoading"
+        @click="load"
+      >
+        重新读取配置
+      </button>
+      <p v-if="message" class="ai-feedback ai-feedback-error" role="alert">{{ message }}</p>
+      <p v-else role="status">正在读取模型配置…</p>
+    </div>
   </section>
 </template>
-
 <style scoped>
 .ai-provider-settings {
-  padding: 20px;
-  border: 1px solid var(--so-border, #dce2ea);
-  border-radius: 12px;
-  background: var(--so-panel, #fff);
+  width: 100%;
+  min-width: 0;
   color: var(--so-text, #253044);
+  font-size: 14px;
+  line-height: 1.55;
 }
-header {
+.ai-provider-settings *,
+.ai-provider-settings *::before,
+.ai-provider-settings *::after {
+  box-sizing: border-box;
+}
+.ai-provider-settings :is(h2, h3, h4, p, dl, dd) {
+  margin: 0;
+}
+.ai-provider-settings :is(h2, h3, h4) {
+  text-wrap: balance;
+}
+.ai-provider-settings p {
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.ai-provider-settings small {
+  color: var(--so-text-muted, #536378);
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: 400;
+}
+.ai-toolbar {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: flex-start;
   gap: 16px;
+  margin-bottom: 16px;
   flex-wrap: wrap;
 }
-h2 {
-  margin: 0 0 8px;
-  font-size: 20px;
+.ai-toolbar-caption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--so-text-muted, #536378);
+  font-size: 12px;
 }
-p {
-  line-height: 1.6;
+.ai-current {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+  background: var(--so-panel, #fff);
+  border: 1px solid var(--so-border, #dce2ea);
+  border-inline-start: 3px solid var(--so-primary, #2468d4);
+  border-radius: 10px;
+  margin-bottom: 24px;
+  min-width: 0;
+}
+.ai-current-icon,
+.ai-empty-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--so-panel-soft, #f1f4f8);
+  color: var(--so-primary, #2468d4);
+}
+.ai-current-content {
+  min-width: 0;
+  flex: 1;
+}
+.ai-current-content h3 {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 4px 0 8px;
   overflow-wrap: anywhere;
 }
-fieldset {
+.ai-eyebrow {
+  font-size: 12px;
+  color: var(--so-text-muted, #536378);
+  font-weight: 500;
+}
+.ai-current-content > p:last-child {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.ai-source-label {
+  border-inline-start: 1px solid var(--so-border, #dce2ea);
+  padding-inline-start: 12px;
+  color: var(--so-text-muted, #536378);
+  font-size: 12px;
+}
+.ai-current-note {
+  flex: 0 0 225px;
+  border-inline-start: 1px solid var(--so-border, #dce2ea);
+  padding-inline-start: 24px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.ai-config-layout {
+  display: grid;
+  grid-template-columns: minmax(255px, 0.75fr) minmax(0, 1.65fr);
+  gap: 24px;
+  align-items: start;
+}
+.ai-panel {
+  min-width: 0;
+  background: var(--so-panel, #fff);
+  border: 1px solid var(--so-border, #dce2ea);
+  border-radius: 10px;
+}
+.ai-library {
+  padding: 22px;
+}
+.ai-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ai-panel-heading h3 {
+  font-size: 17px;
+  font-weight: 650;
+  margin-top: 4px;
+}
+.ai-library-description {
+  color: var(--so-text-muted, #536378);
+  font-size: 12px;
+  margin-top: 12px !important;
+}
+.ai-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 9px 14px;
+  border: 1px solid var(--so-border, #dce2ea);
+  border-radius: 6px;
+  background: var(--so-panel, #fff);
+  color: var(--so-text, #253044);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  cursor: pointer;
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+.ai-button svg {
+  flex: 0 0 auto;
+}
+.ai-button:hover:not(:disabled) {
+  background: var(--so-panel-soft, #f1f4f8);
+  border-color: var(--so-text-muted, #536378);
+}
+.ai-button.ai-button-primary {
+  background: var(--so-primary, #2468d4);
+  border-color: var(--so-primary, #2468d4);
+  color: var(--so-on-primary, #fff);
+}
+.ai-button.ai-button-primary:hover:not(:disabled) {
+  background: var(--so-primary-strong, #1856b5);
+  border-color: var(--so-primary-strong, #1856b5);
+}
+.ai-button-quiet {
+  background: transparent;
+}
+.ai-button.ai-button-active {
+  background: var(--so-panel-soft, #f1f4f8);
+  border-color: var(--so-border, #dce2ea);
+  color: var(--so-text-muted, #536378);
+  opacity: 1;
+}
+.ai-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.ai-button:focus-visible,
+.ai-provider-settings :is(input, select, summary):focus-visible {
+  outline: 2px solid var(--so-focus, var(--so-primary, #2468d4));
+  outline-offset: 3px;
+}
+.ai-model-configurations {
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 0;
+  display: grid;
+  gap: 14px;
+}
+.ai-model-configurations > li {
+  min-width: 0;
   border: 1px solid var(--so-border, #dce2ea);
   border-radius: 8px;
-  margin: 18px 0;
-  padding: 16px;
+  padding: 18px;
+}
+.ai-model-configurations > li.is-active {
+  border-color: var(--so-primary, #2468d4);
+}
+.ai-model-configurations > li.is-editing:not(.is-active) {
+  border-style: dashed;
+}
+.ai-config-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-config-card-heading h4 {
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
   min-width: 0;
+}
+.ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--so-primary, #2468d4);
+  background: var(--so-panel-soft, #f1f4f8);
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.ai-editing-label {
+  font-size: 11px;
+  color: var(--so-text-muted, #536378);
+}
+.ai-config-facts {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px !important;
+  font-size: 12px;
+}
+.ai-config-facts > div {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+}
+.ai-config-facts dt {
+  color: var(--so-text-muted, #536378);
+}
+.ai-config-facts dd {
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.ai-config-address {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 16px !important;
+  padding-top: 12px;
+  border-top: 1px solid var(--so-border, #dce2ea);
+  font-size: 11px;
+  color: var(--so-text-muted, #536378);
+  overflow-wrap: anywhere;
+}
+.ai-key-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--so-text-muted, #536378);
+  margin-top: 9px !important;
+}
+.ai-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.ai-card-actions > .ai-button:first-child {
+  flex: 1;
+}
+.ai-card-actions > .ai-button {
+  font-size: 12px;
+  padding-inline: 10px;
+}
+.ai-library-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+  padding: 36px 4px;
+}
+.ai-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  margin-bottom: 4px;
+}
+.ai-library-empty h4 {
+  font-size: 15px;
+}
+.ai-library-empty p {
+  font-size: 12px;
+  color: var(--so-text-muted, #536378);
+}
+.ai-library-footnote {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  border-top: 1px solid var(--so-border, #dce2ea);
+  padding-top: 18px;
+  margin-top: 22px;
+  color: var(--so-text-muted, #536378);
+  font-size: 11px;
+}
+.ai-library-footnote svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.ai-editor {
+  padding: 26px;
+}
+.ai-editor-fields {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.ai-editor-title {
+  display: block;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.5;
+  max-width: 100%;
+}
+.ai-editor-intro {
+  font-size: 12px;
+  color: var(--so-text-muted, #536378);
+  margin: 6px 0 24px !important;
+}
+.ai-editor-section + .ai-editor-section {
+  border-top: 1px solid var(--so-border, #dce2ea);
+  margin-top: 24px;
+  padding-top: 24px;
+}
+.ai-step-heading,
+.ai-save-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.ai-step-number {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--so-border, #dce2ea);
+  border-radius: 6px;
+  color: var(--so-primary, #2468d4);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.ai-step-heading h4,
+.ai-save-intro h4 {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+.ai-step-heading p,
+.ai-save-intro p {
+  font-size: 12px;
+  color: var(--so-text-muted, #536378);
+  margin-top: 3px;
 }
 .ai-provider-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
+  gap: 18px 20px;
 }
-label {
+.ai-provider-wide {
+  grid-column: 1/-1;
+}
+.ai-provider-settings label:not(.ai-provider-check) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  font-size: 12px;
   font-weight: 600;
-}
-select,
-input:not([type="checkbox"]) {
   min-width: 0;
+}
+.ai-provider-settings :is(select, input:not([type="checkbox"])) {
   width: 100%;
-  box-sizing: border-box;
-  padding: 10px;
+  min-width: 0;
   min-height: 44px;
-  background: var(--so-panel-soft, #fff);
-  color: inherit;
-  border: 1px solid var(--so-border, #aab7c6);
+  padding: 10px 12px;
+  background: var(--so-panel, #fff);
+  color: var(--so-text, #253044);
+  border: 1px solid var(--so-border, #dce2ea);
   border-radius: 6px;
   font: inherit;
-}
-.ai-provider-wide {
-  grid-column: 1 / -1;
-}
-small {
-  display: block;
+  font-size: 13px;
   font-weight: 400;
-  line-height: 1.6;
+  line-height: 1.5;
+}
+.ai-provider-settings :is(select, input):disabled {
+  background: var(--so-panel-soft, #f1f4f8);
   color: var(--so-text-muted, #536378);
 }
 .ai-provider-check {
-  flex-direction: row;
+  display: flex;
   align-items: flex-start;
-  margin: 18px 0;
+  gap: 9px;
+  font-size: 12px;
   font-weight: 400;
+  line-height: 1.6;
+  min-width: 0;
+  min-height: 32px;
 }
-/* Keep native checkboxes compact even inside the shared admin input theme. */
 #app .ai-provider-check input[type="checkbox"],
 .ai-provider-check input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  min-width: 18px;
-  min-height: 18px;
-  max-width: 18px;
-  max-height: 18px;
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  min-height: 17px;
+  max-width: 17px;
+  max-height: 17px;
   padding: 0;
-  margin: 3px 0 0;
-  flex: 0 0 18px;
-  accent-color: var(--so-primary, #1e40af);
+  margin: 1px 0 0;
+  flex: 0 0 17px;
+  accent-color: var(--so-primary, #2468d4);
 }
-.ai-provider-check {
-  min-height: 44px;
+.ai-key-option {
+  margin-top: 12px;
 }
-button {
-  min-height: 44px;
-  padding: 8px 14px;
-  border: 1px solid var(--so-border, #aab7c6);
-  border-radius: 6px;
-  background: var(--so-panel-soft, #f4f7fb);
-  color: inherit;
-  cursor: pointer;
-}
-select:focus-visible,
-input:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--so-primary, #1e40af);
-  outline-offset: 2px;
-}
-.ai-provider-actions {
+.ai-consent {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 12px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  background: var(--so-panel-soft, #f1f4f8);
+  border-radius: 6px;
+  margin-top: 16px;
 }
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
+.ai-consent > svg {
+  flex: 0 0 auto;
+  color: var(--so-primary, #2468d4);
+  margin-top: 1px;
+}
+.ai-consent .ai-provider-check {
+  margin: 0;
+  min-height: 0;
+}
+.ai-consent-hint {
+  color: var(--so-text-muted, #536378);
+  font-size: 11px;
+  margin-top: 8px !important;
+}
+.ai-model-control {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ai-model-control > label {
+  flex: 1;
+  min-width: 180px !important;
+}
+.ai-model-control > .ai-button {
+  min-height: 44px;
+  font-size: 12px;
+}
+.ai-manual-option {
+  margin-top: 12px;
+}
+.ai-test-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 16px;
+}
+.ai-test-row > .ai-button {
+  flex: 0 0 auto;
+}
+.ai-advanced {
+  border: 1px solid var(--so-border, #dce2ea);
+  border-radius: 6px;
+  margin-top: 24px;
+  padding: 12px 14px;
+}
+.ai-advanced summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 24px;
+}
+.ai-advanced summary span {
+  float: right;
+  font-weight: 400;
+  color: var(--so-text-muted, #536378);
+}
+.ai-advanced > label {
+  margin-top: 16px;
+}
+.ai-save-area {
+  border-top: 1px solid var(--so-border, #dce2ea);
+  padding-top: 22px;
+  margin-top: 24px;
+}
+.ai-save-intro {
+  margin-bottom: 16px;
+}
+.ai-save-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.ai-save-actions > small {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  max-width: 260px;
+}
+.ai-save-actions > small > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.ai-save-button {
+  min-width: 142px;
+}
+.ai-feedback {
+  font-size: 12px;
+  line-height: 1.65;
+  padding: 12px 14px;
+  border: 1px solid var(--so-border, #dce2ea);
+  border-radius: 6px;
+  background: var(--so-panel-soft, #f1f4f8);
+  margin: 12px 0 !important;
+  overflow-wrap: anywhere;
+}
+.ai-feedback-error {
+  border-inline-start: 3px solid var(--so-danger, #b42318);
+  color: var(--so-text, #253044);
+}
+.ai-initial-state {
+  padding: 24px;
+}
+@media (max-width: 1100px) {
+  .ai-config-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ai-model-configurations {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-current-note {
+    flex-basis: 190px;
+    padding-inline-start: 18px;
+  }
+  .ai-library-empty {
+    padding: 22px 16px;
+  }
+  .ai-library-footnote {
+    margin-top: 18px;
+  }
 }
 @media (max-width: 640px) {
+  .ai-toolbar {
+    gap: 10px;
+  }
+  .ai-toolbar-caption {
+    font-size: 11px;
+  }
+  .ai-current {
+    padding: 18px;
+    gap: 12px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .ai-current-content h3 {
+    font-size: 18px;
+  }
+  .ai-current-note {
+    flex-basis: 100%;
+    border-inline-start: 0;
+    border-top: 1px solid var(--so-border, #dce2ea);
+    padding: 12px 0 0;
+  }
+  .ai-current-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+  }
+  .ai-config-layout {
+    gap: 16px;
+  }
+  .ai-library,
+  .ai-editor {
+    padding: 18px;
+  }
+  .ai-model-configurations,
   .ai-provider-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ai-provider-settings {
-    padding: 14px;
+  .ai-model-control {
+    align-items: stretch;
   }
-}
-</style>
-
-<style scoped>
-.ai-model-configurations {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 16px;
-}
-.ai-model-configurations li {
-  border: 1px solid var(--so-border, #dce2ea);
-  border-radius: 8px;
-  padding: 16px;
-  min-width: 0;
-}
-.ai-model-configurations h4 {
-  margin: 0 0 10px;
-}
-.ai-model-configurations span {
-  color: var(--so-primary, #2563eb);
-}
-.ai-model-configurations button + button {
-  margin-left: 8px;
+  .ai-model-control > label {
+    min-width: 0 !important;
+    flex-basis: 100%;
+  }
+  .ai-model-control > .ai-button {
+    width: 100%;
+  }
+  .ai-test-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ai-save-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ai-save-actions > small {
+    max-width: none;
+  }
+  .ai-save-button {
+    width: 100%;
+  }
+  .ai-editor-title {
+    font-size: 17px;
+  }
+  .ai-consent {
+    gap: 8px;
+    padding: 12px;
+  }
+  .ai-consent > svg {
+    display: none;
+  }
+  .ai-toolbar > .ai-button {
+    min-height: 40px;
+  }
+  .ai-panel-heading {
+    gap: 8px;
+  }
+  .ai-panel-heading h3 {
+    font-size: 16px;
+  }
+  .ai-add {
+    font-size: 12px;
+    padding-inline: 10px;
+  }
 }
 </style>

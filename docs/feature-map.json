@@ -6162,6 +6162,14 @@
         "savePermissionRepair": "Node UID1001 lacked parent write permission; dedicated config/ai-provider owner Node0700; parent/env unchanged; legacy data blocks publication; typed pre-lock errors",
         "permissionReleaseCommand": "python -B scripts/deploy-account-baota.py --ai-settings-configurations",
         "permissionReleaseTest": "tests/unit/test_admin_ai_configurations_release.py",
+        "layoutRedesign": {
+          "status": "implemented",
+          "deploymentStatus": "local-only-not-published",
+          "sources": ["apps/web/src/components/AiProviderSettings.vue", "apps/web/src/components/AdminAiSettingsPage.vue"],
+          "test": "tests/unit/admin-ai-settings-layout.test.mjs",
+          "contract": "Current model summary; desktop library/editor split; 1100px stacked and 640px single-column controls; native advanced timeout; explicit edit focus; existing three themes; no API, credential, consent, save or switch contract changes.",
+          "release": "Scoped frontend only if separately authorized; no restart, backend, database, provider activation or credential action."
+        },
         "behavior": [
           "多套具名独立配置各自保存供应商、API、密钥、模型",
           "保存不激活；使用此配置一键切换唯一当前模型",

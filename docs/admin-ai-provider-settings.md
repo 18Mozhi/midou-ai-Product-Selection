@@ -1,3 +1,11 @@
+## AI 配置页布局重制（本地新版，未发布）
+
+- 路由不变：`/platform-admin/ai-settings`。当前使用的模型单独展示；桌面采用配置库/编辑器双栏，1100px 以下自动堆叠，640px 以下表单单列。沿用本平台三种主题、Vue 原生表单和图标，无新依赖。
+- 编辑按“连接与凭证→选择与测试模型→保存”分区；模型刷新与模型选择相邻，测试说明与结果就近呈现，保存为唯一编辑主操作。请求超时放入可展开的高级设置，取值及租约限制不变。长模型和地址卡片最多显示两行，完整值保留在文本及提示和编辑字段中。
+- 点击新增/编辑后将焦点移到配置名称，窄屏可直接看到编辑器。不改变草稿、密钥、同源、确认、自动加载串行/防抖/过期响应处理或保存/启用逻辑；无新 API、字段、配置、环境变量、数据库或 Python 消费方变化。
+- 定向验证：`node --test tests/unit/admin-ai-settings-layout.test.mjs tests/unit/admin-ai-draft-model-flow.test.mjs tests/unit/admin-ai-native-navigation.test.mjs tests/unit/admin-ai-independent-ui.test.mjs`。先运行 `node scripts/build-admin-ai-native-frontend.mjs` 生成真实原生 Vue 构建。布局覆盖 320/390/768/1024/1280/1440px、三种既有主题、空库与长文本、控件尺寸和对比度、键盘焦点与无隐式写入。
+- 本轮只做本地实现与提交，未更改正式端。后续如获准，只发布本次前端即可；现有后端契约完全复用，不需要重启 Node/Python，保存与切换也不要求重启。不得将本地模拟接口截图当作正式账号或供应商调用验收。
+
 <!-- 本轮发布命令：python -B scripts/deploy-account-baota.py --ai-settings-configurations；发布前必须干净提交与远端 main 一致，精确3个Node文件及原生AI前端，四次全零，不迁移数据库。 -->
 ## 保存权限故障修复（当前版本）
 
