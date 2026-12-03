@@ -293,7 +293,12 @@ async function save() {
   } catch (error) {
     message.value = explain(error);
     failed.value = true;
-    uncertain.value = true;
+    uncertain.value = !(
+      error instanceof ApiClientError &&
+      /^(?:ai_settings|ai_configurations)_(?:permission_denied|directory_missing|busy)$/u.test(
+        error.code,
+      )
+    );
   } finally {
     form.apiKey = "";
     busy.value = false;

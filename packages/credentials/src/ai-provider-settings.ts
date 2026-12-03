@@ -19,6 +19,20 @@ export class AiSettingsError extends Error {
     super(code);
   }
 }
+/** Classify failure before a wx lock exists; never disguise permissions as contention. */
+export function aiSettingsLockError(error: unknown, prefix: "ai_settings" | "ai_configurations") {
+  const code = (error as NodeJS.ErrnoException)?.code;
+  return new AiSettingsError(
+    prefix +
+      (code === "EEXIST"
+        ? "_busy"
+        : code === "EACCES" || code === "EPERM"
+          ? "_permission_denied"
+          : code === "ENOENT"
+            ? "_directory_missing"
+            : "_lock_failed"),
+  );
+}
 export interface AiProviderConfig {
   provider: string;
   baseUrl: string;
@@ -34,7 +48,26 @@ export interface AiProviderSettings extends AiProviderConfig {
 }
 export function aiProviderSettingsFile(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()) {
   const production = env.NODE_ENV === "production";
-  const fixed = "/www/wwwroot/ai选品/config/ai-provider-settings.json";
+  const legacy = "/www/wwwroot/ai选品/config/ai-provider-settings.json";
+  const fixed = "/www/wwwroot/ai选品/config/ai-provider/ai-provider-settings.json";
+  if (
+    production &&
+    [
+      legacy,
+      legacy + ".lock",
+      legacy.replace(/\.json$/u, ".configurations.json"),
+      legacy.replace(/\.json$/u, ".configurations.json.lock"),
+    ].some((path) => {
+      try {
+        lstatSync(path);
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+        throw error;
+      }
+    })
+  )
+    throw new AiSettingsError("ai_settings_legacy_location_requires_migration");
   const file =
     env.AI_PROVIDER_SETTINGS_FILE ||
     (production ? fixed : resolve(cwd, "runtime/ai-provider-settings.json"));
@@ -331,14 +364,19 @@ export class AiProviderSettingsStore {
     )
       return invalid();
     const parent = dirname(this.file);
-    if (realpathSync(parent) !== resolve(parent))
-      throw new AiSettingsError("ai_settings_path_invalid");
+    try {
+      if (realpathSync(parent) !== resolve(parent))
+        throw new AiSettingsError("ai_settings_path_invalid");
+    } catch (error) {
+      if (error instanceof AiSettingsError) throw error;
+      throw aiSettingsLockError(error, "ai_settings");
+    }
     // The protected config directory already exists; never create an alternate production root.
     let lock: number;
     try {
       lock = openSync(this.file + ".lock", "wx", 0o600);
-    } catch {
-      throw new AiSettingsError("ai_settings_busy");
+    } catch (error) {
+      throw aiSettingsLockError(error, "ai_settings");
     }
     let temporary: string | undefined;
     try {
@@ -497,13 +535,18 @@ export class AiModelConfigurationStore {
     }
   }
   private locked<T>(operation: () => T): T {
-    if (realpathSync(dirname(this.file)) !== resolve(dirname(this.file)))
-      throw new AiSettingsError("ai_configurations_path_invalid");
+    try {
+      if (realpathSync(dirname(this.file)) !== resolve(dirname(this.file)))
+        throw new AiSettingsError("ai_configurations_path_invalid");
+    } catch (error) {
+      if (error instanceof AiSettingsError) throw error;
+      throw aiSettingsLockError(error, "ai_configurations");
+    }
     let lock: number;
     try {
       lock = openSync(this.file + ".lock", "wx", 0o600);
-    } catch {
-      throw new AiSettingsError("ai_configurations_busy");
+    } catch (error) {
+      throw aiSettingsLockError(error, "ai_configurations");
     }
     try {
       return operation();

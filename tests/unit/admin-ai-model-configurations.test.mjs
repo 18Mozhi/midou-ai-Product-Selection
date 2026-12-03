@@ -283,3 +283,50 @@ test("new configuration requires its own secret or explicit no-key even on the a
   assert.equal(existsSync(f.registry.file), false);
   assert.equal(f.active.read().apiKey, fallback.apiKey);
 });
+
+test("wx errors distinguish permissions, missing directory, contention and unknown results", async () => {
+  const { aiSettingsLockError } =
+    await import("../../packages/credentials/dist/ai-provider-settings.js");
+  for (const prefix of ["ai_settings", "ai_configurations"])
+    for (const [code, suffix] of [
+      ["EACCES", "permission_denied"],
+      ["EPERM", "permission_denied"],
+      ["EEXIST", "busy"],
+      ["ENOENT", "directory_missing"],
+      ["EIO", "lock_failed"],
+    ])
+      assert.equal(aiSettingsLockError({ code }, prefix).code, prefix + "_" + suffix);
+});
+
+test("API reports a pre-lock permission error distinctly without secret or active changes", async (t) => {
+  const { active } = fixture(t);
+  const app = Fastify();
+  t.after(() => app.close());
+  const { aiSettingsLockError } =
+    await import("../../packages/credentials/dist/ai-provider-settings.js");
+  active.configurations = () => ({
+    save() {
+      throw aiSettingsLockError({ code: "EACCES" }, "ai_configurations");
+    },
+  });
+  registerAiProviderRoutes(app, {
+    store: active,
+    auth: { authenticate: async () => ({ user: { id: "admin" } }) },
+    authorization: { authorize: async () => {} },
+    audit: { append: async () => {} },
+    secureCookie: false,
+    webOrigin: "https://scout.example.cn",
+  });
+  const reply = await app.inject({
+    method: "POST",
+    url: "/api/v1/platform/ai-provider-settings/configurations",
+    headers: { cookie: "scoutops_session=fixture", origin: "https://scout.example.cn" },
+    payload: draft(),
+  });
+  assert.equal(reply.statusCode, 503);
+  assert.equal(reply.json().code, "ai_configurations_permission_denied");
+  assert.match(reply.json().message, /没有配置目录写权限/);
+  assert.equal(reply.body.includes("fixture-a-secret"), false);
+  assert.equal(active.read().model, "old-model");
+  assert.equal(existsSync(active.file), false);
+});

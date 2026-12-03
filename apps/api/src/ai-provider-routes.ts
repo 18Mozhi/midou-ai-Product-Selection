@@ -55,8 +55,20 @@ export function registerAiProviderRoutes(
               ? 422
               : 503,
         code,
-        code.includes("conflict") ? "配置已被其他管理员更新，未覆盖。" : "AI 配置操作未完成。",
-        "重新读取配置；检查地址、模型、密钥及受限配置文件权限。不要反复提交未知结果。",
+        code.includes("permission_denied")
+          ? "AI 配置未保存：服务运行账号没有配置目录写权限。"
+          : code.includes("busy")
+            ? "AI 配置正在被其他操作使用，本次未取得保存锁。"
+            : code.includes("conflict")
+              ? "配置版本已变化，请重新读取后核对。"
+              : code.includes("directory_missing")
+                ? "AI 配置专用目录尚未部署，本次未保存。"
+                : "AI 配置操作未完成。",
+        code.includes("permission_denied") || code.includes("directory_missing")
+          ? "请由管理员修复 AI 专用目录的部署权限；不要修改密钥或放宽整个配置目录权限。"
+          : code.includes("busy") || code.includes("conflict")
+            ? "请重新读取配置后核对，不要反复提交。"
+            : "重新读取配置；检查地址、模型、密钥及受限配置文件权限。不要反复提交未知结果。",
       );
     }
   };

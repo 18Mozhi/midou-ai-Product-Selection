@@ -6159,6 +6159,9 @@
       "namedModelConfigurations": {
         "status": "implemented",
         "deploymentStatus": "local-verified-not-deployed",
+        "savePermissionRepair": "Node UID1001 lacked parent write permission; dedicated config/ai-provider owner Node0700; parent/env unchanged; legacy data blocks publication; typed pre-lock errors",
+        "permissionReleaseCommand": "python -B scripts/deploy-account-baota.py --ai-settings-configurations",
+        "permissionReleaseTest": "tests/unit/test_admin_ai_configurations_release.py",
         "behavior": [
           "多套具名独立配置各自保存供应商、API、密钥、模型",
           "保存不激活；使用此配置一键切换唯一当前模型",
@@ -6171,7 +6174,7 @@
           "POST /api/v1/platform/ai-provider-settings/configurations",
           "POST /api/v1/platform/ai-provider-settings/configurations/{id}/use"
         ],
-        "encryptedFile": "/www/wwwroot/ai选品/config/ai-provider-settings.configurations.json",
+        "encryptedFile": "/www/wwwroot/ai选品/config/ai-provider/ai-provider-settings.configurations.json",
         "test": "tests/unit/admin-ai-model-configurations.test.mjs",
         "release": "前后端同版本发布；本轮未发布、未重启；不改数据库/Python/1688/并发"
       }

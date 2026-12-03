@@ -252,6 +252,7 @@ paths:
         "503": { $ref: "#/components/responses/Error" }
     post:
       summary: 同源超级管理员新增或编辑独立配置；仅保存，不启用
+      description: 写入受限 AI 专用目录；锁创建 EACCES/EPERM 返回 ai_configurations_permission_denied（503，明确未取得锁），EEXIST 才返回 busy（409）。未知写入结果须重读。
       security: [{ HttpOnlySession: [] }]
       requestBody:
         required: true

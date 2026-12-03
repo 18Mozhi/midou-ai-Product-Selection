@@ -1,3 +1,10 @@
+<!-- 本轮发布命令：python -B scripts/deploy-account-baota.py --ai-settings-configurations；发布前必须干净提交与远端 main 一致，精确3个Node文件及原生AI前端，四次全零，不迁移数据库。 -->
+## 保存权限故障修复（当前版本）
+
+正式端已只读核实：配置父目录 root:1001 /0750，Node UID1001 无写权限；旧版将 wx 锁 EACCES 错报 busy。新版本只在 `/www/wwwroot/ai选品/config/ai-provider` 中写入配置及锁，子目录由正式 Node 运行身份拥有、0700；外层目录及现有环境文件权限保持不变。发布器必须先核对旧位置无配置/锁，再创建子目录；发现旧数据或新目录漂移即拒绝，不自动迁移、覆盖或切换。默认路径由代码派生，不需新增环境变量；已有显式旧路径会失败关闭，必须另行核对。
+
+锁创建仅 EEXIST 才是 busy；EACCES/EPERM 明确返回 permission_denied，ENOENT 返回 directory_missing。保存未取得锁时显示明确“未保存”，不再误称版本冲突或未知结果；使用操作和未知写入异常仍必须重读确认，不能自动重试。正式发布需前后端同版本且只重启 ai选品 Node，四次全零、API/Worker/MySQL/Redis 及现有健康门禁不降低。目录真实写入探针只创建并删除无业务内容的独占临时文件，不保存用户配置、不自动启用模型。
+
 # 管理员模型配置
 
 > 本节覆盖旧版“历史恢复/单条保存即启用”交互。当前为独立的具名模型配置，不是历史版本；本轮实现尚未正式发布。
@@ -12,7 +19,7 @@
 
 ## 数据、安全及故障边界
 
-- 独立配置库固定为 `/www/wwwroot/ai选品/config/ai-provider-settings.configurations.json`，从既有受限设置文件同目录派生，不新增环境变量、数据库结构、服务或依赖。只在管理员明确保存时创建，读取空库不会建文件；不能把读取失败当作空库。
+- 独立配置库固定为 `/www/wwwroot/ai选品/config/ai-provider/ai-provider-settings.configurations.json`，从既有受限设置文件同目录派生，不新增环境变量、数据库结构、服务或依赖。只在管理员明确保存时创建，读取空库不会建文件；不能把读取失败当作空库。
 - 复用既有 AES-GCM 主密钥和版本、受限普通单链接文件/0600权限、排他 wx 锁、临时文件 fsync 后原子替换，拒绝符号链接、损坏文件、密钥不匹配及超过1MiB的文件，不裁剪配置，不创建部署备份。
 - 配置库 revision 与当前设置 expectedVersion 都必须匹配。保存、编辑只改配置库；使用动作先更新受保护当前设置，再登记配置关联。两文件不是跨文件原子事务：若第二次写入失败，实际当前配置可能已经切换，必须如实报“结果未确认”并重读，禁止自动重试或声称未切换。
 - 每套密钥只绑定自己的地址。公共列表只含配置名称、ID、供应商、地址、模型、超时、keyConfigured、active，不含密钥、指纹或密文。只有超级管理员可读写；所有 POST 仍须同源，SSRF/DNS固定、境内处理确认、超时/租约/并发规则不变。
@@ -51,7 +58,7 @@ GET/PUT `/api/v1/platform/ai-provider-settings` 和 POST `/api/v1/platform/ai-pr
 `expectedVersion` 乐观锁和独占文件写锁防止覆盖。PUT 原子替换加密文件，成功回执来自重新解密读取。
 平台审计先记录 `ai_provider.configuration_change_requested`（只含预期版本，无密钥）；加密配置保存实际管理员、时间、版本和对应审计 ID。请求审计不冒称配置已生效，实际版本以读取回执为准。
 AES-256-GCM 复用现有 `CREDENTIALS_MASTER_KEY` 与 `CREDENTIALS_MASTER_KEY_VERSION`。文件版本也在密文中校验；密钥轮换需按现有受控流程处理该文件，不能直接更换主密钥后静默回退。
-正式路径固定 `/www/wwwroot/ai选品/config/ai-provider-settings.json`，文件权限 0600、真实普通单链接文件。配置目录必须已经存在、由运行身份受限管理；不创建新生产根目录、不创建备份。
+旧版路径固定 `/www/wwwroot/ai选品/config/ai-provider-settings.json`（当前版改为专用子目录，见本文顶部），文件权限 0600、真实普通单链接文件。配置目录必须已经存在、由运行身份受限管理；不创建新生产根目录、不创建备份。
 仅文件不存在时使用原环境 `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY`、`AI_TIMEOUT_MS`。文件损坏、权限错误、密钥错误均失败关闭，不能偷偷调用旧供应商。
 本地可用 `AI_PROVIDER_SETTINGS_FILE` 指向已存在的私有测试目录；正式环境拒绝其他路径。不要提交配置文件或包含密钥的真实环境文件。
 

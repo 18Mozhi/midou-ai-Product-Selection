@@ -47,7 +47,7 @@ test("native draft model selection and automatic discovery", async (t) => {
     await new Promise((done) => server.close(done));
   });
   const base = `http://127.0.0.1:${server.address().port}`;
-  async function fixture(modelResponse, initialConfigurations = []) {
+  async function fixture(modelResponse, initialConfigurations = [], saveError = null) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
     const calls = {
@@ -89,6 +89,17 @@ test("native draft model selection and automatic discovery", async (t) => {
         if (route.request().method() === "POST") {
           const body = route.request().postDataJSON();
           calls.configurationSaves.push(body);
+          if (saveError)
+            return route.fulfill({
+              status: 503,
+              json: {
+                error: {
+                  code: saveError,
+                  message: "AI 配置未保存：服务运行账号没有配置目录写权限。",
+                  action_hint: "请由管理员修复 AI 专用目录的部署权限。",
+                },
+              },
+            });
           const id = body.id || `configuration-${calls.configurationSaves.length}`;
           savedConfigurations = savedConfigurations.filter((item) => item.id !== id);
           savedConfigurations.push({
@@ -174,6 +185,35 @@ test("native draft model selection and automatic discovery", async (t) => {
     await page.getByLabel("API 密钥", { exact: true }).fill(key);
   }
 
+  await t.test(
+    "permission rejection is a definite unsaved result, not a version conflict, and is not retried",
+    async () => {
+      const f = await fixture(
+        () => success(["chosen-model"]),
+        [],
+        "ai_configurations_permission_denied",
+      );
+      try {
+        await enter(f.page);
+        await f.page.getByLabel("我已确认该服务").check();
+        await f.page
+          .getByRole("combobox", { name: "模型 ID", exact: true })
+          .selectOption("chosen-model");
+        await f.page.getByRole("button", { name: "保存模型配置", exact: true }).click();
+        await f.page.getByRole("alert").filter({ hasText: "没有配置目录写权限" }).waitFor();
+        assert.equal(
+          await f.page.getByText("保存结果尚未确认或版本冲突", { exact: false }).count(),
+          0,
+        );
+        await pause(600);
+        assert.equal(f.calls.configurationSaves.length, 1);
+        assert.equal(f.active().model, "saved-model");
+        assert.equal(await f.page.getByLabel("API 密钥", { exact: true }).inputValue(), "");
+      } finally {
+        await f.context.close();
+      }
+    },
+  );
   await t.test(
     "typing current address/key automatically loads models and selecting one never uses history",
     async () => {
