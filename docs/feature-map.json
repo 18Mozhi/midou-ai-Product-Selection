@@ -10747,5 +10747,20 @@
     ],
     "docs": ["docs/admin-ai-provider-settings.md"],
     "contract": "Exact AI history/model UI and five Node modules only; four-zero drain, Node-only BaoTa restart, strict post-health, no database changes, no provider switch or dead-letter replay. Disabled automatic intake fences scans and repairs; native circuit recovery uses account ownership and original evidence chains."
+  },
+  "opportunityScoringLeaseClock": {
+    "sourceFiles": [
+      "apps/worker/src/opportunity-scoring-worker.ts",
+      "scripts/baota-score-clock-release.py",
+      "scripts/deploy-account-baota.py"
+    ],
+    "testFiles": [
+      "tests/unit/opportunity-scoring-clock.test.mjs",
+      "tests/unit/calculation-result-account-owner.test.mjs",
+      "tests/unit/test_score_clock_release.py"
+    ],
+    "docs": ["docs/runbooks/opportunity-score-lease-clock.md"],
+    "releaseCommand": "python -B scripts/deploy-account-baota.py --opportunity-score-clock-only",
+    "contract": "Fresh Date lease comparisons use the same mysql2 clock basis as claim; preserve owner/attempt/expiry guards; one Worker module and Node restart only; no timezone/concurrency/DB changes or replay; full collection release gate remains strict."
   }
 }

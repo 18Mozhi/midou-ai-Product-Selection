@@ -325,6 +325,7 @@ def main():
     action.add_argument("--recover-retired-runtime", action="store_true")
     action.add_argument("--frontend-only", action="store_true")
     action.add_argument("--admin-presentation-only", action="store_true")
+    action.add_argument("--opportunity-score-clock-only", action="store_true")
     action.add_argument("--collection-controls-node", action="store_true")
     action.add_argument("--collection-controls-node-rollback", action="store_true")
     action.add_argument("--collection-executor-only", action="store_true")
@@ -403,6 +404,16 @@ def main():
     parser.add_argument("--task-cleanup-approval-sha256")
     scripts = pathlib.Path(__file__).resolve().parent
     args = parser.parse_args()
+    if args.opportunity_score_clock_only:
+        if any((args.plan_sha256, args.expected_previous_sha, args.ai_settings_resume_receipt,
+                args.task_cleanup_operation, args.task_cleanup_approval_sha256, args.task_cleanup_operation_sha256,
+                args.interrupted_build_sha, args.interrupted_plan_sha256, args.sealed_records,
+                args.expected_module_sha256, args.expected_scheduler_sha256, args.expected_registry_sha256)):
+            parser.error("Score clock repair accepts no migration, cleanup, resume or arbitrary module arguments")
+        deploy = runpy.run_path(str(scripts / "deploy-baota.py"))
+        clock = runpy.run_path(str(scripts / "baota-score-clock-release.py"))
+        print(json.dumps(clock["publish"](scripts.parent, deploy, project_ssh, transfer_exclusive)))
+        return
     if args.admin_presentation_only:
         if any((args.plan_sha256, args.expected_previous_sha, args.ai_settings_resume_receipt,
                 args.task_cleanup_operation, args.task_cleanup_approval_sha256, args.task_cleanup_operation_sha256,

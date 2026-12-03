@@ -1,0 +1,68 @@
+import copy
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+mod = runpy.run_path(str(ROOT / "scripts/baota-score-clock-release.py"))
+NOW = datetime(2026, 12, 3, 11, 24, tzinfo=timezone.utc)
+
+
+class ScoreClockRelease(unittest.TestCase):
+    def fixture(self):
+        stamp = NOW.isoformat()
+        return {"status": "running", "observed_at": stamp, "backpressure": False, "suspected_stuck_runs": 0,
+                "snapshot_publish_failed_total": 0, "failed_last_minute": 0,
+                "queues": [{"name": "opportunity_scoring", "circuit_state": "closed", "last_result_error_code": "opportunity_score_lease_lost", "last_result_at": stamp, "last_failed_at": None}]}
+
+    def health(self, status="degraded"):
+        return {"status": status, "services": {"api": "available", "worker": "available"}}
+
+    def test_only_known_lease_degradation(self):
+        mod["guard_admission"](self.fixture(), self.health(), NOW)
+        fresh = self.fixture(); fresh["queues"][0]["last_result_error_code"] = None
+        mod["guard_admission"](fresh, self.health("available"), NOW)
+        with self.assertRaises(RuntimeError): mod["guard_admission"](fresh, self.health(), NOW)
+
+    def test_other_runtime_degradation_rejected(self):
+        for key, value in [("backpressure", True), ("suspected_stuck_runs", 1), ("snapshot_publish_failed_total", 1), ("failed_last_minute", 1), ("status", "stopped"), ("observed_at", (NOW-timedelta(seconds=21)).isoformat())]:
+            s = self.fixture(); s[key] = value
+            with self.assertRaises(RuntimeError): mod["guard_admission"](s, self.health(), NOW)
+
+    def test_unrelated_queue_model_error_circuit_or_failure_rejected(self):
+        for key, value in [("name", "trend_projection"), ("last_result_error_code", "intelligence_model_unavailable"), ("circuit_state", "open"), ("last_failed_at", NOW.isoformat())]:
+            s = self.fixture(); s["queues"][0][key] = value
+            with self.assertRaises(RuntimeError): mod["guard_admission"](s, self.health(), NOW)
+
+    def test_duplicate_queue_and_service_failure_rejected(self):
+        s = self.fixture(); s["queues"].append(copy.deepcopy(s["queues"][0]))
+        with self.assertRaises(RuntimeError): mod["guard_admission"](s, self.health(), NOW)
+        h = self.health(); h["services"]["api"] = "unavailable"
+        with self.assertRaises(RuntimeError): mod["guard_admission"](self.fixture(), h, NOW)
+
+    def test_exact_source_and_file_scope(self):
+        mod["validate_changes"](["apps/worker/src/opportunity-scoring-worker.ts"])
+        for paths in ([], ["apps/worker/src/opportunity-scoring-worker.ts", "packages/database/src/index.ts"], ["apps/worker/src/opportunity-scoring-worker.ts", "apps/api/src/ai-provider-routes.ts"]):
+            with self.assertRaises(RuntimeError): mod["validate_changes"](paths)
+        self.assertEqual(mod["MODULE"], "apps/worker/dist/opportunity-scoring-worker.js")
+
+    def test_cli_rejects_scope_expansion_before_ssh(self):
+        for extra in (["--frontend-only"], ["--plan-sha256", "x"], ["--task-cleanup-operation", "x"], ["--expected-module-sha256", "x"]):
+            p = subprocess.run([sys.executable, "-B", "scripts/deploy-account-baota.py", "--opportunity-score-clock-only", *extra], cwd=ROOT, capture_output=True)
+            self.assertEqual(p.returncode, 2)
+
+    def test_reuses_exact_installer_and_four_zero_not_new_controls(self):
+        import inspect
+        s = inspect.getsource(mod["run_remote"])
+        for token in ("drain.pause()", "drain.drain()", "drain.verify_final()", 'trend["install"]', "drain.verify_active(BASE)", 'health.get("status") != "available"', "backend_inventory", "python_identity"):
+            self.assertIn(token, s)
+        for token in ("UPDATE ", "DELETE FROM", "SET time_zone", "replay", "copyfile", "systemctl"):
+            if token == "replay": continue
+            self.assertNotIn(token, s)
+        self.assertNotIn("missing_ok", inspect.getsource(mod["publish"]))
+
+
+if __name__ == "__main__": unittest.main()

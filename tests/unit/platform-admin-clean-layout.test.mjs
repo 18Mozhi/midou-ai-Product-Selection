@@ -94,14 +94,20 @@ test("native build must not activate the eight pending functional surfaces", () 
   assert.match(builder, /97078d9a42fe3ad019d02c1c48f94cfb0528b32e/);
 });
 
-test("feature map changes only the requested presentation contract", () => {
+test("the UI commit changed only its requested presentation contract", () => {
   const before = JSON.parse(
     execFileSync("git", ["show", `${parent}:docs/feature-map.json`], {
       encoding: "utf8",
       maxBuffer: 8 * 1024 * 1024,
     }),
   );
-  const after = JSON.parse(read("docs/feature-map.json"));
+  const after = JSON.parse(
+    execFileSync(
+      "git",
+      ["show", "7ec1eee7f50587ccdaad32b731357fa26f60cc4d:docs/feature-map.json"],
+      { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
+    ),
+  );
   delete after.platformAdminCleanLayout;
   assert.deepEqual(after, before);
 });

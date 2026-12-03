@@ -173,9 +173,11 @@ export class MySqlOpportunityScoringWorker {
       );
       if (!opportunities[0]) throw new OpportunityScoringError("opportunity_scope_missing", false);
       if (ownership) {
+        // Claims serialize Date through mysql2; compare a fresh Date in that same clock basis.
+        // SQL UTC_TIMESTAMP disagrees with those DATETIME values on non-UTC hosts.
         const [lease] = await c.query<RowDataPacket[]>(
           "SELECT id FROM opportunity_score_jobs WHERE id=? AND opportunity_id=? AND score_rule_id=? " +
-            "AND trigger_task_id <=> ? AND status='leased' AND lease_owner=? AND attempt_count=? AND lease_expires_at>UTC_TIMESTAMP(3) FOR UPDATE",
+            "AND trigger_task_id <=> ? AND status='leased' AND lease_owner=? AND attempt_count=? AND lease_expires_at>? FOR UPDATE",
           [
             job.id,
             job.opportunityId,
@@ -183,6 +185,7 @@ export class MySqlOpportunityScoringWorker {
             job.triggerTaskId,
             this.workerId,
             job.attemptCount,
+            this.now(),
           ],
         );
         if (!lease[0]) throw new OpportunityScoringError("opportunity_score_lease_lost", true);
@@ -453,8 +456,8 @@ export class MySqlOpportunityScoringWorker {
       await c.beginTransaction();
       const [settled] = await c.query<ResultSetHeader>(
         "UPDATE opportunity_score_jobs SET status=?,available_at=?,lease_owner=NULL,lease_expires_at=NULL,last_error_code=?,updated_at=? WHERE id=? AND lease_owner=? " +
-          "AND status='leased' AND attempt_count=? AND lease_expires_at>UTC_TIMESTAMP(3)",
-        [stored, available, errorCode, now, job.id, this.workerId, job.attemptCount],
+          "AND status='leased' AND attempt_count=? AND lease_expires_at>?",
+        [stored, available, errorCode, now, job.id, this.workerId, job.attemptCount, this.now()],
       );
       if (settled.affectedRows === 1 && errorCode === "score_blocked_by_data_quality_regression")
         await this.event(
