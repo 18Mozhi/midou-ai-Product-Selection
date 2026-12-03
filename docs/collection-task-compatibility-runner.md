@@ -43,3 +43,15 @@ MySQL 5.7 的同一 ALTER 内 DROP/ADD FOREIGN KEY 需要 INPLACE，但开启 fo
 新增 tests/unit/task-provenance-mysql57-fk-plan.test.mjs 覆盖开启外键检查时的文档限制模型、17条引用的分步顺序及逆向恢复顺序；它不是实际 MySQL 执行。原兼容运行器测试继续覆盖真实临时日志、每步元数据、未知回执与禁重放。正式 MySQL 的耗时、容量和整体保全仍须独立核验。
 
 **原073发布与迁移仍暂缓。** 原日志的 statement hash 属于旧70条计划，不能被新96条计划复用、改写或重置。部分 DDL 的显式对账/有审计续跑路径尚需完成；任何缺外键、未知 DDL/COMMIT 或目录差异均不得启动混合运行包或删除任务。本轮不连接正式库、不上传、不控制服务。未来上线必须取得新的具体授权并重新绑定实际源码、清单、计划和预检；不能因本地测试通过自动续跑。
+
+## 中断日志只读对账（不能续跑）
+
+`reconcileTaskCompatibilityJournal` 是现有运行器中的纯同步分析函数；没有 CLI、数据库连接、文件读写、服务控制或正式协调器注册。调用方必须独立传入原日志字节及其预期 SHA、原计划语句及原 schema/forward SHA、初始目录和其预期摘要、待比对目录。不得用新96条计划分析旧70条日志。
+
+它严格核验 begin→started→verified 的连续前缀、每条 SQL SHA、每个 verified 的目录摘要，以及未知尾步骤；拒绝跳号、重复、未知字段/记录、complete 终态、错计划、目录漂移、无效 UTF-8 和不完整尾行。内部诊断边界为日志和目录各8MiB、计划最多1000步、单条语句65536字符；不是业务请求超时、并发或可调运行配置。
+
+只返回已记录的 verified 步数、未知步骤和目录匹配位置。不输出 SQL、before 保全载荷、证据或密钥。始终 `can_resume=false`、`can_purge=false`、`preservation_verified=false`。元数据一致无法证明 UPDATE 回填成功；即使未知 ALTER 的前后目录都匹配，也必须保留 `uncertain_execution=unknown`，不制造完成回执。未知外键删除同样不能授权启动旧版。
+
+本轮通过 SFTP 只读双读实际073兼容日志，SHA保持 d3bb3f5516404c29508cd5f294ce9f1aa3eb79aa4f366fa860c46c0f0499973d；原073源码编译的70条语句与日志 forward SHA逐条绑定。目录来自2026-12-03 15:20 UTC的封存只读采样，不是最新正式结构。初始目录候选仅剔除唯一已确认新增的历史列；原第0、1步目录回执均精确匹配。结果为 verified_steps=2、uncertain_step=2，未知步骤前后目录均吻合，执行状态仍未知。没有把原始日志另存为本地备份，也没有连接业务数据库或修改远端文件。
+
+新增 `node --test tests/unit/task-compatibility-reconciliation.test.mjs` 覆盖上述绑定、异常拒绝和不可变性。合成测试及实际日志的离线对照不能替代新维护边界、当前完整保全、原账本与业务归属重验，亦不能解决已恢复旧版后数据持续变化的问题。真正有审计的重基准/续跑执行器仍待开发和单独放行，原日志不改写、不截断，完整发布继续暂缓。没有新增生产环境变量、配置、公开API/路由、前端/Python输入或依赖，OpenAPI与env.example无需变化。

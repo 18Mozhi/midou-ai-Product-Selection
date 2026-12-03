@@ -45,6 +45,162 @@ export function assertTaskCompatibilityMysql57Statement(sql) {
   );
 }
 
+/** Pure, offline diagnosis only. It cannot execute SQL, authorize or resume a run. */
+export function reconcileTaskCompatibilityJournal({
+  journalBytes,
+  expectedJournalSha256,
+  originalStatements,
+  expectedSchemaSha256,
+  expectedForwardSha256,
+  initialCatalog,
+  expectedInitialCatalogSha256,
+  observedCatalog,
+}) {
+  const reject = (condition, suffix) =>
+    fail(condition, "task_compatibility_reconciliation_" + suffix);
+  const sha = (value) => createHash("sha256").update(value).digest("hex");
+  const record = (value) =>
+    value !== null &&
+    typeof value === "object" &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value));
+  const exactKeys = (value, keys) =>
+    record(value) && same(Object.keys(value).sort(), [...keys].sort());
+  const digest = (value) => /^[a-f0-9]{64}$/.test(value ?? "");
+  reject(
+    ![
+      expectedJournalSha256,
+      expectedSchemaSha256,
+      expectedForwardSha256,
+      expectedInitialCatalogSha256,
+    ].every(digest),
+    "binding_invalid",
+  );
+  reject(
+    !(journalBytes instanceof Uint8Array) ||
+      journalBytes.byteLength === 0 ||
+      journalBytes.byteLength > 8 * 1024 * 1024,
+    "journal_size_invalid",
+  );
+  const bytes = Buffer.from(journalBytes);
+  reject(sha(bytes) !== expectedJournalSha256, "journal_digest_mismatch");
+  reject(
+    !Array.isArray(originalStatements) ||
+      originalStatements.length === 0 ||
+      originalStatements.length > 1000 ||
+      originalStatements.some(
+        (sql) => typeof sql !== "string" || !sql.trim() || sql.length > 65536,
+      ) ||
+      hash(originalStatements) !== expectedForwardSha256,
+    "original_plan_mismatch",
+  );
+  let text, records;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    reject(!text.endsWith("\n"), "journal_incomplete");
+    const lines = text.slice(0, -1).split("\n");
+    reject(
+      lines.some((line) => !line.trim()) || lines.length > 2 * originalStatements.length + 2,
+      "journal_record_count_invalid",
+    );
+    records = lines.map((line) => JSON.parse(line));
+  } catch {
+    throw Error("task_compatibility_reconciliation_journal_format_invalid");
+  }
+  const fields = {
+    columns: ["table", "name", "type", "nullable", "collation", "extra", "generation"],
+    fks: ["table", "column", "parent", "parent_column", "name", "rule"],
+    triggers: ["table", "name", "timing", "event", "body"],
+    indexes: ["table", "name", "column", "ordinal", "non_unique", "sub_part", "type"],
+    engines: ["table", "engine"],
+  };
+  const catalog = (value) => {
+    reject(!exactKeys(value, Object.keys(fields)), "catalog_shape_invalid");
+    const result = {};
+    for (const [key, keys] of Object.entries(fields)) {
+      reject(!Array.isArray(value[key]) || value[key].length > 50000, "catalog_shape_invalid");
+      reject(
+        value[key].some(
+          (row) =>
+            !exactKeys(row, keys) ||
+            Object.values(row).some(
+              (v) =>
+                v !== null &&
+                !((typeof v === "string" && v.length <= 65536) || Number.isSafeInteger(v)),
+            ),
+        ),
+        "catalog_shape_invalid",
+      );
+      result[key] = structuredClone(value[key]);
+    }
+    reject(Buffer.byteLength(JSON.stringify(result)) > 8 * 1024 * 1024, "catalog_size_invalid");
+    return result;
+  };
+  let state = catalog(initialCatalog);
+  const observed = catalog(observedCatalog);
+  reject(hash(normalized(state)) !== expectedInitialCatalogSha256, "initial_catalog_mismatch");
+  const first = records[0];
+  reject(
+    !exactKeys(first, ["kind", "schema_sha256", "forward_sha256", "before"]) ||
+      first.kind !== "begin" ||
+      first.schema_sha256 !== expectedSchemaSha256 ||
+      first.forward_sha256 !== expectedForwardSha256 ||
+      !record(first.before),
+    "header_mismatch",
+  );
+  let verified = 0,
+    pending = null;
+  for (const row of records.slice(1)) {
+    if (row?.kind === "started") {
+      reject(
+        !exactKeys(row, ["kind", "index", "sha256"]) ||
+          pending !== null ||
+          row.index !== verified ||
+          verified >= originalStatements.length ||
+          row.sha256 !== hash(originalStatements[verified]),
+        "started_prefix_invalid",
+      );
+      pending = row.index;
+    } else if (row?.kind === "verified") {
+      reject(
+        !exactKeys(row, ["kind", "index", "sha256", "metadata_sha256"]) ||
+          pending === null ||
+          row.index !== pending ||
+          row.sha256 !== hash(originalStatements[pending]),
+        "verified_prefix_invalid",
+      );
+      state = advance(state, originalStatements[pending]);
+      reject(row.metadata_sha256 !== hash(normalized(state)), "verified_metadata_mismatch");
+      verified++;
+      pending = null;
+    } else {
+      throw Error("task_compatibility_reconciliation_unexpected_record");
+    }
+  }
+  const observedHash = hash(normalized(observed));
+  const matches = [];
+  if (observedHash === hash(normalized(state))) matches.push("after_verified_prefix");
+  if (
+    pending !== null &&
+    observedHash === hash(normalized(advance(state, originalStatements[pending])))
+  )
+    matches.push("after_uncertain_statement");
+  reject(matches.length === 0, "observed_catalog_drift");
+  return {
+    status: "read_only_reconciled",
+    original_journal_sha256: expectedJournalSha256,
+    original_forward_sha256: expectedForwardSha256,
+    observed_metadata_sha256: observedHash,
+    verified_steps: verified,
+    uncertain_step: pending,
+    uncertain_execution: pending === null ? "no_pending_statement_record" : "unknown",
+    metadata_matches: matches,
+    metadata_only: true,
+    preservation_verified: false,
+    can_resume: false,
+    can_purge: false,
+  };
+}
+
 // Exclusive creation only; never truncates or reuses a prior run. Payloads are
 // operation hashes, schema checks and preservation digests, not rows or secrets.
 export async function createTaskCompatibilityJournal(path) {

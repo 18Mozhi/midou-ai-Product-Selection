@@ -10610,10 +10610,17 @@
     "testFiles": [
       "tests/unit/task-compatibility-runner.test.mjs",
       "tests/unit/task-cleanup-preservation.test.mjs",
-      "tests/unit/task-provenance-mysql57-fk-plan.test.mjs"
+      "tests/unit/task-provenance-mysql57-fk-plan.test.mjs",
+      "tests/unit/task-compatibility-reconciliation.test.mjs"
     ],
     "docs": ["docs/collection-task-compatibility-runner.md"],
-    "contract": "Local internal locally compiled96-statement MySQL5.7 separated-FK compatibility runner,verify default,no external SQL or runtime/CLI registration.Requires original source/schema pin,real stopped-writer coordinator and existing lock/native25/disabled drained intake;fresh original metadata and TRIGGER visibility,all metadata transitions compiled before DDL,original before/after DB/file hashes.Exclusive0600 JSONL append/fsync/readback logs started/verified;executeMigrationStatement retries disabled;every step exact live metadata readback.No auto replay partial/completed runs,no DDL rollback claim,no automatic purge.Candidatev6 false/empty and production untouched.RealMySQL5.7/catalog normalization/permission/lock/capacity and Node-only coordinator acceptance still pending;no Python/1688/AI/concurrency/source recovery/dead-letter replay. Mixed DROP/ADD FK ALTER rejected during precompilation before preservation/DDL. Guarded inverse81 statements,original rules restored before history-column drop;old70-step interrupted journals never reused or reset. Offline restriction model is not production MySQL acceptance."
+    "contract": "Local internal locally compiled96-statement MySQL5.7 separated-FK compatibility runner,verify default,no external SQL or runtime/CLI registration.Requires original source/schema pin,real stopped-writer coordinator and existing lock/native25/disabled drained intake;fresh original metadata and TRIGGER visibility,all metadata transitions compiled before DDL,original before/after DB/file hashes.Exclusive0600 JSONL append/fsync/readback logs started/verified;executeMigrationStatement retries disabled;every step exact live metadata readback.No auto replay partial/completed runs,no DDL rollback claim,no automatic purge.Candidatev6 false/empty and production untouched.RealMySQL5.7/catalog normalization/permission/lock/capacity and Node-only coordinator acceptance still pending;no Python/1688/AI/concurrency/source recovery/dead-letter replay. Mixed DROP/ADD FK ALTER rejected during precompilation before preservation/DDL. Guarded inverse81 statements,original rules restored before history-column drop;old70-step interrupted journals never reused or reset. Offline restriction model is not production MySQL acceptance.",
+    "readOnlyInterruptedReconciliation": {
+      "function": "reconcileTaskCompatibilityJournal",
+      "contract": "Pure offline strict original journal/plan/catalog SHA and contiguous receipt checks. Metadata equivalence never resolves unknown DDL/DML execution. Always can_resume=false,can_purge=false,preservation_verified=false. No CLI,runtime registration,DB/files/services mutation or raw payload return.8MiB diagnostic inputs,1000 statements maximum.",
+      "test": "tests/unit/task-compatibility-reconciliation.test.mjs",
+      "productionAcceptance": "Fresh read-only SFTP original073 journal with retained20261203T152000Z catalog only; verified2,uncertain2,matching before/after but execution unknown. Not current preservation or authorization."
+    }
   },
   "taskCleanupNodeOnlyWriterBoundary20261201": {
     "sourceFiles": ["scripts/baota-account-cutover-control.py"],
