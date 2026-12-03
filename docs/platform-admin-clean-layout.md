@@ -51,4 +51,4 @@
 - `node scripts/build-admin-ai-native-frontend.mjs --admin-presentation`：沿用正式前端保全基线，仅增加公共展示文件，八个待发布功能覆盖仍保留；新增 `--admin-presentation` 是后台整体展示的显式构建开关，默认 AI 独立构建不纳入全局后台样式，避免窄范围 AI 发布夹带全站改造；不通过全量打包夹带未发布业务功能。
 - `node --test tests/unit/platform-admin-clean-browser.test.mjs`：真实原生 Vue 构建，模拟 API 失败/拒绝/空态与 AI 配置列表，桌面/平板/手机、三主题、帮助交互，并复用安全/开放平台/系统状态/日志的既有成功夹具检查有记录布局；不连接业务数据库。模拟读取不是生产业务验收。
 
-本轮不发布、不重启、不改数据库。将来发布必须单独确认前端范围，静态页面更新不需要重启 Node/Python；保持原权限和接口。本改动没有新增 API 字段、环境变量、超时或并发项，因此不改 OpenAPI 或 .env.example。布局间距仅由 `platform-admin-clean.css` 的 `--admin-space` 控制，不新增后台业务开关。
+经用户明确授权后，使用 `python -B scripts/deploy-account-baota.py --admin-presentation-only` 发布；仅前端静态文件、不重启、不改数据库。入口固定已验证 UI 提交、旧正式 index 和新构建 index，并复用原正式协调器排他锁、站点身份、健康门禁与原子替换。发布前后核对全后端清单、API/Worker/Python 进程身份、受限环境散列及全部原资源；保留旧资源但不创建备份，不执行任务清理或迁移。失败不得盲目重跑，先核对实际 index、回执和进程。静态页面更新不需要重启 Node/Python；保持原权限和接口。本改动没有新增 API 字段、环境变量、超时或并发项，因此不改 OpenAPI 或 .env.example。布局间距仅由 `platform-admin-clean.css` 的 `--admin-space` 控制，不新增后台业务开关。

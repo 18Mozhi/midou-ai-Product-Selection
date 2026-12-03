@@ -324,6 +324,7 @@ def main():
     action.add_argument("--continue-evidence-suffix", action="store_true")
     action.add_argument("--recover-retired-runtime", action="store_true")
     action.add_argument("--frontend-only", action="store_true")
+    action.add_argument("--admin-presentation-only", action="store_true")
     action.add_argument("--collection-controls-node", action="store_true")
     action.add_argument("--collection-controls-node-rollback", action="store_true")
     action.add_argument("--collection-executor-only", action="store_true")
@@ -400,7 +401,19 @@ def main():
     parser.add_argument("--task-cleanup-operation")
     parser.add_argument("--task-cleanup-operation-sha256")
     parser.add_argument("--task-cleanup-approval-sha256")
+    scripts = pathlib.Path(__file__).resolve().parent
     args = parser.parse_args()
+    if args.admin_presentation_only:
+        if any((args.plan_sha256, args.expected_previous_sha, args.ai_settings_resume_receipt,
+                args.task_cleanup_operation, args.task_cleanup_approval_sha256, args.task_cleanup_operation_sha256,
+                args.interrupted_build_sha, args.interrupted_plan_sha256, args.sealed_records,
+                args.expected_module_sha256, args.expected_scheduler_sha256, args.expected_registry_sha256)):
+            parser.error("Administrator presentation accepts no runtime, migration or cleanup arguments")
+        deploy = runpy.run_path(str(scripts / "deploy-baota.py"))
+        presentation = runpy.run_path(str(scripts / "baota-admin-presentation-release.py"))
+        print(json.dumps(presentation["publish"](scripts.parent, deploy, project_ssh, transfer_exclusive)))
+        return
+
     scripts = pathlib.Path(__file__).resolve().parent
     if args.ai_settings_independent or args.ai_settings_navigation_only or args.ai_settings_route_only or args.ai_settings_history or args.ai_settings_configurations or args.ai_settings_inference:
         if any((args.expected_previous_sha, args.plan_sha256, args.expected_module_sha256,
