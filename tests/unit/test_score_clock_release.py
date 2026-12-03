@@ -21,6 +21,22 @@ class ScoreClockRelease(unittest.TestCase):
     def health(self, status="degraded"):
         return {"status": status, "services": {"api": "available", "worker": "available"}}
 
+    def test_only_owned_drained_pause_can_explain_backpressure(self):
+        initial = self.fixture(); initial.update(active_runs=1, failed_total=0, timed_out_total=0)
+        initial["queues"][0]["active_runs"] = 1
+        current = copy.deepcopy(initial); current.update(active_runs=0, backpressure=True,
+            observed_at=(NOW+timedelta(seconds=120)).isoformat())
+        current["queues"][0]["active_runs"] = 0
+        baseline = (initial, self.health(), NOW.isoformat())
+        mod["guard_admission"](current, self.health(), NOW+timedelta(seconds=120), baseline)
+        with self.assertRaises(RuntimeError): mod["guard_admission"](current, self.health(), NOW+timedelta(seconds=120))
+        for key, value in [("active_runs", 1), ("failed_total", 1), ("timed_out_total", 1)]:
+            bad = copy.deepcopy(current); bad[key] = value
+            with self.assertRaises(RuntimeError): mod["guard_admission"](bad, self.health(), NOW+timedelta(seconds=120), baseline)
+        with self.assertRaises(RuntimeError): mod["guard_admission"](current, self.health(), NOW+timedelta(seconds=181), baseline)
+        bad = copy.deepcopy(current); bad["queues"][0]["last_result_error_code"] = "intelligence_model_unavailable"
+        with self.assertRaises(RuntimeError): mod["guard_admission"](bad, self.health(), NOW+timedelta(seconds=120), baseline)
+
     def test_remote_loader_roundtrip_and_command_bound(self):
         contents = {n: (ROOT / "scripts" / f).read_text(encoding="utf-8") for n, f in {
             "clock": "baota-score-clock-release.py", "ai": "baota-admin-ai-release.py",

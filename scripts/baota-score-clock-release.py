@@ -24,15 +24,23 @@ def validate_changes(changed):
         raise RuntimeError("score_clock_source_scope_invalid")
 
 
-def guard_admission(snapshot, health, now=None):
+def guard_admission(snapshot, health, now=None, paused_baseline=None):
     now = now or datetime.now(timezone.utc)
     def recent(stamp, seconds):
         try: age = (now - datetime.fromisoformat(stamp.replace("Z", "+00:00"))).total_seconds()
         except (TypeError, ValueError, AttributeError): return False
         return 0 <= age <= seconds
+    paused = paused_baseline is not None
+    if paused:
+        initial, initial_health, stamp = paused_baseline
+        guard_admission(initial, initial_health, datetime.fromisoformat(stamp))
+        if (not recent(stamp, 180) or snapshot.get("active_runs") != 0
+                or any(q.get("active_runs") != 0 for q in snapshot.get("queues", []))
+                or any(snapshot.get(k) != initial.get(k) for k in ("failed_total", "timed_out_total", "snapshot_publish_failed_total"))):
+            raise RuntimeError("score_clock_paused_boundary_invalid")
     if (health.get("status") not in ("available", "degraded") or health.get("services") != {"api": "available", "worker": "available"}
             or snapshot.get("status") != "running" or not recent(snapshot.get("observed_at"), 20)
-            or snapshot.get("backpressure") is not False or snapshot.get("suspected_stuck_runs") != 0
+            or (snapshot.get("backpressure") is not False and not paused) or snapshot.get("suspected_stuck_runs") != 0
             or snapshot.get("snapshot_publish_failed_total") != 0 or snapshot.get("failed_last_minute") != 0):
         raise RuntimeError("score_clock_unrelated_health_failure")
     queues = snapshot.get("queues")
@@ -42,7 +50,10 @@ def guard_admission(snapshot, health, now=None):
     for q in queues:
         if q.get("circuit_state") == "open" or recent(q.get("last_failed_at"), 60):
             raise RuntimeError("score_clock_unrelated_queue_failure")
-        if q.get("last_result_error_code") and recent(q.get("last_result_at"), 60):
+        frozen_score = paused and q.get("name") == "opportunity_scoring" and any(
+            old.get("name") == q.get("name") and all(old.get(k) == q.get(k) for k in ("last_result_error_code", "last_result_at"))
+            for old in initial["queues"])
+        if q.get("last_result_error_code") and (recent(q.get("last_result_at"), 60) or frozen_score):
             if (q.get("name"), q.get("last_result_error_code")) != ("opportunity_scoring", "opportunity_score_lease_lost"):
                 raise RuntimeError("score_clock_unrelated_business_failure")
             explained = True
@@ -76,14 +87,23 @@ def run_remote(upload, digest, modules):
     if sha((root / "frontend/index.html").read_bytes()) != package["index_before"] or sha((root / "config/release.env").read_bytes()) != package["release_before"] or ai["python_identity"](root) != package["python_before"]:
         raise RuntimeError("score_clock_protected_runtime_drift")
     prepare(root, package, lambda p, limit: p.read_bytes(), ai)
+    admitted = []
+    drain = drain_module["BaselineClaimDrain"](root, ai["NODE"])
     def admission(base):
         with urllib.request.urlopen(base + "/api/v1/health/available", timeout=10) as r: health = json.load(r)["data"]
-        return guard_admission(json.loads((root / "runtime/worker-scheduler.json").read_bytes()), health)
+        if admitted:
+            marker = root / "runtime/verification/collection-claims.pause"
+            if not drain.pause_attempted or marker.is_symlink() or json.loads(marker.read_bytes()).get("maintenanceId") != drain.owner:
+                raise RuntimeError("score_clock_paused_owner_changed")
+            drain.verify_final()
+        snapshot = json.loads((root / "runtime/worker-scheduler.json").read_bytes())
+        result = guard_admission(snapshot, health, paused_baseline=admitted[0] if admitted else None)
+        if not admitted: admitted.append((snapshot, health, datetime.now(timezone.utc).isoformat()))
+        return result
     admission("https://midouai.medouai.com")
     # This is the existing installer's fixed-module extension slot (legacy name).
     # No AI config, adapter, model call or AI service operation is performed.
     trend["prepare_admin_ai"] = lambda r, p, reader: prepare(r, p, reader, ai)
-    drain = drain_module["BaselineClaimDrain"](root, ai["NODE"])
     expected = dict(package["backend_before"]); expected[MODULE] = package["files"][MODULE]["after"]
     success = False
     try:
