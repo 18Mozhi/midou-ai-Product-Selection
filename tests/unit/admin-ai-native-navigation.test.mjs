@@ -137,9 +137,10 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
         await page.reload();
         await page.getByLabel("模型 ID", { exact: true }).waitFor();
         assert.equal(new URL(page.url()).pathname, "/platform-admin/ai-settings");
+        await page.getByLabel("手动填写模型 ID", { exact: true }).check();
         await page.getByLabel("模型 ID", { exact: true }).fill("fixture-new-model");
         await page.getByLabel("我已确认该服务").check();
-        await page.getByRole("button", { name: "保存并启用", exact: true }).click();
+        await page.getByRole("button", { name: "保存并使用所选模型", exact: true }).click();
         await page.getByRole("status").filter({ hasText: "已保存并启用" }).waitFor();
         assert.equal(writes, 1);
         assert.equal(await page.getByLabel("API 密钥", { exact: true }).inputValue(), "");
@@ -258,7 +259,7 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
       await page.getByLabel("API 基础地址").fill("https://draft.example.cn/v1");
       await page.getByLabel("API 密钥", { exact: true }).fill("fixture-draft-key");
       await page.getByLabel("我已确认该服务").check();
-      await page.getByRole("button", { name: "获取供应商模型列表", exact: true }).click();
+      // Model discovery starts automatically after the confirmed address/key draft settles.
       await page.getByRole("combobox", { name: "模型 ID", exact: true }).waitFor();
       await page
         .getByRole("combobox", { name: "模型 ID", exact: true })
@@ -269,21 +270,21 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
         await page.getByLabel("API 密钥", { exact: true }).inputValue(),
         "fixture-draft-key",
       );
-      await page.getByRole("button", { name: "测试当前供应商与模型", exact: true }).click();
-      await page.getByRole("status").filter({ hasText: "实际模型调用测试通过" }).waitFor();
+      await page.getByRole("button", { name: "测试所选模型", exact: true }).click();
+      await page.getByRole("status").filter({ hasText: "当前所选模型调用测试通过" }).waitFor();
       assert.equal(writes, 0);
       assert.equal(
         await page.getByLabel("API 密钥", { exact: true }).inputValue(),
         "fixture-draft-key",
       );
-      await page.getByRole("button", { name: "保存并启用", exact: true }).click();
+      await page.getByRole("button", { name: "保存并使用所选模型", exact: true }).click();
       await page.getByRole("status").filter({ hasText: "已保存并启用" }).waitFor();
       assert.equal(writes, 1);
       assert.equal(await page.getByLabel("API 密钥", { exact: true }).inputValue(), "");
-      await page.getByText("配置历史与切换", { exact: false }).click();
+      await page.getByText("配置变更记录", { exact: false }).click();
       await page.getByLabel("历史配置", { exact: true }).selectOption("1");
       await page.getByLabel("我已确认该服务").check();
-      await page.getByRole("button", { name: "切换到此历史配置", exact: true }).click();
+      await page.getByRole("button", { name: "高级：恢复此旧版本", exact: true }).click();
       await page.getByRole("status").filter({ hasText: "已切换到历史供应商" }).waitFor();
       assert.equal(await page.getByLabel("供应商名称").inputValue(), "supplier-a");
       assert.equal(restores, 1);

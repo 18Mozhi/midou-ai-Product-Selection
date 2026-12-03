@@ -6096,7 +6096,7 @@
       "historyAndTests": {
         "scope": "Backward-compatible v1 read/v2 encrypted envelope writes prevent legacy writers dropping history; append-only configuration versions, explicit historical switch, guarded draft model list and synthetic chat test; no model management or implicit save",
         "limits": "1MiB encrypted file; at most1000 history entries, reject without deletion at capacity; model list at most1000 IDs; synthetic test max_tokens32 and15s cap",
-        "status": "local implementation; not deployed",
+        "status": "AI history/models/tests published in f5ad79bbf; current-draft autoload and direct-selection correction local-only until separately released",
         "frontendReleaseGuard": "Refuse new UI until exact3 compiled backend SHA match and real history API is registered with401 auth gate; never upload new UI against old API"
       },
       "nativeNavigationRelease": {
@@ -6148,7 +6148,13 @@
         "../tests/e2e/admin-ai-provider-settings.spec.ts"
       ],
       "status": "implemented",
-      "statusDetail": "local verification only; production release and real provider inference remain unaccepted"
+      "statusDetail": "local verification only; production release and real provider inference remain unaccepted",
+      "directModelSelection": {
+        "source": "../apps/web/src/components/AiProviderSettings.vue",
+        "test": "../tests/unit/admin-ai-draft-model-flow.test.mjs",
+        "contract": "Choose one current model in the primary form; confirmed current draft loads models automatically after650ms with at most one provider request in flight; coalesce edits and discard stale results, no retry loop, no implicit save or activation. History remains secondary. Endpoint edit revokes confirmation; no legacy saved-check request, no key persistence in browser.",
+        "releaseScope": "Frontend only against already-published models/test APIs; no service restart, DB/config migration, provider switch, AI-off flag or model management."
+      }
     },
     "aiAssistedAnalysis": {
       "module": "M04-07",

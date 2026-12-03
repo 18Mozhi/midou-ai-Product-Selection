@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ApiClientError, createApiClient } from "../api-client";
 const props = defineProps<{ apiBaseUrl: string; embedded?: boolean }>();
 const request = createApiClient(props.apiBaseUrl || "/api/v1");
@@ -22,6 +22,9 @@ const current = ref<Settings | null>(null),
   historyError = ref(""),
   selectedHistory = ref(""),
   models = ref<{ id: string }[]>([]),
+  modelsLoading = ref(false),
+  modelsMessage = ref(""),
+  modelsFailed = ref(false),
   manualModel = ref(false);
 const form = reactive({
   provider: "",
@@ -32,13 +35,116 @@ const form = reactive({
   clearApiKey: false,
   chinaProcessingConfirmed: false,
 });
+let modelTimer: ReturnType<typeof setTimeout> | undefined;
+let modelGeneration = 0;
+let pendingModels = false;
+let disposed = false;
+const sameEndpoint = () =>
+  form.baseUrl.replace(/\/+$/u, "") === current.value?.baseUrl.replace(/\/+$/u, "");
+const canLoadModels = computed(() => {
+  if (!current.value || !form.provider.trim() || !form.chinaProcessingConfirmed) return false;
+  try {
+    const url = new URL(form.baseUrl);
+    return (
+      ["http:", "https:"].includes(url.protocol) &&
+      Boolean(form.apiKey || form.clearApiKey || sameEndpoint())
+    );
+  } catch {
+    return false;
+  }
+});
+function cancelModelLoad() {
+  modelGeneration++;
+  pendingModels = false;
+  if (modelTimer !== undefined) clearTimeout(modelTimer);
+  modelTimer = undefined;
+}
+function scheduleModels() {
+  if (!canLoadModels.value || busy.value || uncertain.value || disposed || manualModel.value)
+    return;
+  if (modelTimer !== undefined) clearTimeout(modelTimer);
+  modelTimer = setTimeout(() => {
+    modelTimer = undefined;
+    void loadModels();
+  }, 650);
+}
 watch(
-  () => [form.provider, form.baseUrl, form.apiKey, form.clearApiKey],
-  () => {
-    models.value = [];
-    manualModel.value = false;
+  () => [form.provider, form.baseUrl, form.apiKey, form.clearApiKey, form.chinaProcessingConfirmed],
+  (value, before) => {
+    if (busy.value) return;
+    // A typed draft key must never be sent to a newly edited endpoint without
+    // confirming that endpoint, even if the previous endpoint was confirmed.
+    if (value[1] !== before[1] && form.chinaProcessingConfirmed)
+      form.chinaProcessingConfirmed = false;
+    cancelModelLoad();
+    if (value.slice(0, 4).some((entry, index) => entry !== before[index])) {
+      models.value = [];
+      manualModel.value = false;
+    }
+    if (value.slice(1, 4).some((entry, index) => entry !== before[index + 1])) form.model = "";
+    message.value = "";
+    modelsMessage.value = "";
+    modelsFailed.value = false;
+    scheduleModels();
   },
+  { flush: "sync" },
 );
+watch(manualModel, (manual) => {
+  cancelModelLoad();
+  if (!manual) scheduleModels();
+});
+onBeforeUnmount(() => {
+  disposed = true;
+  cancelModelLoad();
+});
+async function loadModels() {
+  if (!canLoadModels.value || !current.value || busy.value || uncertain.value || disposed) return;
+  if (modelsLoading.value) {
+    pendingModels = true;
+    return;
+  }
+  if (modelTimer !== undefined) clearTimeout(modelTimer);
+  modelTimer = undefined;
+  const generation = modelGeneration;
+  const draft = { ...form, model: "", expectedVersion: current.value.version };
+  modelsLoading.value = true;
+  models.value = [];
+  modelsMessage.value = "正在读取当前输入接口的模型列表，不会保存或切换配置。";
+  modelsFailed.value = false;
+  try {
+    const result = (
+      await request<{
+        reachable: boolean;
+        status: number;
+        models?: { id: string }[];
+        truncated?: boolean;
+      }>("/platform/ai-provider-settings/models", { method: "POST", body: draft })
+    ).data;
+    if (generation !== modelGeneration || disposed) return;
+    models.value = result.models ?? [];
+    if (!manualModel.value && !models.value.some((model) => model.id === form.model))
+      form.model = "";
+    modelsFailed.value = !result.reachable || !models.value.length;
+    modelsMessage.value = result.reachable
+      ? models.value.length
+        ? `已从当前输入的接口加载 ${models.value.length} 个模型${result.truncated ? "（仅显示前1000项）" : ""}。请选择要使用的一个模型，再测试并保存。`
+        : "当前输入的接口未返回可选模型；可核对地址或手动填写模型 ID，尚未保存。"
+      : `当前输入的接口读取模型失败（HTTP ${result.status}），不是旧配置的检查结果。请核对地址和密钥，修改后会重新加载；未保存或启用。`;
+  } catch (error) {
+    if (generation !== modelGeneration || disposed) return;
+    modelsFailed.value = true;
+    models.value = [];
+    modelsMessage.value = `当前输入的模型列表请求未完成：${explain(error)}`;
+  } finally {
+    modelsLoading.value = false;
+    // Never overlap provider requests or retry a failed endpoint in a loop.
+    // Edits made during one request coalesce into just the latest draft.
+    if (pendingModels && !disposed) {
+      pendingModels = false;
+      scheduleModels();
+    }
+  }
+}
 async function refreshHistory() {
   try {
     history.value = (await request<Settings[]>("/platform/ai-provider-settings/history")).data;
@@ -47,46 +153,39 @@ async function refreshHistory() {
     historyError.value = "历史读取失败，可重新读取；不影响已经确认的保存回执。";
   }
 }
-async function probe(operation: "models" | "test") {
-  if (!current.value || busy.value || uncertain.value || !form.chinaProcessingConfirmed) return;
+async function testModel() {
+  if (
+    !current.value ||
+    busy.value ||
+    modelsLoading.value ||
+    uncertain.value ||
+    !form.chinaProcessingConfirmed ||
+    !form.model
+  )
+    return;
+  cancelModelLoad();
   busy.value = true;
   failed.value = false;
   message.value = "";
   try {
     const result = (
       await request<{
-        reachable: boolean;
         status: number;
         elapsedMs: number;
-        models?: { id: string }[];
-        truncated?: boolean;
         inferenceVerified: boolean;
         errorCode?: string;
-      }>(`/platform/ai-provider-settings/${operation}`, {
+      }>("/platform/ai-provider-settings/test", {
         method: "POST",
         body: { ...form, expectedVersion: current.value.version },
       })
     ).data;
-    if (operation === "models") {
-      models.value = result.models ?? [];
-      manualModel.value = false;
-      if (models.value.length && !models.value.some((m) => m.id === form.model)) form.model = "";
-      failed.value = !result.reachable || !models.value.length;
-      message.value =
-        result.reachable && !models.value.length
-          ? "接口可达，但未返回可选择模型；可手动填写模型 ID，尚未验证推理或保存配置。"
-          : result.reachable
-            ? `已读取 ${models.value.length} 个模型${result.truncated ? "（仅显示前1000项）" : ""}，请选择；尚未保存或验证推理。`
-            : `模型列表读取失败（HTTP ${result.status}），未保存配置。`;
-    } else {
-      failed.value = !result.inferenceVerified;
-      message.value = result.inferenceVerified
-        ? `实际模型调用测试通过（${result.elapsedMs} 毫秒），使用固定合成测试文本；尚未保存当前编辑。`
-        : `模型调用测试未通过（HTTP ${result.status}，${result.errorCode ?? "请求失败"}），未保存配置。`;
-    }
+    failed.value = !result.inferenceVerified;
+    message.value = result.inferenceVerified
+      ? `当前所选模型调用测试通过（${result.elapsedMs} 毫秒），仅使用固定合成文本；请保存后才用于后续任务。`
+      : `当前所选模型调用测试未通过（HTTP ${result.status}，${result.errorCode ?? "请求失败"}），未保存或切换。`;
   } catch (error) {
     failed.value = true;
-    message.value = explain(error);
+    message.value = `当前输入的模型调用测试未完成：${explain(error)}`;
   } finally {
     busy.value = false;
   }
@@ -95,11 +194,15 @@ async function restoreHistory() {
   if (
     !current.value ||
     busy.value ||
+    modelsLoading.value ||
     uncertain.value ||
     !selectedHistory.value ||
     !form.chinaProcessingConfirmed
   )
     return;
+  cancelModelLoad();
+  models.value = [];
+  modelsMessage.value = "";
   busy.value = true;
   message.value = "";
   try {
@@ -142,6 +245,10 @@ function explain(error: unknown) {
     : "操作未完成，请重新读取确认当前配置。";
 }
 async function load() {
+  if (modelsLoading.value) return;
+  cancelModelLoad();
+  models.value = [];
+  modelsMessage.value = "";
   busy.value = true;
   message.value = "";
   try {
@@ -166,7 +273,16 @@ async function load() {
   }
 }
 async function save() {
-  if (!current.value || busy.value || uncertain.value) return;
+  if (
+    !current.value ||
+    busy.value ||
+    modelsLoading.value ||
+    uncertain.value ||
+    !form.model ||
+    !form.chinaProcessingConfirmed
+  )
+    return;
+  cancelModelLoad();
   busy.value = true;
   message.value = "";
   try {
@@ -192,29 +308,6 @@ async function save() {
     busy.value = false;
   }
 }
-async function check() {
-  busy.value = true;
-  message.value = "";
-  try {
-    const result = (
-      await request<{ reachable: boolean; modelListed: boolean; status: number }>(
-        "/platform/ai-provider-settings/check",
-        { method: "POST", body: {} },
-      )
-    ).data;
-    failed.value = !result.reachable || !result.modelListed;
-    message.value = result.reachable
-      ? result.modelListed
-        ? "接口可达，模型列表包含当前模型。尚未验证推理与真实业务任务。"
-        : "接口可达，但模型列表未包含当前模型；请核对模型 ID。"
-      : `接口检查未通过（HTTP ${result.status}），未验证推理。`;
-  } catch (error) {
-    failed.value = true;
-    message.value = explain(error);
-  } finally {
-    busy.value = false;
-  }
-}
 onMounted(load);
 </script>
 
@@ -225,7 +318,7 @@ onMounted(load);
         <h2>AI 服务配置</h2>
         <p>更换供应商、接口和模型。仅支持 OpenAI 兼容接口，不会启动或管理模型服务。</p>
       </div>
-      <button type="button" :disabled="busy" @click="load">重新读取配置</button>
+      <button type="button" :disabled="busy || modelsLoading" @click="load">重新读取配置</button>
     </header>
     <p v-if="current">
       当前：{{ current.provider }} · {{ current.model }} ·
@@ -244,19 +337,33 @@ onMounted(load);
               placeholder="填写实际供应商名称"
           /></label>
           <label
-            >模型 ID<select
-              v-if="models.length && !manualModel"
+            >要使用的模型<select
+              v-if="!manualModel"
               v-model="form.model"
               aria-label="模型 ID"
+              :disabled="modelsLoading"
               required
             >
-              <option disabled value="">请选择供应商返回的模型</option>
+              <option disabled value="">
+                {{ modelsLoading ? "正在加载当前接口的模型…" : "请选择要使用的模型" }}
+              </option>
+              <option
+                v-if="
+                  sameEndpoint() &&
+                  current.model &&
+                  !models.some((model) => model.id === current!.model)
+                "
+                :value="current.model"
+              >
+                {{ current.model }}（当前已使用，列表尚未加载）
+              </option>
               <option v-for="model in models" :key="model.id" :value="model.id">
                 {{ model.id }}
               </option></select
             ><input
               v-else
               v-model="form.model"
+              aria-label="模型 ID"
               required
               maxlength="160"
               placeholder="填写供应商提供的模型 ID"
@@ -269,7 +376,8 @@ onMounted(load);
               maxlength="500"
               placeholder="填写包含 /v1 的实际接口地址"
             /><small
-              >不要填写 /chat/completions；公网地址必须使用 HTTPS，禁止本机和云元数据地址。</small
+              >不要填写 /chat/completions；公网地址必须使用
+              HTTPS，禁止本机和云元数据地址。更换地址后请重新确认下方处理范围。</small
             ></label
           >
           <label
@@ -309,32 +417,40 @@ onMounted(load);
           />我已确认该服务在中国境内处理业务数据，并有权使用该服务。</label
         >
         <div class="ai-provider-actions">
-          <button type="button" :disabled="!form.chinaProcessingConfirmed" @click="probe('models')">
-            获取供应商模型列表
+          <button type="button" :disabled="!canLoadModels || modelsLoading" @click="loadModels">
+            {{ modelsLoading ? "正在加载模型" : "重新加载当前接口模型" }}
           </button>
           <button
             type="button"
-            :disabled="!form.chinaProcessingConfirmed || !form.model"
-            @click="probe('test')"
+            :disabled="!form.chinaProcessingConfirmed || !form.model || modelsLoading"
+            @click="testModel"
           >
-            测试当前供应商与模型
+            测试所选模型
           </button>
-          <button type="submit" :disabled="!form.chinaProcessingConfirmed">保存并启用</button>
+          <button
+            type="submit"
+            :disabled="!form.chinaProcessingConfirmed || !form.model || modelsLoading"
+          >
+            保存并使用所选模型
+          </button>
         </div>
-        <label v-if="models.length" class="ai-provider-check"
+        <p
+          :role="modelsFailed ? 'alert' : 'status'"
+          :aria-busy="modelsLoading"
+          v-if="modelsMessage"
+        >
+          {{ modelsMessage }}
+        </p>
+        <label class="ai-provider-check"
           ><input v-model="manualModel" type="checkbox" />手动填写模型 ID</label
         >
         <small
-          >获取模型和调用测试使用当前编辑内容，不会保存或切换运行配置。测试只发送固定合成文本，不发送商品或客户数据。</small
+          >填写地址和密钥（或明确无需密钥），确认处理范围后自动加载模型。一次只选择一个当前使用的模型；只有点击“保存并使用所选模型”才会启用。测试不保存配置，只发送固定合成文本。</small
         >
       </fieldset>
-      <button type="button" :disabled="busy || uncertain" @click="check">
-        检查已保存接口与模型列表
-      </button>
-      <small>检查只读取已保存配置的模型列表，不发送商品或客户数据，不代表推理成功。</small>
     </form>
     <details v-if="current" class="ai-provider-history">
-      <summary>配置历史与切换（{{ history.length }} 条）</summary>
+      <summary>配置变更记录（{{ history.length }} 条）</summary>
       <p v-if="historyError" role="alert">{{ historyError }}</p>
       <label
         >历史配置<select
@@ -355,14 +471,16 @@ onMounted(load);
         </select></label
       >
       <p>
-        历史密钥只在后端加密保存，不回显。切换会新增版本，不覆盖旧记录；需先确认上方数据处理范围。
+        日常选择模型请使用上方下拉框；这里仅用于查看记录或高级恢复旧版本。密钥仅后端加密保存，不回显；恢复会新增版本，不覆盖旧记录。
       </p>
       <button
         type="button"
-        :disabled="busy || uncertain || !selectedHistory || !form.chinaProcessingConfirmed"
+        :disabled="
+          busy || modelsLoading || uncertain || !selectedHistory || !form.chinaProcessingConfirmed
+        "
         @click="restoreHistory"
       >
-        切换到此历史配置
+        高级：恢复此旧版本
       </button>
     </details>
     <p v-if="uncertain">
