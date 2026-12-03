@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlatformHelp from "./PlatformHelp.vue";
 import AiProviderSettings from "./AiProviderSettings.vue";
 defineProps<{ apiBaseUrl: string }>();
 </script>
@@ -6,7 +7,9 @@ defineProps<{ apiBaseUrl: string }>();
   <section class="admin-ai-workspace" aria-labelledby="admin-ai-title">
     <header class="admin-ai-workspace-heading">
       <h1 id="admin-ai-title">AI 服务配置</h1>
-      <p>集中管理供应商与模型，测试、保存、一键切换。</p>
+      <PlatformHelp label="AI 模型配置说明"
+        >集中管理供应商与模型，测试、保存、一键切换。</PlatformHelp
+      >
     </header>
     <AiProviderSettings :api-base-url="apiBaseUrl" embedded />
   </section>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ApiClientError, createApiClient } from "../api-client";
 import { applyCachedTheme, applyShellDensity, themes, type ThemeId } from "../design/theme";
@@ -33,6 +33,8 @@ import NavigationWorkspaceSidebar from "./NavigationWorkspaceSidebar.vue";
 import { DiscoveryOverlay, surfaceComponents } from "./navigation-surface-registry";
 import "../member-workspace-polish.css";
 
+import { platformAdminPresentation } from "../platform-admin-presentation";
+
 type Shell = NavigationShellKind;
 type State =
   "loading" | "ready" | "expired" | "forbidden" | "context_required" | "rate_limited" | "blocked";
@@ -50,6 +52,10 @@ interface GuardSummary {
   account_rehearsal?: true;
 }
 const props = defineProps<{ shell: Shell; apiBaseUrl: string; account?: boolean }>();
+provide(
+  platformAdminPresentation,
+  computed(() => props.shell === "platform_admin"),
+);
 const request = createApiClient(props.apiBaseUrl);
 const route = useRoute();
 const navigationHelp = ref<HTMLDetailsElement | null>(null);
@@ -762,3 +768,5 @@ onUnmounted(() => {
 <style src="../signal-ledger-workflows.css"></style>
 <style src="../navigation-shell-c.css"></style>
 <style src="../midou-workspace.css"></style>
+
+<style src="../platform-admin-clean.css"></style>

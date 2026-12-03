@@ -1,5 +1,9 @@
 <script setup lang="ts">
-withDefaults(
+import { computed, inject } from "vue";
+import { platformAdminPresentation, platformPageHelp } from "../platform-admin-presentation";
+import PlatformHelp from "./PlatformHelp.vue";
+const cleanAdmin = inject(platformAdminPresentation, undefined);
+const props = withDefaults(
   defineProps<{
     title: string;
     description?: string;
@@ -9,6 +13,7 @@ withDefaults(
   }>(),
   { description: "", headingLevel: 2, titleId: undefined },
 );
+const helpText = computed(() => props.description || platformPageHelp[props.title] || "");
 </script>
 
 <template>
@@ -21,7 +26,10 @@ withDefaults(
         class="platform-page-header__title"
         >{{ title }}</component
       >
-      <p v-if="description" class="platform-page-header__description">{{ description }}</p>
+      <PlatformHelp v-if="helpText && cleanAdmin" :label="`${title}说明`">
+        {{ helpText }}
+      </PlatformHelp>
+      <p v-else-if="description" class="platform-page-header__description">{{ description }}</p>
     </div>
     <div v-if="$slots.default" class="platform-page-header__actions"><slot /></div>
   </header>

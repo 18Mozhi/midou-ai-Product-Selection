@@ -1,0 +1,429 @@
+/* Platform administrator presentation only. Never suppress notices or business controls. */
+html[data-design="commerce"] #app main.role-shell.role-shell--c[data-shell="platform_admin"] {
+  --admin-space: 20px;
+  --admin-radius: 8px;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-content {
+  min-width: 0;
+  padding: 20px 24px 32px;
+  background: var(--so-background, var(--so-panel-soft));
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-top-breadcrumb {
+  margin-bottom: 16px;
+  font-size: 12px;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-content
+  > section {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  max-width: 1600px;
+  margin-inline: auto;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .platform-page-header,
+    .security-hero,
+    .source-header,
+    .admin-ai-workspace-heading,
+    .credential-center > header
+  ) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding: 16px 20px;
+  margin: 0 0 var(--admin-space);
+  border: 1px solid var(--so-border);
+  border-radius: var(--admin-radius);
+  background: var(--so-panel);
+  box-shadow: none;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .platform-page-header__identity {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .platform-page-header__title,
+    .security-hero h1,
+    .source-header h1,
+    .admin-ai-workspace-heading h1,
+    .credential-center > header h2,
+    .collection-verification > h1
+  ) {
+  margin: 0;
+  color: var(--so-text);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: normal;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .platform-dashboard-grid,
+    .platform-data-layout,
+    .governance-main,
+    .security-grid,
+    .open-platform-grid,
+    .credential-grid,
+    .provider-list,
+    .source-list
+  ) {
+  gap: var(--admin-space);
+  min-width: 0;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .platform-data-workspace,
+    .governance-context,
+    .governance-table,
+    .platform-log-table-wrap,
+    .provider-table-wrap,
+    .adapter-table-wrap,
+    .collection-task-table-card,
+    .platform-content__surface,
+    .platform-notifications__surface
+  ) {
+  min-width: 0;
+  border-color: var(--so-border);
+  border-radius: var(--admin-radius);
+  box-shadow: none;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .platform-data-filter,
+    .governance-filter,
+    .platform-log-filter,
+    .security-filter-bar,
+    .provider-filters,
+    .adapter-toolbar,
+    .source-toolbar,
+    .collection-task-filters,
+    .task-workspace-filters,
+    .open-org-filter
+  ) {
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--admin-radius);
+  background: var(--so-panel-soft);
+  align-items: end;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .platform-page-header__actions,
+    .security-hero-actions,
+    .credential-header-actions,
+    .source-actions,
+    .provider-list-tools,
+    .governance-filter-actions
+  ) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.provider-runtime-tabs, .security-view-nav, .platform-secondary-nav) {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px;
+  margin-bottom: 20px;
+  border: 1px solid var(--so-border);
+  border-radius: var(--admin-radius);
+  background: var(--so-panel);
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.provider-runtime-tabs, .security-view-nav, .platform-secondary-nav)
+  > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  line-height: 1.4;
+}
+/* Secondary metadata stays readable; never hide error, scope or stale-snapshot notices. */
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .platform-page-header__description,
+    .source-header p,
+    .credential-refresh-meta small,
+    .platform-data-footer,
+    .security-footer,
+    .account-updated,
+    .task-workspace-hint,
+    .governance-directory__note,
+    .p62-boundary-note,
+    .task-summary-scope,
+    .platform-content__review-note,
+    .platform-notifications__scope
+  ) {
+  color: var(--so-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin-block: 8px;
+  overflow-wrap: anywhere;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .technical-details {
+  margin-block: 12px;
+  font-size: 12px;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-content
+  :is(h2, h3) {
+  overflow-wrap: anywhere;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-content
+  :is(input, select, textarea) {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 1100px) {
+  html[data-design="commerce"] #app main.role-shell.role-shell--c[data-shell="platform_admin"] {
+    --admin-space: 16px;
+  }
+  html[data-design="commerce"]
+    #app
+    main.role-shell.role-shell--c[data-shell="platform_admin"]
+    .role-content {
+    padding: 16px;
+  }
+}
+@media (max-width: 640px) {
+  html[data-design="commerce"]
+    #app
+    main.role-shell.role-shell--c[data-shell="platform_admin"]
+    .role-content {
+    padding: 12px 12px 92px;
+  }
+  html[data-design="commerce"]
+    #app
+    main.role-shell.role-shell--c[data-shell="platform_admin"]
+    :is(
+      .platform-page-header,
+      .security-hero,
+      .source-header,
+      .admin-ai-workspace-heading,
+      .credential-center > header
+    ) {
+    padding: 14px;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  html[data-design="commerce"]
+    #app
+    main.role-shell.role-shell--c[data-shell="platform_admin"]
+    :is(
+      .platform-page-header__title,
+      .security-hero h1,
+      .source-header h1,
+      .admin-ai-workspace-heading h1,
+      .credential-center > header h2
+    ) {
+    font-size: 20px;
+  }
+  html[data-design="commerce"]
+    #app
+    main.role-shell.role-shell--c[data-shell="platform_admin"]
+    :is(.platform-page-header__actions, .security-hero-actions, .credential-header-actions) {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+/* Consistent evidence tables without replacing their responsive card/table switch. */
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-content
+  table {
+  font-size: 13px;
+  line-height: 1.55;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-content
+  th {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--so-text-muted);
+  background: var(--so-panel-soft);
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .role-content
+  :is(td, th) {
+  padding-block: 12px;
+  border-color: var(--so-border);
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .p67-workspace,
+    .p68-paper,
+    .p70-paper,
+    .acceptance-1688__content,
+    .source-state-panel,
+    .security-grid > section,
+    .platform-dashboard-grid > section
+  ) {
+  border-color: var(--so-border);
+  border-radius: var(--admin-radius);
+  box-shadow: none;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .redis-resilience__footer,
+    .mysql-resilience__footer,
+    .file-resilience__footer,
+    .source-help
+  ) {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--so-text-muted);
+}
+
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(
+    .ai-library-footnote p,
+    .ai-consent-hint,
+    .ai-current-actions small,
+    .ai-step-heading p,
+    .ai-editor-intro
+  ) {
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .ai-library-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.p61-panel > header p, .p68-note, .p70-runtime > p) {
+  color: var(--so-text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* A light tab rail requires explicit foregrounds, including inactive links. */
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.provider-runtime-tabs, .security-view-nav, .platform-secondary-nav)
+  > :is(a, button) {
+  color: var(--so-text);
+  background: transparent;
+  border: 1px solid transparent;
+  text-decoration: none;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.provider-runtime-tabs, .security-view-nav, .platform-secondary-nav)
+  > :is(a, button):is([aria-current="page"], [aria-pressed="true"]) {
+  color: var(--so-primary-strong);
+  background: var(--so-panel-soft);
+  border-color: var(--so-border);
+  font-weight: 600;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.provider-runtime-tabs, .security-view-nav, .platform-secondary-nav)
+  > :is(a, button):hover {
+  background: var(--so-panel-soft);
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .security-hero-actions {
+  flex-direction: row;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .security-hero-actions
+  > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.security-ops > .security-hero, .platform-dashboard > .platform-page-header) {
+  margin-bottom: 0;
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  :is(.p59-background, .p59-investigation) {
+  border-radius: var(--admin-radius);
+}
+html[data-design="commerce"]
+  #app
+  main.role-shell.role-shell--c[data-shell="platform_admin"]
+  .p59-investigation-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

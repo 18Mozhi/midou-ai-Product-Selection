@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PlatformHelp from "./PlatformHelp.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiClientError, createApiClient } from "../api-client";
@@ -461,7 +462,9 @@ onBeforeUnmount(() => {
       <section class="p59-investigation" aria-label="调查结果">
         <header class="p59-investigation-heading">
           <h2>调查结果</h2>
-          <p>筛选当前分类，查看匹配记录及原始证据字段。</p>
+          <PlatformHelp label="安全记录筛选说明"
+            >筛选当前分类，查看匹配记录及原始证据字段。</PlatformHelp
+          >
         </header>
         <form class="security-filter-bar" role="search" @submit.prevent="applyFilters">
           <label class="security-search-field"

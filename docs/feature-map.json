@@ -1,4 +1,127 @@
 {
+  "platformAdminCleanLayout": {
+    "sourceFiles": [
+      "apps/web/src/components/NavigationShell.vue",
+      "apps/web/src/components/PlatformPageHeader.vue",
+      "apps/web/src/components/PlatformHelp.vue",
+      "apps/web/src/platform-admin-presentation.ts",
+      "apps/web/src/platform-admin-clean.css"
+    ],
+    "testFiles": [
+      "tests/unit/platform-admin-clean-layout.test.mjs",
+      "tests/unit/platform-admin-clean-browser.test.mjs"
+    ],
+    "docs": ["docs/platform-admin-clean-layout.md"],
+    "routes": [
+      { "path": "/platform-admin", "surface": "platform-dashboard", "legacy": false },
+      { "path": "/platform-admin/accounts", "surface": "platform-account-center", "legacy": false },
+      {
+        "path": "/platform-admin/organizations",
+        "surface": "platform-account-center",
+        "legacy": true
+      },
+      {
+        "path": "/platform-admin/organizations/new",
+        "surface": "platform-account-center",
+        "legacy": true
+      },
+      {
+        "path": "/platform-admin/organizations/:organizationId",
+        "surface": "platform-account-center",
+        "legacy": true
+      },
+      { "path": "/platform-admin/users", "surface": "platform-account-center", "legacy": false },
+      { "path": "/platform-admin/admins", "surface": "platform-account-center", "legacy": false },
+      {
+        "path": "/platform-admin/permissions",
+        "surface": "platform-account-center",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/providers",
+        "surface": "provider-runtime-surface",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/providers/adapters",
+        "surface": "provider-runtime-surface",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/providers/sources",
+        "surface": "provider-runtime-surface",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/providers/sources/1688-acceptance",
+        "surface": "provider-runtime-surface",
+        "legacy": false
+      },
+      { "path": "/platform-admin/ai-settings", "surface": "admin-ai-settings", "legacy": false },
+      {
+        "path": "/platform-admin/credentials",
+        "surface": "provider-runtime-surface",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/collection",
+        "surface": "collection-runtime-surface",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/collection/overview",
+        "surface": "collection-runtime-surface",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/collection/browser-runtime",
+        "surface": "collection-runtime-surface",
+        "legacy": false
+      },
+      { "path": "/platform-admin/data", "surface": "platform-data-center", "legacy": false },
+      {
+        "path": "/platform-admin/governance",
+        "surface": "platform-governance-center",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/content",
+        "surface": "platform-management-center",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/notifications",
+        "surface": "platform-management-center",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/security",
+        "surface": "security-operations-center",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/open-platform",
+        "surface": "open-platform-center",
+        "legacy": false
+      },
+      {
+        "path": "/platform-admin/status",
+        "surface": "platform-management-center",
+        "legacy": false
+      },
+      { "path": "/platform-admin/logs", "surface": "platform-log-center", "legacy": false },
+      { "path": "/platform-admin/redis", "surface": "redis-resilience-center", "legacy": false },
+      { "path": "/platform-admin/mysql", "surface": "mysql-resilience-center", "legacy": false },
+      { "path": "/platform-admin/files", "surface": "file-resilience-center", "legacy": false },
+      {
+        "path": "/platform-admin/crawler-scheduler",
+        "surface": "crawler-scheduler-center",
+        "legacy": false
+      }
+    ],
+    "buildCommand": "node scripts/build-admin-ai-native-frontend.mjs --admin-presentation",
+    "contract": "Platform-admin presentation only; preserve route retirement, permissions, writes, visible risks and evidence scope. Native build retains eight unpublished functional overrides. Local verification is not publication."
+  },
   "accountPlatformMessages": {
     "sourceFiles": [
       "apps/api/src/mysql-platform-dashboard-repository.ts",
@@ -4526,12 +4649,7 @@
       "liveGateCredentialBoundary": "Fixed BaoTa SSH execution; Redis credentials remain in the server restricted environment file.",
       "purposes": ["cache", "queue", "rate", "sse"],
       "keyScope": "scoutops:v1:<purpose>:org:<organization_id>:ws:<workspace_id>:...",
-      "ttlPolicy": {
-        "cache": 300,
-        "queue": 86400,
-        "rate": 60,
-        "sse": 86400
-      },
+      "ttlPolicy": { "cache": 300, "queue": 86400, "rate": 60, "sse": 86400 },
       "runtimeEndpoint": "/api/v1/platform/operations/redis",
       "status": "verified",
       "statusDetail": "module_verified"
@@ -6166,14 +6284,20 @@
           "status": "implemented",
           "scope": "Common synthetic test only: max_tokens1024, single request15s cap, strict final sentinel preserved; HTTP acceptance, complete response and instruction verification are distinct.",
           "metadata": "responseComplete plus bounded diagnostics; no response/reasoning body or key echo",
-          "tests": ["tests/unit/admin-ai-inference-probe.test.mjs", "tests/unit/test_admin_ai_inference_release.py"],
+          "tests": [
+            "tests/unit/admin-ai-inference-probe.test.mjs",
+            "tests/unit/test_admin_ai_inference_release.py"
+          ],
           "releaseCommand": "python -B scripts/deploy-account-baota.py --ai-settings-inference",
           "productionScope": "Exact API module plus native frontend; Node restart only; preserve configuration files and permissions, Python/1688/concurrency/database unchanged."
         },
         "layoutRedesign": {
           "status": "implemented",
           "releaseEvidence": "runtime/verification/admin-ai-inference-release-<source_sha>.json",
-          "sources": ["apps/web/src/components/AiProviderSettings.vue", "apps/web/src/components/AdminAiSettingsPage.vue"],
+          "sources": [
+            "apps/web/src/components/AiProviderSettings.vue",
+            "apps/web/src/components/AdminAiSettingsPage.vue"
+          ],
           "test": "tests/unit/admin-ai-settings-layout.test.mjs",
           "contract": "Current model summary; desktop library/editor split; 1100px stacked and 640px single-column controls; native advanced timeout; explicit edit focus; existing three themes; no API, credential, consent, save or switch contract changes.",
           "release": "Layout alone is frontend-only; this authorized release pairs common inference API repair and restarts Node only, with no database, provider activation or credential action."
@@ -8067,12 +8191,7 @@
       "loading": "profile is loaded and rendered first from the valid account session even without organization context; authorization, sessions, notifications and assets settle independently in the background with explicit partial-failure feedback, and tenant-owned sections remain unavailable until a real organization and workspace are selected",
       "status": "implemented"
     },
-    {
-      "path": "/home",
-      "view": "HomeDashboard",
-      "domain": "work",
-      "status": "implemented"
-    },
+    { "path": "/home", "view": "HomeDashboard", "domain": "work", "status": "implemented" },
     {
       "path": "/work",
       "view": "Redirect",

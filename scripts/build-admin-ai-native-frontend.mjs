@@ -11,7 +11,15 @@ export const NATIVE_AI_FILES = new Set([
   "apps/web/src/components/AiProviderSettings.vue",
   "apps/web/src/components/AdminAiSettingsPage.vue",
 ]);
-export async function buildNativeAiFrontend({ baseline = false } = {}) {
+export const NATIVE_ADMIN_PRESENTATION_FILES = new Set([
+  "apps/web/src/components/NavigationShell.vue",
+  "apps/web/src/components/PlatformPageHeader.vue",
+  "apps/web/src/components/PlatformHelp.vue",
+  "apps/web/src/components/SecurityOperationsCenter.vue",
+  "apps/web/src/platform-admin-presentation.ts",
+  "apps/web/src/platform-admin-clean.css",
+]);
+export async function buildNativeAiFrontend({ baseline = false, adminPresentation = false } = {}) {
   process.env.NODE_ENV = "production";
   const root = process.cwd();
   const changed = execFileSync(
@@ -24,7 +32,12 @@ export async function buildNativeAiFrontend({ baseline = false } = {}) {
     .filter(Boolean);
   const overrides = new Map();
   for (const name of changed) {
-    if (!baseline && NATIVE_AI_FILES.has(name)) continue;
+    if (
+      !baseline &&
+      (NATIVE_AI_FILES.has(name) ||
+        (adminPresentation && NATIVE_ADMIN_PRESENTATION_FILES.has(name)))
+    )
+      continue;
     try {
       overrides.set(
         resolve(root, name),
@@ -77,10 +90,16 @@ export async function buildNativeAiFrontend({ baseline = false } = {}) {
     outDir,
     baseline,
     preservedBase: FRONTEND_BASE,
+    adminPresentation,
     sourceOverrides: [...overrides.keys()].map((x) => x.slice(root.length + 1)),
   };
 }
 if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename))
   console.log(
-    JSON.stringify(await buildNativeAiFrontend({ baseline: process.argv.includes("--baseline") })),
+    JSON.stringify(
+      await buildNativeAiFrontend({
+        baseline: process.argv.includes("--baseline"),
+        adminPresentation: process.argv.includes("--admin-presentation"),
+      }),
+    ),
   );

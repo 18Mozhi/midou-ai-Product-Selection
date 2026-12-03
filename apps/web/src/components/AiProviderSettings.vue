@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { ApiClientError, createApiClient } from "../api-client";
 import AppIcon from "./AppIcon.vue";
+import PlatformHelp from "./PlatformHelp.vue";
 const props = defineProps<{ apiBaseUrl: string; embedded?: boolean }>();
 const request = createApiClient(props.apiBaseUrl || "/api/v1");
 interface Settings {
@@ -441,7 +442,12 @@ onMounted(load);
         <div class="ai-panel-heading">
           <div>
             <p class="ai-eyebrow">配置库 · {{ configurations.configurations.length }} 套</p>
-            <h3>我的模型配置</h3>
+            <div class="ai-library-title">
+              <h3>我的模型配置</h3>
+              <PlatformHelp label="模型配置切换说明"
+                >选择已保存的配置，点击“使用”即可切换。</PlatformHelp
+              >
+            </div>
           </div>
           <button
             class="ai-button ai-button-quiet ai-add"
@@ -452,7 +458,6 @@ onMounted(load);
             <AppIcon name="plus" :size="16" />新增模型配置
           </button>
         </div>
-        <p class="ai-library-description">选择已保存的配置，点击“使用”即可切换。</p>
         <div v-if="!configurations.configurations.length" class="ai-library-empty">
           <span class="ai-empty-icon"><AppIcon name="settings" :size="25" /></span>
           <h4>还没有模型配置</h4>
@@ -530,7 +535,6 @@ onMounted(load);
               <span class="ai-step-number" aria-hidden="true">01</span>
               <div>
                 <h4 id="ai-connection-heading">连接与凭证</h4>
-                <p>填写供应商提供的接口信息。</p>
               </div>
             </div>
             <div class="ai-provider-grid">
@@ -601,7 +605,6 @@ onMounted(load);
               <span class="ai-step-number" aria-hidden="true">02</span>
               <div>
                 <h4 id="ai-model-heading">选择与测试模型</h4>
-                <p>从当前接口加载，一次选择一个模型。</p>
               </div>
             </div>
             <div class="ai-model-control">
