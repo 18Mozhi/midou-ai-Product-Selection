@@ -124,6 +124,12 @@ export async function captureTaskCompatibilityPreservation(db, options = {}) {
   return capturePreservation(db, options, options.stage);
 }
 
+// The only adopted prefix supported by the separately approved rebase engine.
+// No caller-provided column allowlist; the normal before/after paths stay strict.
+export async function captureTaskRebasePreservation(db, options = {}) {
+  return capturePreservation(db, options, "rebase_before");
+}
+
 /** Caller is the stopped-writer coordinator, not an HTTP route. No DDL is
  * allowed in mutate: MySQL DDL auto-commits and cannot satisfy this boundary. */
 export async function withTaskCleanupPreservationTransaction(db, options, mutate) {
@@ -215,7 +221,12 @@ async function capturePreservation(
       if (
         compatibilityStage &&
         added.some(
-          (name) => installed.some((c) => c.Field === name) !== (compatibilityStage === "after"),
+          (name) =>
+            installed.some((c) => c.Field === name) !==
+            (compatibilityStage === "after" ||
+              (compatibilityStage === "rebase_before" &&
+                table === "automatic_source_schedules" &&
+                name === "historical_last_task_id")),
         )
       )
         throw Error("compatibility_preservation_column_stage_invalid:" + table);
@@ -255,7 +266,15 @@ async function capturePreservation(
         new Set(pk.map((x) => x.Column_name)).size !== pk.length
       )
         throw Error("cleanup_preservation_primary_key_invalid:" + table);
-      for (const [, field] of compatibilityStage === "before" ? [] : links) {
+      const historyLinks =
+        compatibilityStage === "before"
+          ? []
+          : compatibilityStage === "rebase_before"
+            ? links.filter(
+                ([t, field]) => t === "automatic_source_schedules" && field === "last_task_id",
+              )
+            : links;
+      for (const [, field] of historyLinks) {
         const historical = "historical_" + field;
         if (
           !installed.some((c) => c.Field === field) ||
@@ -263,7 +282,9 @@ async function capturePreservation(
         )
           throw Error("cleanup_preservation_backfill_required:" + table);
         const [[row]] = await db.query(
-          `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${compatibilityStage ? quote(field) : `COALESCE(${quote(field)},${quote(historical)})`} <=> ${quote(historical)})`,
+          compatibilityStage === "rebase_before"
+            ? `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (CAST(${quote(field)} AS BINARY) <=> CAST(${quote(historical)} AS BINARY))`
+            : `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${compatibilityStage ? quote(field) : `COALESCE(${quote(field)},${quote(historical)})`} <=> ${quote(historical)})`,
         );
         if (Number(row?.mismatches) !== 0)
           throw Error("cleanup_preservation_history_conflict:" + table);
@@ -337,7 +358,12 @@ async function capturePreservation(
       tables,
       files,
       execution_rows,
-      ...(compatibilityStage ? { compatibility_phase: compatibilityStage } : {}),
+      ...(compatibilityStage
+        ? {
+            compatibility_phase:
+              compatibilityStage === "rebase_before" ? "before" : compatibilityStage,
+          }
+        : {}),
     };
   } finally {
     if (!ownedTransaction) await db.rollback();

@@ -69,3 +69,7 @@ MySQL 5.7 的同一 ALTER 内 DROP/ADD FOREIGN KEY 需要 INPLACE，但开启 fo
 验证：`node --test tests/unit/task-compatibility-rebase-proposal.test.mjs`，覆盖原073语句摘要绑定、新计划摘要、DDL/回填/触发器变动拒绝、未知DML拒绝、非法执行声明不生效、输入不可变与不输出 SQL。既有兼容、保全、清理及授权会话回归仍必须通过。无新 CLI、生产环境变量、API、前端/Python输入、依赖、数据库结构；OpenAPI与env.example不变，本轮无需重启。真正的新审计续跑执行器尚待确认上述规则后开发，正式发布继续暂缓，不能用这个提案替代执行或完整六项验收。
 
 注意：目录推演只覆盖现有 columns/fks/triggers/indexes/engines 字段，未包含列默认值、FK UPDATE_RULE 等完整定义；提案显式标注此范围，current_table_definition_verified 恒为 false。未来采纳前还必须只读核对完整表定义（含默认值、更新规则及表选项），不能以现有目录摘要替代。
+
+## 2026-12-04 本地执行器进展
+
+用户已确认上述审计规则，仅允许本地开发验证。新程序接口和固定单列保全路径见 [续跑执行器](task-compatibility-rebase-executor.md)。离线提案仍不执行；正式会话/审批/完整定义适配器尚未接入，原日志保持未知，生产操作继续暂缓。

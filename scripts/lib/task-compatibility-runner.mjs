@@ -8,6 +8,7 @@ import {
 import {
   taskCompatibilityAddedColumns,
   captureTaskCompatibilityPreservation,
+  captureTaskRebasePreservation,
   compareTaskCompatibilityPreservation,
 } from "./task-cleanup-preservation.mjs";
 import {
@@ -43,6 +44,278 @@ export function assertTaskCompatibilityMysql57Statement(sql) {
     /^ALTER TABLE /.test(sql) && /DROP FOREIGN KEY/.test(sql) && /ADD CONSTRAINT/.test(sql),
     "task_compatibility_mysql57_mixed_fk_alter_unsupported",
   );
+}
+
+/** Programmatic capability only: no CLI, default policy, environment switch or runtime registration. */
+export function createTaskCompatibilityRebaseExecutor(policy) {
+  const required = [
+    "authorize",
+    "assertWritersStopped",
+    "verifyOwnership",
+    "verifyDefinitions",
+    "readOriginalJournal",
+  ];
+  fail(
+    !policy || required.some((name) => typeof policy[name] !== "function"),
+    "task_rebase_independent_policy_required",
+  );
+  // Capture callbacks separately from all loaded operation parameters.
+  const capabilities = Object.fromEntries(
+    required.map((name) => [name, policy[name].bind(policy)]),
+  );
+  return async function executeRebase(
+    db,
+    {
+      pristineSchema,
+      expectedSchemaSha256,
+      reconciliationInput,
+      expectedReplacementForwardSha256,
+      expectedBeforeDefinitionsSha256,
+      expectedAfterDefinitionsSha256,
+      buildSha,
+      evidenceRoot,
+      journal,
+    } = {},
+  ) {
+    const reject = (condition, suffix) => fail(condition, "task_rebase_" + suffix);
+    const schema = structuredClone(pristineSchema);
+    const originalInput = structuredClone(reconciliationInput);
+    const plan = buildTaskProvenancePlan(schema);
+    reject(
+      plan.schema_sha256 !== expectedSchemaSha256 ||
+        !/^[a-f0-9]{40}$/.test(buildSha ?? "") ||
+        typeof evidenceRoot !== "string" ||
+        !isAbsolute(evidenceRoot) ||
+        ![expectedBeforeDefinitionsSha256, expectedAfterDefinitionsSha256].every((x) =>
+          /^[a-f0-9]{64}$/.test(x ?? ""),
+        ) ||
+        hash(plan.forward_statements) !== expectedReplacementForwardSha256,
+      "binding_invalid",
+    );
+    reject(
+      typeof journal?.read !== "function" ||
+        typeof journal?.append !== "function" ||
+        typeof journal.path !== "string" ||
+        !isAbsolute(journal.path),
+      "new_journal_required",
+    );
+    reject((await journal.read()).length !== 0, "existing_journal_refuse_replay");
+    const binding = Object.freeze({
+      new_journal_path: journal.path,
+      evidence_root: evidenceRoot,
+      action: "task_compatibility_rebase",
+      build_sha: buildSha,
+      schema_sha256: expectedSchemaSha256,
+      original_journal_sha256: originalInput?.expectedJournalSha256,
+      original_forward_sha256: originalInput?.expectedForwardSha256,
+      replacement_forward_sha256: expectedReplacementForwardSha256,
+      before_definitions_sha256: expectedBeforeDefinitionsSha256,
+      after_definitions_sha256: expectedAfterDefinitionsSha256,
+    });
+    const bindingSha = hash(binding);
+    const authorization = async () => {
+      const result = await capabilities.authorize(db, binding);
+      reject(
+        result?.status !== "authorized" || result.binding_sha256 !== bindingSha,
+        "authorization_unverified",
+      );
+    };
+    const originalBytes = async () => {
+      const bytes = await capabilities.readOriginalJournal(db, binding);
+      reject(
+        !(bytes instanceof Uint8Array) ||
+          bytes.byteLength > 8 * 1024 * 1024 ||
+          createHash("sha256").update(bytes).digest("hex") !== binding.original_journal_sha256,
+        "original_journal_changed",
+      );
+      return Buffer.from(bytes);
+    };
+    const fence = async () => {
+      await authorization();
+      reject(
+        (await capabilities.assertWritersStopped(db, binding)) === false,
+        "writers_not_stopped",
+      );
+      await assertAccountProductionTarget(db);
+      await assertAccountProductionFence(db, "task_rebase_fence_lost");
+      const [[settings]] = await db.query(
+        "SELECT @@session.autocommit autocommit,@@session.foreign_key_checks fk_checks",
+      );
+      reject(
+        Number(settings?.autocommit) !== 1 || Number(settings?.fk_checks) !== 1,
+        "session_drift",
+      );
+      await originalBytes();
+    };
+    const ownership = async () => {
+      await fence();
+      const proof = await capabilities.verifyOwnership(db, binding);
+      reject(proof?.status !== "runtime_ownership_verified", "ownership_unverified");
+      await fence();
+    };
+    const definitions = async (phase) => {
+      await fence();
+      const expected =
+        phase === "before" ? expectedBeforeDefinitionsSha256 : expectedAfterDefinitionsSha256;
+      const proof = await capabilities.verifyDefinitions(db, {
+        binding,
+        phase,
+        expected_sha256: expected,
+      });
+      reject(
+        proof?.status !== "complete_definitions_verified" || proof.sha256 !== expected,
+        "full_definitions_unverified",
+      );
+      await fence();
+    };
+    const history = async () => {
+      await fence();
+      const [[row]] = await db.query(
+        "SELECT COUNT(*) mismatches FROM automatic_source_schedules " +
+          "WHERE NOT (CAST(last_task_id AS BINARY) <=> CAST(historical_last_task_id AS BINARY))",
+      );
+      reject(Number(row?.mismatches) !== 0, "history_bytes_mismatch");
+      await fence();
+    };
+    await fence();
+    await assertTaskHistoryWritersDrained(db);
+    const [grants] = await db.query("SHOW GRANTS FOR CURRENT_USER");
+    reject(
+      !grants.some((row) =>
+        Object.values(row).some((value) => {
+          const m = /^GRANT (.+?) ON (?:\*|`?product_scout`?)\.\* TO /i.exec(String(value));
+          return (
+            m &&
+            m[1]
+              .split(",")
+              .some((p) => ["TRIGGER", "ALL PRIVILEGES"].includes(p.trim().toUpperCase()))
+          );
+        }),
+      ),
+      "trigger_visibility_unverified",
+    );
+    const tables = [...new Set([...taskExecutionTables, ...plan.retained_tables])];
+    let state = await catalog(db, tables);
+    const proposal = proposeTaskCompatibilityRebase({
+      reconciliationInput: {
+        ...originalInput,
+        journalBytes: await originalBytes(),
+        observedCatalog: state,
+      },
+      replacementStatements: plan.forward_statements,
+      expectedReplacementForwardSha256,
+    });
+    let projected = state;
+    for (const sql of plan.forward_statements.slice(5)) {
+      assertTaskCompatibilityMysql57Statement(sql);
+      projected = advance(projected, sql);
+    }
+    await definitions("before");
+    await ownership();
+    await history();
+    const before = await captureTaskRebasePreservation(db, { evidenceRoot, assertFence: fence });
+    await definitions("before");
+    await ownership();
+    await history();
+    const records = [];
+    let journalTrusted = true,
+      completed = 0,
+      uncertain = null;
+    const append = async (payload) => {
+      const row = {
+        sequence: records.length,
+        previous_sha256: records.length ? hash(records.at(-1)) : "0".repeat(64),
+        ...payload,
+      };
+      journalTrusted = false;
+      await journal.append(row);
+      reject(!same(await journal.read(), [...records, row]), "new_journal_readback_mismatch");
+      records.push(row);
+      journalTrusted = true;
+    };
+    try {
+      await append({
+        kind: "rebase_begin",
+        protocol: "task_compatibility_rebase_v1",
+        binding_sha256: bindingSha,
+        original_journal_sha256: proposal.original_journal_sha256,
+        original_uncertain_step: 2,
+        original_uncertain_execution: "unknown",
+        before,
+      });
+      await fence();
+      await history();
+      await append({
+        kind: "state_adopted",
+        indices: [0, 1, 2, 3, 4],
+        semantics: "observed_state_not_execution_claim",
+        metadata_sha256: hash(normalized(state)),
+        original_uncertain_execution: "unknown",
+      });
+      for (let index = 5; index < plan.forward_statements.length; index++) {
+        const sql = plan.forward_statements[index];
+        await fence();
+        uncertain = index;
+        await append({ kind: "started", index, sha256: hash(sql) });
+        await executeMigrationStatement((value) => db.query(value), sql, { retryDelaysMs: [] });
+        await fence();
+        state = advance(state, sql);
+        reject(
+          !same(normalized(state), normalized(await catalog(db, tables))),
+          "step_metadata_mismatch",
+        );
+        await append({
+          kind: "verified",
+          index,
+          sha256: hash(sql),
+          metadata_sha256: hash(normalized(state)),
+        });
+        completed++;
+        uncertain = null;
+      }
+      await assertTaskHistoryCompatibilityInstalled(db, plan, schema);
+      await definitions("after");
+      await ownership();
+      await history();
+      const after = await captureTaskCompatibilityPreservation(db, {
+        evidenceRoot,
+        assertFence: fence,
+        stage: "after",
+      });
+      const preservation = compareTaskCompatibilityPreservation(before, after);
+      await definitions("after");
+      await ownership();
+      await history();
+      await fence();
+      const result = {
+        status: "rebase_compatibility_verified",
+        executed_statements: completed,
+        adopted_state_indices: [0, 1, 2, 3, 4],
+        original_uncertain_execution: "unknown",
+        preservation,
+        original_journal_sha256: proposal.original_journal_sha256,
+        can_purge: false,
+      };
+      await append({ kind: "complete", ...result });
+      return result;
+    } catch (cause) {
+      if (journalTrusted) {
+        try {
+          await append({
+            kind: "interrupted",
+            completed_steps: completed,
+            uncertain_step: uncertain,
+          });
+        } catch {
+          /* retain the original failure */
+        }
+      }
+      const error = new Error("task_rebase_stopped_no_automatic_replay", { cause });
+      error.completed_steps = completed;
+      error.uncertain_step = uncertain;
+      throw error;
+    }
+  };
 }
 
 /** Pure, offline diagnosis only. It cannot execute SQL, authorize or resume a run. */
@@ -336,7 +609,8 @@ export async function createTaskCompatibilityJournal(path) {
   fail(!isAbsolute(path), "task_compatibility_absolute_journal_required");
   const file = await open(path, "wx", 0o600);
   let closed = false;
-  return {
+  return Object.freeze({
+    path,
     async read() {
       fail(closed, "task_compatibility_journal_closed");
       const raw = await readFile(path, "utf8");
@@ -356,7 +630,7 @@ export async function createTaskCompatibilityJournal(path) {
         await file.close();
       }
     },
-  };
+  });
 }
 
 async function catalog(db, tables) {

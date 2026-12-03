@@ -36,6 +36,7 @@ const code = (
 );
 const {
   captureTaskCleanupPreservation: capture,
+  captureTaskRebasePreservation: captureRebase,
   compareTaskCleanupPreservation: compare,
   verifyTaskCleanupResult: verifyResult,
   captureTaskCompatibilityPreservation: captureCompatibility,
@@ -863,4 +864,46 @@ for (const invalid of ["mode", "digest", "coordinator"])
       await assert.rejects(runCollectionTaskHistoryPurge(f.db, options));
       assert.equal(f.calls.length, before);
       assert.equal(x.deletes(), 0);
+    }));
+
+test("rebase fingerprints accept only the fixed adopted column and compare original rows/files after completion", async () =>
+  fixture(async (f) => {
+    beforeCompatibility(f);
+    f.sql.exec(
+      `ALTER TABLE automatic_source_schedules ADD COLUMN historical_last_task_id TEXT;INSERT INTO automatic_source_schedules(id,last_task_id,historical_last_task_id) VALUES('rebase-schedule','${ids.task}','${ids.task}');`,
+    );
+    await assert.rejects(
+      captureCompatibility(f.db, { ...f.options, stage: "before" }),
+      /column_stage_invalid/,
+    );
+    const before = await captureRebase(f.db, f.options);
+    assert.equal(before.compatibility_phase, "before");
+    for (const [table, names] of Object.entries(addedColumns))
+      for (const name of names)
+        if (!(table === "automatic_source_schedules" && name === "historical_last_task_id"))
+          f.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT`);
+    for (const [table, field] of retainedTaskLinks)
+      f.sql.exec(`UPDATE ${table} SET historical_${field}=${field}`);
+    const after = await captureCompatibility(f.db, { ...f.options, stage: "after" });
+    assert.equal(compareCompatibility(before, after).status, "matched");
+    assert.ok(f.calls.some((sql) => sql.includes("CAST(`last_task_id` AS BINARY)")));
+  }));
+for (const failure of ["missing_adopted_column", "extra_partial_column", "history_case_mismatch"])
+  test(`rebase actual-row fingerprint rejects ${failure}`, async () =>
+    fixture(async (f) => {
+      beforeCompatibility(f);
+      if (failure !== "missing_adopted_column")
+        f.sql.exec(
+          "ALTER TABLE automatic_source_schedules ADD COLUMN historical_last_task_id TEXT",
+        );
+      if (failure === "extra_partial_column")
+        f.sql.exec("ALTER TABLE raw_evidence ADD COLUMN historical_collection_task_id TEXT");
+      if (failure === "history_case_mismatch")
+        f.sql.exec(
+          "INSERT INTO automatic_source_schedules(id,last_task_id,historical_last_task_id) VALUES('rebase-case','CaseSensitiveId','casesensitiveid')",
+        );
+      await assert.rejects(
+        captureRebase(f.db, { ...f.options, stage: "after", adoptedColumns: ["anything"] }),
+        failure === "history_case_mismatch" ? /history_conflict/ : /column_stage_invalid/,
+      );
     }));

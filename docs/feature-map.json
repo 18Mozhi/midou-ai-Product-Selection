@@ -10605,16 +10605,23 @@
     "sourceFiles": [
       "scripts/lib/task-compatibility-runner.mjs",
       "scripts/lib/collection-task-history-purge.mjs",
-      "scripts/lib/collection-task-provenance-plan.mjs"
+      "scripts/lib/collection-task-provenance-plan.mjs",
+      "scripts/lib/task-cleanup-preservation.mjs"
     ],
     "testFiles": [
       "tests/unit/task-compatibility-runner.test.mjs",
       "tests/unit/task-cleanup-preservation.test.mjs",
       "tests/unit/task-provenance-mysql57-fk-plan.test.mjs",
       "tests/unit/task-compatibility-reconciliation.test.mjs",
-      "tests/unit/task-compatibility-rebase-proposal.test.mjs"
+      "tests/unit/task-compatibility-rebase-proposal.test.mjs",
+      "tests/unit/task-compatibility-rebase-executor.test.mjs",
+      "tests/helpers/task-compatibility-engine-fixture.mjs",
+      "tests/helpers/task-rebase-fixture.mjs"
     ],
-    "docs": ["docs/collection-task-compatibility-runner.md"],
+    "docs": [
+      "docs/collection-task-compatibility-runner.md",
+      "docs/task-compatibility-rebase-executor.md"
+    ],
     "contract": "Local internal locally compiled96-statement MySQL5.7 separated-FK compatibility runner,verify default,no external SQL or runtime/CLI registration.Requires original source/schema pin,real stopped-writer coordinator and existing lock/native25/disabled drained intake;fresh original metadata and TRIGGER visibility,all metadata transitions compiled before DDL,original before/after DB/file hashes.Exclusive0600 JSONL append/fsync/readback logs started/verified;executeMigrationStatement retries disabled;every step exact live metadata readback.No auto replay partial/completed runs,no DDL rollback claim,no automatic purge.Candidatev6 false/empty and production untouched.RealMySQL5.7/catalog normalization/permission/lock/capacity and Node-only coordinator acceptance still pending;no Python/1688/AI/concurrency/source recovery/dead-letter replay. Mixed DROP/ADD FK ALTER rejected during precompilation before preservation/DDL. Guarded inverse81 statements,original rules restored before history-column drop;old70-step interrupted journals never reused or reset. Offline restriction model is not production MySQL acceptance.",
     "readOnlyInterruptedReconciliation": {
       "function": "reconcileTaskCompatibilityJournal",
@@ -10626,7 +10633,13 @@
       "function": "proposeTaskCompatibilityRebase",
       "contract": "Specific original70 verified2/uncertain2 catalog-equivalent case only;replacement96 SHA,identical ALTER clauses/exact ordered non-ALTER bytes,three-way final catalog equality.5 observed-state candidates and remaining91 hashes,never executed-step claims or SQL output.Original unknown/journal unchanged.All execution/data/preservation/resume/purge flags false;new authorization,fresh stopped-writer ownership/full preservation,BINARY lineage and linked new append-only audit required. Catalog equality limited to existing tracked fields,not defaults/FK UPDATE_RULE/full definition;current_full_table_definition gate required and verified flag always false.",
       "test": "tests/unit/task-compatibility-rebase-proposal.test.mjs",
-      "runtime": "Not an executor or CLI;no production registration or mutation;actual continuation implementation and authorization still pending."
+      "runtime": "Proposal remains disabled. Separate programmatic executor implemented and locally modeled;not registered with production coordinator or CLI. Formal policy/complete-definition adapters and authorization pending."
+    },
+    "localRebaseExecutor": {
+      "factory": "createTaskCompatibilityRebaseExecutor",
+      "preservation": "captureTaskRebasePreservation",
+      "contract": "Explicit captured independent policy,immutable input snapshot and new journal path/evidence root binding,same DB target/lock/writer/session fences,old journal SHA immutable,fresh ownership and before/after complete definition proofs,byte-exact single-column lineage,full preservation,adopted-state prefix of5 distinct from executions,91 individually verified statements.New append-only hash chain;unknown/lost ack/readback stops without retry/replay/rollback/purge.New partial before capture admits only automatic_source_schedules.historical_last_task_id;normal paths unchanged.",
+      "scope": "Local fake DB plus real temporary journal;actual-row/file preservation tests adapt only SQL metadata.Production policy/definition adapters unimplemented;no CLI/runtime registration,production call,service action,DB mutation or six-item acceptance."
     }
   },
   "taskCleanupNodeOnlyWriterBoundary20261201": {
