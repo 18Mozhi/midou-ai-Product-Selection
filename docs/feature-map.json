@@ -15,16 +15,8 @@
     ],
     "docs": ["docs/platform-admin-clean-layout.md"],
     "routes": [
-      {
-        "path": "/platform-admin",
-        "surface": "platform-dashboard",
-        "legacy": false
-      },
-      {
-        "path": "/platform-admin/accounts",
-        "surface": "platform-account-center",
-        "legacy": false
-      },
+      { "path": "/platform-admin", "surface": "platform-dashboard", "legacy": false },
+      { "path": "/platform-admin/accounts", "surface": "platform-account-center", "legacy": false },
       {
         "path": "/platform-admin/organizations",
         "surface": "platform-account-center",
@@ -40,16 +32,8 @@
         "surface": "platform-account-center",
         "legacy": true
       },
-      {
-        "path": "/platform-admin/users",
-        "surface": "platform-account-center",
-        "legacy": false
-      },
-      {
-        "path": "/platform-admin/admins",
-        "surface": "platform-account-center",
-        "legacy": false
-      },
+      { "path": "/platform-admin/users", "surface": "platform-account-center", "legacy": false },
+      { "path": "/platform-admin/admins", "surface": "platform-account-center", "legacy": false },
       {
         "path": "/platform-admin/permissions",
         "surface": "platform-account-center",
@@ -75,11 +59,7 @@
         "surface": "provider-runtime-surface",
         "legacy": false
       },
-      {
-        "path": "/platform-admin/ai-settings",
-        "surface": "admin-ai-settings",
-        "legacy": false
-      },
+      { "path": "/platform-admin/ai-settings", "surface": "admin-ai-settings", "legacy": false },
       {
         "path": "/platform-admin/credentials",
         "surface": "provider-runtime-surface",
@@ -100,11 +80,7 @@
         "surface": "collection-runtime-surface",
         "legacy": false
       },
-      {
-        "path": "/platform-admin/data",
-        "surface": "platform-data-center",
-        "legacy": false
-      },
+      { "path": "/platform-admin/data", "surface": "platform-data-center", "legacy": false },
       {
         "path": "/platform-admin/governance",
         "surface": "platform-governance-center",
@@ -135,26 +111,10 @@
         "surface": "platform-management-center",
         "legacy": false
       },
-      {
-        "path": "/platform-admin/logs",
-        "surface": "platform-log-center",
-        "legacy": false
-      },
-      {
-        "path": "/platform-admin/redis",
-        "surface": "redis-resilience-center",
-        "legacy": false
-      },
-      {
-        "path": "/platform-admin/mysql",
-        "surface": "mysql-resilience-center",
-        "legacy": false
-      },
-      {
-        "path": "/platform-admin/files",
-        "surface": "file-resilience-center",
-        "legacy": false
-      },
+      { "path": "/platform-admin/logs", "surface": "platform-log-center", "legacy": false },
+      { "path": "/platform-admin/redis", "surface": "redis-resilience-center", "legacy": false },
+      { "path": "/platform-admin/mysql", "surface": "mysql-resilience-center", "legacy": false },
+      { "path": "/platform-admin/files", "surface": "file-resilience-center", "legacy": false },
       {
         "path": "/platform-admin/crawler-scheduler",
         "surface": "crawler-scheduler-center",
@@ -4692,12 +4652,7 @@
       "liveGateCredentialBoundary": "Fixed BaoTa SSH execution; Redis credentials remain in the server restricted environment file.",
       "purposes": ["cache", "queue", "rate", "sse"],
       "keyScope": "scoutops:v1:<purpose>:org:<organization_id>:ws:<workspace_id>:...",
-      "ttlPolicy": {
-        "cache": 300,
-        "queue": 86400,
-        "rate": 60,
-        "sse": 86400
-      },
+      "ttlPolicy": { "cache": 300, "queue": 86400, "rate": 60, "sse": 86400 },
       "runtimeEndpoint": "/api/v1/platform/operations/redis",
       "status": "verified",
       "statusDetail": "module_verified"
@@ -8239,12 +8194,7 @@
       "loading": "profile is loaded and rendered first from the valid account session even without organization context; authorization, sessions, notifications and assets settle independently in the background with explicit partial-failure feedback, and tenant-owned sections remain unavailable until a real organization and workspace are selected",
       "status": "implemented"
     },
-    {
-      "path": "/home",
-      "view": "HomeDashboard",
-      "domain": "work",
-      "status": "implemented"
-    },
+    { "path": "/home", "view": "HomeDashboard", "domain": "work", "status": "implemented" },
     {
       "path": "/work",
       "view": "Redirect",
