@@ -249,6 +249,55 @@ print('SCOUTOPS_RESULT='+json.dumps({'status':True,'backend_files':files,'releas
 '''
 
 
+TASK_CLEANUP_TRIGGER_PREFLIGHT = r'''
+import mysql from 'mysql2/promise';
+const e=process.env;
+if(e.DB_HOST!=='127.0.0.1'||e.DB_NAME!=='product_scout'||e.DB_USER!=='product_scout')throw Error('task_cleanup_trigger_target_invalid');
+const db=await mysql.createConnection({host:e.DB_HOST,port:Number(e.DB_PORT||3306),user:e.DB_USER,password:e.DB_PASSWORD,database:e.DB_NAME,connectTimeout:5000});
+try {
+ const [[identity]]=await db.query('SELECT DATABASE() db,VERSION() version,CURRENT_USER() account,@@global.log_bin log_bin,@@global.log_bin_trust_function_creators trust_creators');
+ if(identity.db!=='product_scout'||!/^5\.7\./.test(identity.version)||!/^product_scout@[^@]+$/.test(identity.account))throw Error('task_cleanup_trigger_target_invalid');
+ const [grants]=await db.query('SHOW GRANTS FOR CURRENT_USER');let globalSuper=false;
+ for(const row of grants)for(const value of Object.values(row)) {
+  const match=/^GRANT (.+?) ON \*\.\* TO /i.exec(String(value));
+  if(match){const names=match[1].split(',').map(x=>x.trim().toUpperCase());if(names.includes('SUPER')||names.includes('ALL PRIVILEGES'))globalSuper=true;}
+ }
+ const logBin=Number(identity.log_bin),trust=Number(identity.trust_creators);
+ if(![0,1].includes(logBin)||![0,1].includes(trust))throw Error('task_cleanup_trigger_variables_invalid');
+ console.log(JSON.stringify({identity:{db:identity.db,version:identity.version,account:identity.account},log_bin:logBin,trust_creators:trust,global_super:globalSuper,allowed:logBin===0||trust===1||globalSuper}));
+} finally {await db.end();}
+'''
+
+
+def verify_task_cleanup_trigger_capability(ssh, deploy):
+    # Read only, before upload/pause/stop. Database-level ALL is not global SUPER.
+    command = ("cd " + shlex.quote(deploy["PROJECT_ROOT"] + "/backend") + " && " +
+               shlex.quote(deploy["NODE_BIN"]) + " --env-file=" +
+               shlex.quote(deploy["PROJECT_ROOT"] + "/config/product_scout.env") + " --input-type=module -")
+    stdin, stdout, stderr = ssh.exec_command(command, timeout=20)
+    stdin.write(TASK_CLEANUP_TRIGGER_PREFLIGHT)
+    stdin.channel.shutdown_write()
+    raw, error = stdout.read(), stderr.read()
+    if stdout.channel.recv_exit_status():
+        raise RuntimeError("task_cleanup_trigger_preflight_failed:" + hashlib.sha256(error).hexdigest())
+    try:
+        result = json.loads(raw)
+    except (ValueError, TypeError):
+        raise RuntimeError("task_cleanup_trigger_preflight_unverified") from None
+    if (not isinstance(result, dict) or set(result) != {"identity", "log_bin", "trust_creators", "global_super", "allowed"} or
+            type(result["log_bin"]) is not int or result["log_bin"] not in (0, 1) or
+            type(result["trust_creators"]) is not int or result["trust_creators"] not in (0, 1) or
+            type(result["global_super"]) is not bool or type(result["allowed"]) is not bool or
+            result["allowed"] != (result["log_bin"] == 0 or result["trust_creators"] == 1 or result["global_super"]) or
+            not isinstance(result["identity"], dict) or result["identity"].get("db") != "product_scout" or
+            not str(result["identity"].get("version", "")).startswith("5.7.") or
+            not re.fullmatch(r"product_scout@[^@]+", result["identity"].get("account", ""))):
+        raise RuntimeError("task_cleanup_trigger_preflight_unverified")
+    if not result["allowed"]:
+        raise RuntimeError("task_cleanup_trigger_creation_requires_DBA_review")
+    return result
+
+
 def assert_task_cleanup_module_delta(operation, manifest, observed):
     target = {name[len("backend/"):]: sha for name, sha in manifest["files"].items() if name.startswith("backend/")}
     actual = observed.get("backend_files")
@@ -315,6 +364,7 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
             deploy["verify_production_sha_history"](repo, previous, build)
             observed = deploy["remote_python"](ssh, TASK_CLEANUP_FILE_PROBE, timeout=60)
             assert_task_cleanup_module_delta(operation, manifest, observed)
+            verify_task_cleanup_trigger_capability(ssh, deploy)
             # A known runtime dependency failure must not be discovered only
             # after irreversible migration/purge. Reuse the original strict
             # public gate before uploading or pausing; no degraded exemption.

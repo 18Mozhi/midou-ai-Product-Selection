@@ -50,3 +50,7 @@
 新流程在同连接完成旧日志不变与剩余91步核验，再进入原保全、删除、安装和完整回读；仅控制Node，Python/1688/并发不变，无备份或自动重放。缺少实际绑定的回执/投影/包或前置门禁失败不得发起停写和DDL；执行中受阻则保留真实阶段，不重试或补造回执。这次入口实现不等于正式端已经执行。
 
 新续跑回执使用task-rebase-approval-v2，并固定旧全局运行日志SHA；操作rebase_options还含expectedRuntimeJournalSha256。旧全局prepared不被改成ready，新独立runtime审计记录本次操作；仅真正激活并核验新Node后，才追加本次runtime_ready事实。原DDL未知日志永不改写。详细容量、文件权限与每步读回见续跑执行器文档。
+
+### 触发器创建能力只读预检
+
+任务兼容迁移入口在上传与停写前调用 verify_task_cleanup_trigger_capability，仅读取当前业务身份的 MySQL 5.7 binlog/信任变量和授权。库级 ALL 不等于全局 SUPER；缺失能力须进入 DBA 审核，不能跳过触发器、扩大业务权限、关闭 binlog 或自行调整共享全局设置。独立审批、所有数据保全和未知日志规则不变。详见 docs/task-compatibility-rebase-executor.md。该本地入口检查无需重启任何生产服务。

@@ -161,15 +161,16 @@ class TaskCleanupNodePackageTest(unittest.TestCase):
                 fn = LOCAL["execute_task_cleanup"]
                 with patch.object(fn.__globals__["runpy"], "run_path", side_effect=load), patch.dict(fn.__globals__,
                         project_ssh=ssh, transfer_exclusive=lambda *a: events.append("upload"), remote_source=lambda *a: "fixed fixture coordinator",
-                        verify_task_cleanup_schema_binding=lambda *a: events.append("schema_gate")):
+                        verify_task_cleanup_schema_binding=lambda *a: events.append("schema_gate"),
+                        verify_task_cleanup_trigger_capability=lambda *a: events.append("trigger_gate")):
                     if healthy:
                         result = fn(root, old, PLAN, path, SHA(path.read_bytes()), "e" * 64)
                         self.assertTrue(result["status"])
-                        self.assertEqual(events, ["schema_gate", "local_build", "old_health", "upload", "coordinator", "new_health"])
+                        self.assertEqual(events, ["schema_gate", "local_build", "trigger_gate", "old_health", "upload", "coordinator", "new_health"])
                     else:
                         with self.assertRaisesRegex(RuntimeError, "fixture_runtime_degraded"):
                             fn(root, old, PLAN, path, SHA(path.read_bytes()), "e" * 64)
-                        self.assertEqual(events, ["schema_gate", "local_build", "old_health"])
+                        self.assertEqual(events, ["schema_gate", "local_build", "trigger_gate", "old_health"])
 
     def test_real_producer_emits_scoped_manifest_and_reopens_node_only_bytes(self):
         with tempfile.TemporaryDirectory(prefix="scoutops-node-packet-") as d:

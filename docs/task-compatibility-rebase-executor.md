@@ -101,3 +101,9 @@ Node在读取stdin前根据精确argv选择 --internal-check-rebase-approval 或
 ## 现行发布身份文件权限兼容
 
 正式端既有发布器将无秘密的 config/release.env 设为0640，新续跑门禁须接受该精确路径的0640或原有仅属主权限，仍核验属主、单硬链接、非符号链接、真实路径和逐字节SHA。此例外不能用于其他文件；独立审批、定义快照和新旧审计仍只允许属主权限。禁止通过修改正式文件权限绕过校验；0644、0660及其他组写/公开读权限均拒绝。未改变生产权限、公开API、环境变量、数据库或Python契约。
+
+## MySQL 5.7 触发器能力前置门禁
+
+正式任务迁移需要创建溯源触发器。协调入口在上传、领取暂停和停机前，以现有 product_scout 身份只读核对 @@global.log_bin、@@global.log_bin_trust_function_creators 和 SHOW GRANTS。仅当 binlog 已关闭、信任开关已开启或已具有全局 SUPER 时才满足创建前置条件；库级 ALL PRIVILEGES 不能冒充全局 SUPER。缺失能力时报 task_cleanup_trigger_creation_requires_DBA_review，未知/矛盾响应同样拒绝。此检查绝不执行提权、SET GLOBAL、关闭 binlog、DDL 或服务控制；尤其不是建议给业务账号增加 SUPER。任何共享 MySQL 安全设置变更必须另外放行。
+
+只读返回仅包含数据库身份及能力布尔值，不输出完整 GRANT 或凭据。原有两份独立审批及全部停写、归属、完整定义、保全和溯源门禁不变；未满足前置条件不得重放之前未知步骤。验证：python -B tests/unit/test_baota_task_cleanup_trigger_preflight.py；覆盖原始 Node 解析器的库级/全局授权区分、只读响应拒绝及上传前调用顺序。无新增公开 API、环境变量、依赖或 Python 采集契约；只改本地发布入口，无运行服务重启要求。
