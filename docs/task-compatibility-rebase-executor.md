@@ -57,3 +57,13 @@ before/after 快照必须由独立受限预检及已审批的完整定义投影�
 `node --test tests/unit/task-rebase-approved-session.test.mjs` 使用真实临时受限文件、实际完整定义读取核验及实际新日志创建器；只将Linux文件属性适配到Windows，并显式模拟停写/运维/归属收集器和核心执行器接线。覆盖14项接线与拒绝用例，不冒充实际MySQL、/proc或91步集成执行。核心91步仍由独立执行器测试覆盖。测试临时目录在finally清理。
 
 尚缺完整before/after定义的实际受限预检/精确投影及生产协调器注册。现有封存全局catalog为columns/fks/indexes/tables（engine）/triggers及任务数量、调度摘要，并无完整SHOW CREATE，不能据此虚构默认值、UPDATE_RULE或表选项。本轮不连接正式端补证，不创建正式审批或执行任何生产动作；上述能力只本地实现/验证，没有新公开API、环境变量、依赖、前端/Python契约或重启要求。
+
+## 审批到真实续跑执行器的本地闭环回放
+
+同一个测试文件现在保留14项独立接线测试，并新增6项使用真实 createTaskCompatibilityRebaseExecutor 的组合回放。独立审批文件、新旧日志文件、fsync/读回/185条哈希链、完整定义核验器以及实际 assertTaskCleanupStoppedBoundary 均走真实实现；真实执行器在模拟数据库上严格执行新计划index5..95共91条，旧unknown和can_purge=false不变。模拟数据库使用既有共享夹具，完整SHOW CREATE响应是明确的合成渲染，不是MySQL实测结果或可供正式审批的定义投影。
+
+负面闭环覆盖：第一条SQL回执丢失、第一条后写入者重新出现、迁移后保全变化、完整定义变化、审批撤销；均没有complete，不自动重试/清理/复用日志，原日志字节不变。停写收集数据、运行态/归属查询以及行/文件保全在这些组合测试中仍是显式模型；已有真实SQLite行和临时证据文件保全测试继续独立运行，不能把本次回放称为生产MySQL或Linux进程实测。
+
+`--observe`现输出local_only_real_executor_modeled_database及91步结果；不是正式续跑命令。正式结构读取授权尚未收到，本轮只做本地回放，不连接SSH、业务库或外部服务，未改变生产代码、API、配置、依赖或重启要求。
+
+观察入口额外修复：--observe不注册node:test用例，避免process.exit中断并行测试的finally。新增一个单独临时根目录下的子进程回归，必须只输出91步JSON且目录最终为空；不再比较全局TEMP，避免其他验证进程正常删除自身目录造成假失败。该回归与6项组合回放合计新增7项，当前文件共21项。

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, readFile, rm, lstat } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, lstat, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 const entry = resolve(
   process.env.SCOUTOPS_REBASE_SESSION_SOURCE ?? "scripts/lib/task-rebase-approved-session.mjs",
 );
@@ -22,23 +23,81 @@ const url = (p) => pathToFileURL(resolve(p)).href;
 const data = (s) => "data:text/javascript;base64," + Buffer.from(s).toString("base64");
 const build = "a".repeat(40),
   old = "b".repeat(40);
-async function fixture(run) {
+const { taskCompatibilityFixture } = await import(
+  url("tests/helpers/task-compatibility-engine-fixture.mjs")
+);
+const { taskRebaseFixture } = await import(url("tests/helpers/task-rebase-fixture.mjs"));
+function adoptedEngine(fault = {}) {
+  const f = taskCompatibilityFixture(fault);
+  const r = taskRebaseFixture();
+  const x = r.reconciliationInput.observedCatalog.columns.find(
+    (x) => x.name === "historical_last_task_id",
+  );
+  f.data.columns.push({
+    table_name: x.table,
+    column_name: x.name,
+    column_type: x.type,
+    is_nullable: x.nullable,
+    collation_name: x.collation,
+    extra: x.extra,
+    generation_expression: x.generation,
+  });
+  return { f, r };
+}
+// Synthetic SHOW CREATE renderer only; never used to predict production definitions.
+function definitionsFor(f) {
+  const definitions = f.data.engines
+    .map((x) => x.table_name)
+    .sort()
+    .map((table) => ({
+      table,
+      create_sql:
+        "CREATE TABLE `" +
+        table +
+        "` (\n" +
+        f.data.columns
+          .filter((c) => c.table_name === table)
+          .map(
+            (c) =>
+              "  `" +
+              c.column_name +
+              "` " +
+              c.column_type +
+              " " +
+              (c.is_nullable === "YES" ? "DEFAULT NULL" : "NOT NULL"),
+          )
+          .join(",\n") +
+        "\n) ENGINE=InnoDB",
+    }));
+  const snapshot = { format: "mysql57-show-create-v1", database: "product_scout", definitions };
+  return { snapshot, sha256: hash(snapshot) };
+}
+async function fixture(run, { integrated = false, fault = {} } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "scoutops-rebase-session-"));
   const root = directory.replaceAll("\\", "/");
   try {
     await mkdir(root + "/config");
     const prefix = root + "/config/task-rebase-" + build;
+    const engine = integrated ? adoptedEngine(fault) : null;
     const ddl = "CREATE TABLE `items` (`id` int DEFAULT NULL) ENGINE=InnoDB";
     const snapshot = {
       format: "mysql57-show-create-v1",
       database: "product_scout",
       definitions: [{ table: "items", create_sql: ddl }],
     };
-    const expected = { snapshot, sha256: hash(snapshot) };
-    const defs = JSON.stringify({ before: expected, after: expected });
+    const expected = engine ? definitionsFor(engine.f) : { snapshot, sha256: hash(snapshot) };
+    let expectedAfter = expected;
+    if (engine) {
+      const preview = adoptedEngine();
+      for (const sql of preview.f.plan.forward_statements.slice(5)) await preview.f.db.query(sql);
+      expectedAfter = definitionsFor(preview.f);
+    }
+    const defs = JSON.stringify({ before: expected, after: expectedAfter });
     await writeFile(prefix + "-definitions.json", defs);
     const originalPath = root + "/config/task-cleanup-" + old + "-compatibility.jsonl";
-    const original = '{"kind":"started","index":2}\n';
+    const original = engine
+      ? Buffer.from(engine.r.reconciliationInput.journalBytes).toString("utf8")
+      : '{"kind":"started","index":2}\n';
     await writeFile(originalPath, original);
     const release = "BUILD_SHA=original\n";
     await writeFile(root + "/config/release.env", release);
@@ -66,13 +125,20 @@ async function fixture(run) {
       expectedSchemaSha256: "e".repeat(64),
       expectedReplacementForwardSha256: "f".repeat(64),
       expectedBeforeDefinitionsSha256: expected.sha256,
-      expectedAfterDefinitionsSha256: expected.sha256,
+      expectedAfterDefinitionsSha256: expectedAfter.sha256,
       evidenceRoot: root + "/runtime/evidence",
       reconciliationInput: {
         expectedJournalSha256: hash(original),
         expectedForwardSha256: "1".repeat(64),
       },
     };
+    if (engine)
+      Object.assign(operation, {
+        pristineSchema: engine.f.options.pristineSchema,
+        expectedSchemaSha256: engine.f.options.expectedSchemaSha256,
+        expectedReplacementForwardSha256: engine.r.expectedReplacementForwardSha256,
+        reconciliationInput: engine.r.reconciliationInput,
+      });
     const binding = {
       new_journal_path: prefix + "-compatibility.jsonl",
       evidence_root: operation.evidenceRoot,
@@ -83,7 +149,7 @@ async function fixture(run) {
       original_forward_sha256: operation.reconciliationInput.expectedForwardSha256,
       replacement_forward_sha256: operation.expectedReplacementForwardSha256,
       before_definitions_sha256: expected.sha256,
-      after_definitions_sha256: expected.sha256,
+      after_definitions_sha256: expectedAfter.sha256,
     };
     const approval = {
       protocol: "task-rebase-approval-v1",
@@ -118,7 +184,7 @@ async function fixture(run) {
     const db = {
       state,
       binding,
-      async query(sql) {
+      async query(sql, args) {
         state.queryCount++;
         if (sql.startsWith("SELECT DATABASE"))
           return [
@@ -133,17 +199,51 @@ async function fixture(run) {
         if (sql.startsWith("SELECT IS_USED_LOCK"))
           return [[{ locked: state.locked ? 1 : 0, other_sessions: 0 }]];
         if (sql.startsWith("SELECT CONNECTION_ID")) return [[{ connection_id: 7, quote_names: 1 }]];
-        if (sql.includes("information_schema.TABLES"))
-          return [[{ name: "items", type: "BASE TABLE" }]];
-        if (sql.startsWith("SHOW CREATE")) return [[{ Table: "items", "Create Table": state.ddl }]];
+        if (sql.startsWith("SELECT TABLE_NAME name,TABLE_TYPE"))
+          return [
+            engine
+              ? definitionsFor(engine.f).snapshot.definitions.map((d) => ({
+                  name: d.table,
+                  type: "BASE TABLE",
+                }))
+              : [{ name: "items", type: "BASE TABLE" }],
+          ];
+        if (sql.startsWith("SHOW CREATE")) {
+          const name = sql.match(/`([^`]+)`/)[1];
+          const ddl = engine
+            ? definitionsFor(engine.f).snapshot.definitions.find((d) => d.table === name).create_sql
+            : state.ddl;
+          return [
+            [
+              {
+                Table: name,
+                "Create Table":
+                  ddl +
+                  (engine && fault.definitionsAfter && engine.f.writes.length
+                    ? " ROW_FORMAT=COMPACT"
+                    : ""),
+              },
+            ],
+          ];
+        }
+        if (engine && sql.startsWith("SELECT COUNT(*) mismatches FROM automatic_source_schedules"))
+          return [[{ mismatches: 0 }]];
         if (sql.startsWith("SELECT source_run_id")) return [[{ source_run_id: "fixture" }]];
+        if (engine) {
+          const result = await engine.f.db.query(sql, args);
+          if (fault.writerAfterFirst && engine.f.writes.length === 1) state.stopped = false;
+          if (fault.revokeAfterFirst && engine.f.writes.length === 1)
+            await writeFile(prefix + "-approval.json", "revoked");
+          return result;
+        }
         throw Error("unexpected_sql");
       },
     };
+    if (engine) db.capture = engine.f.db.capture.bind(engine.f.db);
     const fsAdapter = data(
       `import * as fs from 'node:fs/promises';export const {readFile}=fs;export const realpath=async p=>(await fs.realpath(p)).replaceAll('\\\\','/');export const lstat=async p=>{const s=await fs.lstat(p);return {...s,uid:0,mode:s.isDirectory()?0o40700:0o100600,isFile:s.isFile.bind(s),isDirectory:s.isDirectory.bind(s),isSymbolicLink:s.isSymbolicLink.bind(s)};};`,
     );
-    const runnerAdapter = data(
+    let runnerAdapter = data(
       `export {createTaskCompatibilityJournal} from ${JSON.stringify(url("scripts/lib/task-compatibility-runner.mjs"))};export const createTaskCompatibilityRebaseExecutor=policy=>async(db,operation)=>{const b=db.binding;
 await policy.authorize(db,b);
 await policy.assertWritersStopped(db,b);const own=await policy.verifyOwnership(db,b);if(own.status!=='runtime_ownership_verified')throw Error('ownership_rejected');
@@ -152,6 +252,25 @@ await policy.readOriginalJournal(db,b);if(db.state.afterCheck)await db.state.aft
 await policy.authorize(db,b);
 await operation.journal.append({kind:'modeled_policy_wiring_only'});return {status:'policy_wiring_verified',can_purge:false};};`,
     );
+    if (engine) {
+      const runnerEntry = resolve("scripts/lib/task-compatibility-runner.mjs");
+      const preservation =
+        data(`export {taskCompatibilityAddedColumns} from ${JSON.stringify(url("scripts/lib/task-cleanup-preservation.mjs"))};
+export const captureTaskRebasePreservation=(db,o)=>db.capture({...o,stage:'before'});
+export const captureTaskCompatibilityPreservation=(db,o)=>db.capture(o);
+export const compareTaskCompatibilityPreservation=(a,b)=>{if(a.business!==b.business)throw Error('synthetic_original_bytes_changed');return {status:'matched'};};`);
+      const code = (await readFile(runnerEntry, "utf8")).replace(
+        /from (["'])(\.[^"']+)\1/g,
+        (_, q, name) =>
+          "from " +
+          JSON.stringify(
+            name === "./task-cleanup-preservation.mjs"
+              ? preservation
+              : new URL(name, pathToFileURL(runnerEntry)).href,
+          ),
+      );
+      runnerAdapter = data(code);
+    }
     const adapters = {
       "./task-compatibility-runner.mjs": runnerAdapter,
       "./task-complete-definitions.mjs": url("scripts/lib/task-complete-definitions.mjs"),
@@ -172,6 +291,32 @@ await operation.journal.append({kind:'modeled_policy_wiring_only'});return {stat
         `export async function verifyAccountRuntimeOwnership(db,id,options){await options.assertWritersStopped(db);return {status:db.state.ownership?'runtime_ownership_verified':'rejected'};}`,
       ),
     };
+    if (engine) {
+      const boundaryEntry = resolve("scripts/serve-task-cleanup-node-only.mjs");
+      const boundaryCode = (await readFile(boundaryEntry, "utf8"))
+        .replace(
+          'const ROOT = "/www/wwwroot/ai选品";',
+          "const ROOT = " + JSON.stringify(root) + ";",
+        )
+        .replace(
+          /from (["'])(\.[^"']+)\1/g,
+          (_, q, name) =>
+            "from " + JSON.stringify(new URL(name, pathToFileURL(boundaryEntry)).href),
+        );
+      adapters["../serve-task-cleanup-node-only.mjs"] = data(boundaryCode);
+      db.boundary = boundary;
+      db.root = root;
+      adapters["../task-cleanup-node-only-probe.mjs"] = data(`
+export async function readTaskCleanupNodeBoundary(db){return {
+ root:db.root,observed_at:new Date().toISOString(),python_identity:db.boundary.identity.python_identity,
+ pause_owner:db.boundary.identity.pause_owner,python_source_hashes:db.boundary.pythonHashes,
+ python_api_loopback_4101:true,python_count:1,python_thread_count:1,node_listener:false,
+ python_descendants:0,unclassified_project_processes:0,spool_pending_files:0,spool_quarantine_files:0,
+ spool_temporary_files:0,node_count:db.state.stopped?0:1,worker_count:0,
+ db_connections:{node:0,worker:0,python:0,unattributed:0},
+ intake:{schedules:0,rules:0,waiting:0,in_flight:0,browser_leased:0,scheduler_leases:0,profile_leases:0}
+};}`);
+    }
     let code = source
       .replace('const ROOT = "/www/wwwroot/ai选品";', "const ROOT = " + JSON.stringify(root) + ";")
       .replaceAll("process.getuid()", "0")
@@ -191,6 +336,7 @@ await operation.journal.append({kind:'modeled_policy_wiring_only'});return {stat
       original,
       originalPath,
       root,
+      engine,
     });
     assert.equal(await readFile(originalPath, "utf8"), original);
   } finally {
@@ -198,81 +344,162 @@ await operation.journal.append({kind:'modeled_policy_wiring_only'});return {stat
     await rm(directory, { recursive: true, force: true });
   }
 }
-test("same-connection wiring uses independent receipt, actual full definitions and exclusive new journal", () =>
-  fixture(async (f) => {
-    const result = await f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary);
-    assert.equal(result.status, "policy_wiring_verified");
-    assert.equal(result.can_purge, false);
-    assert.ok((await lstat(f.prefix + "-compatibility.jsonl")).isFile());
-    await assert.rejects(f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary), {
-      code: "EEXIST",
-    });
-  }));
-for (const [name, change] of [
-  ["scope", (f) => (f.approval.action = "purge_history")],
-  [
-    "old log",
-    async (f) => {
-      await writeFile(f.originalPath, "changed");
-    },
-  ],
-  [
-    "release",
-    async (f) => {
-      await writeFile(f.root + "/config/release.env", "changed");
-    },
-  ],
-  [
-    "definition file",
-    async (f) => {
-      await writeFile(f.prefix + "-definitions.json", "{}");
-    },
-  ],
-  ["binding", (f) => (f.operation.expectedSchemaSha256 = "3".repeat(64))],
-  ["boundary binding", (f) => (f.boundary.sealedRecords = "43")],
-  ["expired window", (f) => (f.approval.window_end = new Date(Date.now() - 1).toISOString())],
-  ["stopped writers", (f) => (f.state.stopped = false)],
-  ["lock", (f) => (f.state.locked = false)],
-  ["runtime", (f) => (f.state.runtime = false)],
-])
-  test("reject " + name + " before new journal", () =>
+// Observation must not register concurrent tests: process.exit would skip their finally cleanup.
+if (!process.argv.includes("--observe")) {
+  test("observation subprocess registers no tests and leaves no temporary fixture", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "scoutops-observation-check-"));
+    try {
+      const result = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--observe"], {
+        encoding: "utf8",
+        cwd: process.cwd(),
+        env: { ...process.env, TEMP: directory, TMP: directory, TMPDIR: directory },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, "");
+      const observed = JSON.parse(result.stdout.trim());
+      assert.equal(observed.executed_statements, 91);
+      assert.deepEqual(await readdir(directory), []);
+    } finally {
+      assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep));
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test("same-connection wiring uses independent receipt, actual full definitions and exclusive new journal", () =>
     fixture(async (f) => {
-      await change(f);
-      f.operation.approvalSha256 = await f.save();
-      await assert.rejects(f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary));
-      assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
-      // Restore test-only original bytes so fixture's immutability assertion remains meaningful for implementation.
-      if (name === "old log") await writeFile(f.originalPath, f.original);
-    }),
-  );
-for (const [name, change] of [
-  ["ownership", (f) => (f.state.ownership = false)],
-  ["actual full definition", (f) => (f.state.ddl += " ROW_FORMAT=COMPACT")],
-  [
-    "receipt revoked",
-    (f) => (f.state.afterCheck = async () => writeFile(f.prefix + "-approval.json", "revoked")),
-  ],
-])
-  test("reject " + name + " and retain new audit, no reuse", () =>
-    fixture(async (f) => {
-      change(f);
-      await assert.rejects(f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary));
-      assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), true);
-      assert.equal(await readFile(f.prefix + "-compatibility.jsonl", "utf8"), "");
-    }),
-  );
-if (process.argv.includes("--observe")) {
-  await fixture(async (f) => {
-    const result = await f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary);
-    assert.equal(result.can_purge, false);
-    console.log(
-      JSON.stringify({
-        scope: "local_only_modeled_executor",
-        capability: result.status,
-        original_log_unchanged: true,
-        can_purge: false,
+      const result = await f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary);
+      assert.equal(result.status, "policy_wiring_verified");
+      assert.equal(result.can_purge, false);
+      assert.ok((await lstat(f.prefix + "-compatibility.jsonl")).isFile());
+      await assert.rejects(f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary), {
+        code: "EEXIST",
+      });
+    }));
+  for (const [name, change] of [
+    ["scope", (f) => (f.approval.action = "purge_history")],
+    [
+      "old log",
+      async (f) => {
+        await writeFile(f.originalPath, "changed");
+      },
+    ],
+    [
+      "release",
+      async (f) => {
+        await writeFile(f.root + "/config/release.env", "changed");
+      },
+    ],
+    [
+      "definition file",
+      async (f) => {
+        await writeFile(f.prefix + "-definitions.json", "{}");
+      },
+    ],
+    ["binding", (f) => (f.operation.expectedSchemaSha256 = "3".repeat(64))],
+    ["boundary binding", (f) => (f.boundary.sealedRecords = "43")],
+    ["expired window", (f) => (f.approval.window_end = new Date(Date.now() - 1).toISOString())],
+    ["stopped writers", (f) => (f.state.stopped = false)],
+    ["lock", (f) => (f.state.locked = false)],
+    ["runtime", (f) => (f.state.runtime = false)],
+  ])
+    test("reject " + name + " before new journal", () =>
+      fixture(async (f) => {
+        await change(f);
+        f.operation.approvalSha256 = await f.save();
+        await assert.rejects(f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary));
+        assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+        // Restore test-only original bytes so fixture's immutability assertion remains meaningful for implementation.
+        if (name === "old log") await writeFile(f.originalPath, f.original);
       }),
     );
-  });
+  for (const [name, change] of [
+    ["ownership", (f) => (f.state.ownership = false)],
+    ["actual full definition", (f) => (f.state.ddl += " ROW_FORMAT=COMPACT")],
+    [
+      "receipt revoked",
+      (f) => (f.state.afterCheck = async () => writeFile(f.prefix + "-approval.json", "revoked")),
+    ],
+  ])
+    test("reject " + name + " and retain new audit, no reuse", () =>
+      fixture(async (f) => {
+        change(f);
+        await assert.rejects(f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary));
+        assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), true);
+        assert.equal(await readFile(f.prefix + "-compatibility.jsonl", "utf8"), "");
+      }),
+    );
+  test("real rebase executor through independent approval performs exactly91 statements and retains old UNKNOWN", () =>
+    fixture(
+      async (f) => {
+        const result = await f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary);
+        assert.equal(result.status, "rebase_compatibility_verified");
+        assert.equal(result.executed_statements, 91);
+        assert.equal(result.can_purge, false);
+        assert.equal(result.original_uncertain_execution, "unknown");
+        assert.deepEqual(f.engine.f.writes, f.engine.f.plan.forward_statements.slice(5));
+        const rows = (await readFile(f.prefix + "-compatibility.jsonl", "utf8"))
+          .trim()
+          .split("\n")
+          .map(JSON.parse);
+        assert.equal(rows.length, 185);
+        assert.equal(rows.at(-1).kind, "complete");
+        assert.deepEqual(
+          rows.filter((r) => r.kind === "verified").map((r) => r.index),
+          Array.from({ length: 91 }, (_, i) => i + 5),
+        );
+        for (let i = 0; i < rows.length; i++) {
+          assert.equal(rows[i].sequence, i);
+          assert.equal(rows[i].previous_sha256, i ? hash(rows[i - 1]) : "0".repeat(64));
+        }
+      },
+      { integrated: true },
+    ));
+  for (const [name, fault] of [
+    ["ack lost", { ackLost: true }],
+    ["writer returns after first SQL", { writerAfterFirst: true }],
+    ["post preservation", { business: true }],
+    ["post full definition", { definitionsAfter: true }],
+    ["approval revocation after first SQL", { revokeAfterFirst: true }],
+  ])
+    test("real executor stops on " + name + " without retry, cleanup or fictional complete", () =>
+      fixture(
+        async (f) => {
+          await assert.rejects(f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary));
+          const rows = (await readFile(f.prefix + "-compatibility.jsonl", "utf8"))
+            .trim()
+            .split("\n")
+            .map(JSON.parse);
+          assert.equal(
+            rows.some((r) => r.kind === "complete"),
+            false,
+          );
+          assert.ok(f.engine.f.writes.length > 0);
+          assert.equal(
+            f.engine.f.writes.length,
+            fault.ackLost || fault.revokeAfterFirst || fault.writerAfterFirst ? 1 : 91,
+          );
+          assert.ok(rows.some((r) => r.kind === "started" && r.index === 5));
+        },
+        { integrated: true, fault },
+      ),
+    );
+}
+if (process.argv.includes("--observe")) {
+  await fixture(
+    async (f) => {
+      const result = await f.api.runApprovedTaskRebase(f.db, f.operation, f.boundary);
+      assert.equal(result.can_purge, false);
+      console.log(
+        JSON.stringify({
+          scope: "local_only_real_executor_modeled_database",
+          capability: result.status,
+          original_log_unchanged: true,
+          can_purge: false,
+          executed_statements: result.executed_statements,
+        }),
+      );
+    },
+    { integrated: true },
+  );
   process.exit(0);
 }
