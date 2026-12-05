@@ -43,3 +43,17 @@ SHOW CREATE 原字符串不裁剪、不规范空白，包含默认值、FK ON UP
 before/after 快照必须由独立受限预检及已审批的完整定义投影提供；工厂克隆快照并重新计算摘要，验证时同时对比阶段摘要、审批 binding 摘要和实时读取摘要，不能只回显 expected_sha256。它不自行预测迁移后定义，不把当场读取结果自动批准为预期值。完整定义投影、真实审批/停写策略和协调器接入仍未完成，不能正式续跑。
 
 验证：`node --test tests/unit/task-complete-definitions.test.mjs`，使用明确模拟的 MySQL 查询返回，覆盖默认值、ON UPDATE、表选项、表集合、连接和停写门禁漂移，不是实际 MySQL DDL 或正式验收。没有新 API、配置、环境变量、依赖或重启要求，OpenAPI/env.example 不变。
+
+## 独立审批与同连接策略接线（本地开发）
+
+`runApprovedTaskRebase`（scripts/lib/task-rebase-approved-session.mjs）固定选择 task_compatibility_rebase，接收调用者已经持锁的同一个 db；不创建连接、不获取/偷换锁、不控制进程，也未注册到旧 CLI、部署脚本或 HTTP 路由。不能使用旧 task-cleanup-approval-v1 的宽范围审批替代新的续跑审批。
+
+只读取正式固定 config 下 task-rebase-BUILD-approval.json、task-rebase-BUILD-definitions.json、release.env，以及 task-cleanup-ORIGINALBUILD-compatibility.jsonl。所有文件必须实际普通单链接、非符号链接、当前身份所有、无组/其他权限、真实路径一致、最多16MiB且原始SHA匹配；根目录/config不得可被组或其他身份写入。新 task-rebase-BUILD-compatibility.jsonl 在门禁后 wx/0600创建，仅它可写，关闭后无论成功失败均不删除或复用。
+
+独立审批协议 task-rebase-approval-v1 必需字段：protocol、action（只能 task_compatibility_rebase）、production_root、build_sha、original_build_sha、binding_sha256、boundary_sha256、definition_snapshots_sha256、release_before_sha256、approval_event_sha256、approved_by、window_start、window_end。窗口为Z结尾UTC时间，必须当前有效。binding_sha256使用执行器既有字段顺序的 JSON.stringify；boundary_sha256绑定完整边界输入原JSON字段顺序；两者均不能通过重新排序或加载参数扩大动作。definitions文件为带原始snapshot与sha256的before/after对象；此模块只消费独立审批的完整投影，不生成或批准预期定义。
+
+每次授权重验受限审批/定义/旧release.env原始字节、MySQL目标与原会话锁。停写策略复用 readTaskCleanupNodeBoundary、assertTaskCleanupStoppedBoundary、verifyInstalledAccountRuntime；实际归属策略读取当前cutover后调用 verifyAccountRuntimeOwnership，均使用同一db。完整定义只读SQL期间使用轻量审批/锁检查，执行器在定义核验整体前后仍执行完整停写门禁。原日志只有受限读操作，摘要变化即拒绝；新动作不包含purge、恢复来源、死信重放或重启。
+
+`node --test tests/unit/task-rebase-approved-session.test.mjs` 使用真实临时受限文件、实际完整定义读取核验及实际新日志创建器；只将Linux文件属性适配到Windows，并显式模拟停写/运维/归属收集器和核心执行器接线。覆盖14项接线与拒绝用例，不冒充实际MySQL、/proc或91步集成执行。核心91步仍由独立执行器测试覆盖。测试临时目录在finally清理。
+
+尚缺完整before/after定义的实际受限预检/精确投影及生产协调器注册。现有封存全局catalog为columns/fks/indexes/tables（engine）/triggers及任务数量、调度摘要，并无完整SHOW CREATE，不能据此虚构默认值、UPDATE_RULE或表选项。本轮不连接正式端补证，不创建正式审批或执行任何生产动作；上述能力只本地实现/验证，没有新公开API、环境变量、依赖、前端/Python契约或重启要求。
