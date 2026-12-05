@@ -165,6 +165,8 @@ export async function createApprovedTaskCleanupPolicy(build, approvalSha, bindin
       ROOT + "/config/task-cleanup-" + build + "-compatibility.jsonl",
     );
     const phases = new Set([
+      "rebase_intent",
+      "rebase_compatibility_verified",
       "compatibility_intent",
       "compatibility_verified",
       "purge_intent",

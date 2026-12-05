@@ -40,9 +40,9 @@ async function protectedBytes(path, expected) {
   return bytes;
 }
 
-// Explicit programmatic mutation entry only; never registered with the existing CLI.
+// Explicit rebase capability; caller CLI must select its mode before loading any body.
 // The function fixes the rebase action before loading any external operation body.
-export async function runApprovedTaskRebase(db, options, boundaryOptions) {
+async function loadTaskRebaseAuthorization(options, boundaryOptions) {
   const execution = structuredClone(options);
   const boundary = structuredClone(boundaryOptions);
   const { approvalSha256, ...operation } = execution;
@@ -70,11 +70,13 @@ export async function runApprovedTaskRebase(db, options, boundaryOptions) {
     (await protectedBytes(approvalPath, approvalSha256)).toString("utf8"),
   );
   reject(
-    approval.protocol !== "task-rebase-approval-v1" ||
+    approval.protocol !== "task-rebase-approval-v2" ||
       approval.action !== "task_compatibility_rebase" ||
       approval.production_root !== ROOT ||
       approval.build_sha !== operation.buildSha ||
       !build(approval.original_build_sha) ||
+      !sha(approval.runtime_journal_sha256) ||
+      approval.runtime_journal_sha256 !== operation.expectedRuntimeJournalSha256 ||
       !sha(approval.binding_sha256) ||
       !sha(approval.boundary_sha256) ||
       !sha(approval.definition_snapshots_sha256) ||
@@ -102,33 +104,17 @@ export async function runApprovedTaskRebase(db, options, boundaryOptions) {
   const originalPath =
     ROOT + "/config/task-cleanup-" + approval.original_build_sha + "-compatibility.jsonl";
   const definitionsPath = prefix + "-definitions.json";
-  const compiled = await compileAccountRetirementProduction(boundary.accountPlanSha);
-  const check = async () => {
-    reject(Date.now() < start || Date.now() > end, "maintenance_expired");
-    await protectedBytes(approvalPath, approvalSha256);
-    await protectedBytes(definitionsPath, approval.definition_snapshots_sha256);
-    await protectedBytes(ROOT + "/config/release.env", approval.release_before_sha256);
-    await assertAccountProductionTarget(db);
-    await assertAccountProductionFence(db, "task_rebase_approval_fence_lost");
-  };
-  const stopped = async (connection) => {
-    reject(connection !== db, "connection_changed");
-    await check();
-    assertTaskCleanupStoppedBoundary(
-      await readTaskCleanupNodeBoundary(db, { coordinatorPid: boundary.coordinatorPid ?? null }),
-      boundary,
-    );
-    await verifyInstalledAccountRuntime(db, compiled.plan, boundary.sealedRecords);
-    await check();
-  };
-  await stopped(db);
+  reject(Date.now() < start || Date.now() > end, "maintenance_expired");
   const snapshots = JSON.parse(
     (await protectedBytes(definitionsPath, approval.definition_snapshots_sha256)).toString("utf8"),
   );
-  const verifyDefinitions = createTaskCompleteDefinitionsVerifier({
-    ...snapshots,
-    assertStable: check,
-  });
+  createTaskCompleteDefinitionsVerifier({ ...snapshots, assertStable: async () => {} });
+  reject(
+    snapshots.before?.sha256 !== operation.expectedBeforeDefinitionsSha256 ||
+      snapshots.after?.sha256 !== operation.expectedAfterDefinitionsSha256,
+    "definition_binding_invalid",
+  );
+  await protectedBytes(ROOT + "/config/release.env", approval.release_before_sha256);
   // Bind the independently approved new path before exclusive creation. No old log write handle.
   const journalPath = prefix + "-compatibility.jsonl";
   const binding = {
@@ -145,6 +131,76 @@ export async function runApprovedTaskRebase(db, options, boundaryOptions) {
   };
   reject(hash(JSON.stringify(binding)) !== approval.binding_sha256, "execution_changed");
   await protectedBytes(originalPath, binding.original_journal_sha256);
+  await protectedBytes(
+    ROOT + "/config/account-release-state.json",
+    approval.runtime_journal_sha256,
+  );
+  return {
+    operation,
+    boundary,
+    approvalSha256,
+    prefix,
+    approvalPath,
+    approval,
+    start,
+    end,
+    originalPath,
+    definitionsPath,
+    snapshots,
+    journalPath,
+    binding,
+  };
+}
+
+// Read-only pre-stop check; never creates an audit, journal, connection or approval.
+export async function verifyTaskRebaseAuthorization(options, boundaryOptions) {
+  const context = await loadTaskRebaseAuthorization(options, boundaryOptions);
+  return { status: "rebase_approval_verified", build_sha: context.operation.buildSha };
+}
+
+export async function runApprovedTaskRebase(db, options, boundaryOptions) {
+  const {
+    operation,
+    boundary,
+    approvalSha256,
+    approvalPath,
+    approval,
+    start,
+    end,
+    originalPath,
+    definitionsPath,
+    snapshots,
+    journalPath,
+    binding,
+  } = await loadTaskRebaseAuthorization(options, boundaryOptions);
+  const compiled = await compileAccountRetirementProduction(boundary.accountPlanSha);
+  const check = async () => {
+    reject(Date.now() < start || Date.now() > end, "maintenance_expired");
+    await protectedBytes(approvalPath, approvalSha256);
+    await protectedBytes(
+      ROOT + "/config/account-release-state.json",
+      approval.runtime_journal_sha256,
+    );
+    await protectedBytes(definitionsPath, approval.definition_snapshots_sha256);
+    await protectedBytes(ROOT + "/config/release.env", approval.release_before_sha256);
+    await assertAccountProductionTarget(db);
+    await assertAccountProductionFence(db, "task_rebase_approval_fence_lost");
+  };
+  const stopped = async (connection) => {
+    reject(connection !== db, "connection_changed");
+    await check();
+    assertTaskCleanupStoppedBoundary(
+      await readTaskCleanupNodeBoundary(db, { coordinatorPid: boundary.coordinatorPid ?? null }),
+      boundary,
+    );
+    await verifyInstalledAccountRuntime(db, compiled.plan, boundary.sealedRecords);
+    await check();
+  };
+  await stopped(db);
+  const verifyDefinitions = createTaskCompleteDefinitionsVerifier({
+    ...snapshots,
+    assertStable: check,
+  });
   const executor = createTaskCompatibilityRebaseExecutor({
     async authorize(connection, actual) {
       reject(

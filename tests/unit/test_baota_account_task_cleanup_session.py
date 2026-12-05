@@ -22,12 +22,16 @@ class Stream(io.BytesIO):
 
 
 class Child:
-    def __init__(self, mutation=False):
+    def __init__(self, mutation=False, rebase=False):
         self.stdin = Stream()
         statuses = ("fenced", "retained_verified", "fenced", "retained_verified", "released") if not mutation else (
             "fenced", "pristine_verified", "compatibility_verified", "retained_verified",
             {"status": "purged", "verification": {"status": "matched", "execution_tables_empty": 9}},
             "install_intent_recorded", "retained_verified", "released")
+        if rebase:
+            statuses = ("fenced", {"status": "compatibility_verified", "rebase": True, "executed_statements": 91},
+                "retained_verified", {"status": "purged", "verification": {"status": "matched", "execution_tables_empty": 9}},
+                "install_intent_recorded", "retained_verified", "released")
         self.stdout = Stream(b''.join((json.dumps({"status": s} if isinstance(s, str) else s) + '\n').encode() for s in statuses))
         self.exit = None
         self.terminated = False
@@ -37,7 +41,7 @@ class Child:
 
 
 class TaskCleanupSessionTest(unittest.TestCase):
-    def fixture(self, action, mutation=False):
+    def fixture(self, action, mutation=False, rebase=False):
         with tempfile.TemporaryDirectory(prefix="scoutops-task-session-") as d:
             root = pathlib.Path(d).resolve()
             stage = root / "config" / ("account-release-" + "a" * 40)
@@ -58,9 +62,16 @@ class TaskCleanupSessionTest(unittest.TestCase):
                 obj.task_cleanup_approved_operation = {"approval_sha": "d" * 64,
                     "expectedSchemaSha256": "c" * 64, "moduleChangesSha256": "e" * 64,
                     "releaseBeforeSha256": "f" * 64}
-            child = Child(mutation); calls = []
+            if rebase:
+                opts = dict(expectedRuntimeJournalSha256="0" * 64, expectedReplacementForwardSha256="1" * 64, expectedBeforeDefinitionsSha256="2" * 64,
+                    expectedAfterDefinitionsSha256="3" * 64, reconciliationInput={"fixture": True})
+                obj.task_cleanup_rebase = True
+                obj.task_cleanup_rebase_options = opts
+                obj.task_cleanup_rebase_approval_sha = "9" * 64
+                obj.task_cleanup_approved_operation.update(rebaseApprovalSha256="9" * 64, rebaseOptions=opts)
+            child = Child(mutation, rebase); calls = []
             def popen(command, **kw):
-                self.assertIn("--internal-approved-mutation-stdio" if mutation else "--internal-verify-stdio", command)
+                self.assertIn("--internal-approved-rebase-stdio" if rebase else "--internal-approved-mutation-stdio" if mutation else "--internal-verify-stdio", command)
                 self.assertEqual(kw["cwd"], str(stage / "backend"))
                 self.assertFalse(kw.get("shell", False))
                 self.assertTrue((stage / "backend/node_modules").is_symlink())
@@ -150,6 +161,26 @@ class TaskCleanupSessionTest(unittest.TestCase):
             self.assertFalse((f.stage / "backend/node_modules").exists())
             self.assertEqual(f.obj.task_cleanup_approved_operation["approval_sha"], "d" * 64)
         self.fixture(action)
+
+    def test_rebase_selected_session_uses_separate_cli_receipt_and_skips_old_pristine(self):
+        def action(f):
+            with f.method(f.obj, {}, "c" * 64, approval_sha="d" * 64) as session:
+                session.rebase_compatibility(); session.verify_retained(); session.purge_history()
+                session.begin_install(); session.verify_retained()
+            sent = [json.loads(line) for line in f.child.stdin.saved.splitlines()]
+            self.assertEqual(sent[0]["rebaseOptions"], f.obj.task_cleanup_rebase_options)
+            self.assertEqual([x["action"] for x in sent[1:]], ["rebase_compatibility", "verify_retained", "purge", "begin_install", "verify_retained", "release"])
+            self.assertEqual(f.calls[0][-1], "9" * 64)
+            self.assertFalse(f.child.terminated)
+        self.fixture(action, mutation=True, rebase=True)
+
+    def test_rebase_parameter_drift_after_precheck_rejects_before_subprocess(self):
+        def action(f):
+            f.obj.task_cleanup_rebase_options = dict(f.obj.task_cleanup_rebase_options, reconciliationInput={"changed": True})
+            with self.assertRaisesRegex(RuntimeError, "rebase_precheck_required"):
+                with f.method(f.obj, {}, "c" * 64, approval_sha="d" * 64): self.fail()
+            self.assertEqual(f.calls, [])
+        self.fixture(action, mutation=True, rebase=True)
 
 
 if __name__ == "__main__":

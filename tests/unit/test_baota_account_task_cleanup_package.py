@@ -25,6 +25,8 @@ IDENTITY = dict(local_sha=BUILD, remote_sha=BUILD, remote_branch="main", reposit
 NAMES = ["apps/backend/dist/server.js", "apps/worker/dist/index.js", "package-lock.json",
     "scripts/collection-claim-maintenance.mjs", "scripts/serve-task-cleanup-node-only.mjs",
     "scripts/task-cleanup-node-only-probe.mjs", "scripts/lib/task-cleanup-approved-policy.mjs",
+    "scripts/lib/task-rebase-approved-session.mjs", "scripts/lib/task-complete-definitions.mjs",
+    "scripts/lib/task-definition-projection.mjs", "scripts/lib/task-compatibility-runner.mjs",
     "scripts/run-account-production-cutover.mjs", "scripts/serve-account-production-cutover.mjs",
     "database/migrations/" + PACKAGE["MIGRATION"]]
 
@@ -221,8 +223,10 @@ class BaoTaRelease:
  def stage_task_cleanup(self):self.calls.append('node_only_stage')
  def prepare_task_cleanup_boundary(self,*a):self.calls.append('boundary')
  def cleanup_task_cleanup(self):return {'status':'node_candidate_removed'}
-def validate_task_cleanup_operation(op,build):return op
-def coordinate_task_cleanup_release(steps,*a):steps.calls.append('approved_cleanup');return {'status':True,'calls':steps.calls}
+def validate_task_cleanup_operation(op,build,**kw):
+ assert kw == {"allow_rebase":False};return op
+def coordinate_task_cleanup_release(steps,*a,**kw):
+ assert kw == {'rebase':False};steps.calls.append('approved_cleanup');return {'status':True,'calls':steps.calls}
 def coordinate_account_release(*a):raise AssertionError('legacy full release must not run')
 '''
             (root / LOCAL["SOURCES"]["coordinator"]).write_text(coordinator)

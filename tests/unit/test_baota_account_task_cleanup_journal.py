@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -121,6 +122,52 @@ class TaskCleanupJournalTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "baseline_runtime_not_ready"):
                 obj.verify_task_cleanup_baseline_journal()
             self.assertEqual(path.read_bytes(), before)
+
+    def test_rebase_retains_unresolved_global_history_until_new_runtime_is_verified(self):
+        raw = line() + line("task_cleanup_prepared", build="a" * 40)
+        with self.fixture(raw=raw) as (obj, path, original):
+            obj.task_cleanup_rebase = True
+            obj.task_cleanup_rebase_options = {"expectedRuntimeJournalSha256": hashlib.sha256(original).hexdigest()}
+            obj.verify_task_cleanup_baseline_journal()
+            self.assertEqual(obj.phase, "task_rebase_baseline_retained")
+            self.assertFalse(obj.task_cleanup_rebase_runtime_path.exists())
+            obj.journal_task_cleanup("task_cleanup_prepared")
+            obj.journal_task_cleanup("task_cleanup_database_verified")
+            self.assertEqual(path.read_bytes(), original)
+            with self.assertRaisesRegex(RuntimeError, "activation_unverified"):
+                obj.journal_task_cleanup("runtime_ready")
+            self.assertEqual(path.read_bytes(), original)
+            obj.task_cleanup_runtime_ready = obj.task_cleanup_database_released = True
+            obj.journal_task_cleanup("runtime_ready")
+            self.assertEqual(path.read_bytes(), original + line("runtime_ready", NEW))
+            lines = obj.task_cleanup_rebase_runtime_path.read_bytes().splitlines(keepends=True)
+            self.assertEqual(len(lines), 3)
+            for i, value in enumerate(lines):
+                record = json.loads(value)
+                self.assertEqual(record["sequence"], i)
+                self.assertEqual(record["previous_sha256"], hashlib.sha256(b"".join(lines[:i])).hexdigest())
+                self.assertEqual(record["original_runtime_journal_sha256"], hashlib.sha256(original).hexdigest())
+                self.assertEqual(record["original_tail_phase"], "task_cleanup_prepared")
+
+    def test_rebase_missing_or_wrong_global_pin_creates_no_new_runtime_audit(self):
+        for pin in (None, "0" * 64):
+            with self.fixture(raw=line("task_cleanup_prepared")) as (obj, path, original):
+                obj.task_cleanup_rebase = True
+                obj.task_cleanup_rebase_options = {"expectedRuntimeJournalSha256": pin}
+                with self.assertRaisesRegex(RuntimeError, "runtime_journal_changed"):
+                    obj.verify_task_cleanup_baseline_journal()
+                self.assertEqual(path.read_bytes(), original)
+                self.assertFalse((path.parent / ("task-rebase-" + NEW + "-runtime.jsonl")).exists())
+
+    def test_rebase_new_runtime_audit_cannot_be_reused_or_changed(self):
+        with self.fixture(raw=line("task_cleanup_prepared")) as (obj, path, original):
+            obj.task_cleanup_rebase = True
+            obj.task_cleanup_rebase_options = {"expectedRuntimeJournalSha256": hashlib.sha256(original).hexdigest()}
+            obj.verify_task_cleanup_baseline_journal(); obj.journal_task_cleanup("task_cleanup_prepared")
+            obj.task_cleanup_rebase_runtime_path.write_bytes(b"changed\n")
+            with self.assertRaisesRegex(RuntimeError, "audit_changed"):
+                obj.journal_task_cleanup("task_cleanup_database_verified")
+            self.assertEqual(path.read_bytes(), original)
 
 
 if __name__ == "__main__":

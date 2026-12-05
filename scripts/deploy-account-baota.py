@@ -30,7 +30,7 @@ SOURCES = {
 def remote_source(scripts, args):
     contents = {key: (scripts / name).read_text(encoding="utf-8") for key, name in SOURCES.items()}
     return "contents=" + repr(contents) + "\nargs=" + repr(args) + r'''
-import json
+import json,re
 namespaces={}
 for name, content in contents.items():
     module={"__name__":"account_release_" + name}
@@ -44,13 +44,20 @@ try:
         if args.get("task_cleanup"):
             if suffix or args.get("runtime_recovery"):
                 raise RuntimeError("task_cleanup_legacy_route_conflict")
-            operation=c["validate_task_cleanup_operation"](args["operation"],steps.build_sha)
+            rebase=args.get("task_cleanup_rebase") is True
+            operation=c["validate_task_cleanup_operation"](args["operation"],steps.build_sha,allow_rebase=rebase)
+            if rebase:
+                if not re.fullmatch(r"[a-f0-9]{64}",args.get("rebase_approval_sha") or ""):
+                    raise RuntimeError("task_cleanup_rebase_approval_required")
+                steps.task_cleanup_rebase=True
+                steps.task_cleanup_rebase_options=operation["rebase_options"]
+                steps.task_cleanup_rebase_approval_sha=args["rebase_approval_sha"]
             steps.sealed_records=operation["sealed_records"]
             steps.verify_task_cleanup_baseline_journal()
             steps.stage_task_cleanup()
             steps.prepare_task_cleanup_boundary(operation["python_hashes"],operation["python_identity"])
             result=c["coordinate_task_cleanup_release"](steps,operation["pristine_schema"],operation["schema_sha256"],
-                operation["changes"],operation["release_before_sha256"],args["approval_sha"])
+                operation["changes"],operation["release_before_sha256"],args["approval_sha"],rebase=rebase)
             try:
                 result["cleanup"]=steps.cleanup_task_cleanup()
             except Exception as cleanup_error:
@@ -266,12 +273,16 @@ def verify_task_cleanup_schema_binding(repo, node, operation):
         raise RuntimeError("task_cleanup_operation_schema_binding_invalid")
 
 
-def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha):
+def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha, *, rebase=False, rebase_approval_sha=None):
     # Explicit entry only. Operation JSON supplies parameters, never an action,
     # host, executable path, authorization policy or service selector.
     if (not re.fullmatch(r"[a-f0-9]{40}", previous or "") or
             any(not re.fullmatch(r"[a-f0-9]{64}", x or "") for x in (plan, operation_sha, approval_sha))):
         raise RuntimeError("task_cleanup_expected_sha_required")
+    if rebase and not re.fullmatch(r"[a-f0-9]{64}", rebase_approval_sha or ""):
+        raise RuntimeError("task_cleanup_rebase_approval_required")
+    if not rebase and rebase_approval_sha is not None:
+        raise RuntimeError("task_cleanup_rebase_action_required")
     raw = pathlib.Path(operation_path).read_bytes()
     if len(raw) > 1024 * 1024 or hashlib.sha256(raw).hexdigest() != operation_sha:
         raise RuntimeError("task_cleanup_operation_file_changed")
@@ -280,7 +291,7 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
     package = runpy.run_path(str(scripts / SOURCES["package"]))
     coordinator = runpy.run_path(str(scripts / SOURCES["coordinator"]))
     operation = coordinator["validate_task_cleanup_operation"](
-        operation, operation.get("build_sha") if isinstance(operation, dict) else None)
+        operation, operation.get("build_sha") if isinstance(operation, dict) else None, allow_rebase=rebase)
     deploy = runpy.run_path(str(scripts / "deploy-baota.py"))
     if (deploy["HOST"] != "192.168.1.220" or deploy["PROJECT_ROOT"] != "/www/wwwroot/ai选品" or
             deploy["CREDENTIAL_TARGET"] != "ssh@192.168.1.220:22/root"):
@@ -292,7 +303,7 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
         build = artifact["build_sha"]
         if build == previous or artifact.get("runtime_scope") != "node_only":
             raise RuntimeError("task_cleanup_node_package_identity_invalid")
-        operation = coordinator["validate_task_cleanup_operation"](operation, build)
+        operation = coordinator["validate_task_cleanup_operation"](operation, build, allow_rebase=rebase)
         import tarfile
         with tarfile.open(archive, "r:gz") as packaged:
             manifest = json.load(packaged.extractfile("manifest.json"))
@@ -311,7 +322,7 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
             destination = deploy["PROJECT_ROOT"] + "/config/account-upload-" + build + ".tar.gz"
             transfer_exclusive(ssh, archive, destination)
             source = remote_source(scripts, dict(task_cleanup=True, build=build, previous=previous, plan=plan,
-                archive_sha=digest, operation=operation, approval_sha=approval_sha))
+                archive_sha=digest, operation=operation, approval_sha=approval_sha, task_cleanup_rebase=rebase, rebase_approval_sha=rebase_approval_sha))
             stdin, stdout, stderr = ssh.exec_command(deploy["PANEL_PYTHON"] + " -B -", timeout=None)
             stdin.write(source); stdin.channel.shutdown_write()
             result = extract_result(stdout.read().decode())
@@ -331,6 +342,7 @@ def main():
     action.add_argument("--ai-settings-configurations", action="store_true")
     action.add_argument("--ai-settings-inference", action="store_true")
     action.add_argument("--task-cleanup-node-only", action="store_true")
+    action.add_argument("--task-cleanup-rebase-node-only", action="store_true")
     action.add_argument("--amazon-cookie-session", action="store_true")
     action.add_argument("--amazon-cookie-session-frontend", action="store_true")
     action.add_argument("--inspect-crawler", action="store_true")
@@ -415,8 +427,11 @@ def main():
     parser.add_argument("--task-cleanup-operation")
     parser.add_argument("--task-cleanup-operation-sha256")
     parser.add_argument("--task-cleanup-approval-sha256")
+    parser.add_argument("--task-cleanup-rebase-approval-sha256")
     scripts = pathlib.Path(__file__).resolve().parent
     args = parser.parse_args()
+    if args.task_cleanup_rebase_approval_sha256 and not args.task_cleanup_rebase_node_only:
+        parser.error("Rebase approval requires the explicit --task-cleanup-rebase-node-only action")
     if args.opportunity_score_clock_only:
         if any((args.plan_sha256, args.expected_previous_sha, args.ai_settings_resume_receipt,
                 args.task_cleanup_operation, args.task_cleanup_approval_sha256, args.task_cleanup_operation_sha256,
@@ -490,11 +505,17 @@ def main():
     if not (args.continue_evidence_suffix or args.recover_retired_runtime) and any(suffix_args):
         parser.error("interruption arguments require a cutover recovery action")
     task_args = (args.task_cleanup_operation, args.task_cleanup_operation_sha256, args.task_cleanup_approval_sha256)
-    if args.task_cleanup_node_only:
+    if args.task_cleanup_node_only or args.task_cleanup_rebase_node_only:
         if (not all(task_args) or not args.expected_previous_sha or not args.plan_sha256 or
                 any((args.expected_module_sha256, args.expected_scheduler_sha256, args.expected_registry_sha256))):
             parser.error("task cleanup requires exact operation/approval/base/plan SHA bindings; no Worker flags")
-        print(json.dumps(execute_task_cleanup(scripts.parent, args.expected_previous_sha, args.plan_sha256, *task_args)))
+        if args.task_cleanup_rebase_node_only:
+            if not args.task_cleanup_rebase_approval_sha256:
+                parser.error("Rebase cleanup requires its separate approval SHA")
+            print(json.dumps(execute_task_cleanup(scripts.parent, args.expected_previous_sha, args.plan_sha256,
+                *task_args, rebase=True, rebase_approval_sha=args.task_cleanup_rebase_approval_sha256)))
+        else:
+            print(json.dumps(execute_task_cleanup(scripts.parent, args.expected_previous_sha, args.plan_sha256, *task_args)))
         return
     if any(task_args):
         parser.error("task cleanup inputs require --task-cleanup-node-only")

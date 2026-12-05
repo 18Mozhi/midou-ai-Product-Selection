@@ -36,9 +36,12 @@ const source = (await readFile(process.env.SCOUTOPS_TASK_SESSION_SOURCE || entry
     "from " +
     JSON.stringify(substituted.has(rel) ? adapter : new URL(rel, pathToFileURL(entry)).href),
 );
-const { serveTaskCleanupSession, assertTaskCleanupStoppedBoundary } = await import(
-  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
-);
+const {
+  serveTaskCleanupSession,
+  assertTaskCleanupStoppedBoundary,
+  taskCleanupInternalMode,
+  taskRebaseSessionOptions,
+} = await import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
 const pristineSchema = JSON.parse(
   await readFile("tests/fixtures/collection-task-provenance-schema.json", "utf8"),
 );
@@ -125,6 +128,49 @@ async function* commands(...actions) {
 const serve = (f, stream, policy) =>
   serveTaskCleanupSession(f.db, stream, (x) => f.sent.push(x), f.options, policy);
 
+if (process.argv.includes("--observe")) {
+  if (typeof taskCleanupInternalMode !== "function")
+    console.log(
+      JSON.stringify({ scope: "local_session_model", capability: "rebase_route_unavailable" }),
+    );
+  else {
+    const f = fixture();
+    await serve(
+      f,
+      commands(
+        "rebase_compatibility",
+        "verify_retained",
+        "purge",
+        "begin_install",
+        "verify_retained",
+        "release",
+      ),
+      {
+        applyCompatibility: true,
+        purgeHistory: true,
+        audit: async () => {},
+        rebaseCompatibility: async (db) => {
+          db.actions.push("rebase");
+          return {
+            status: "rebase_compatibility_verified",
+            executed_statements: 91,
+            original_uncertain_execution: "unknown",
+            can_purge: false,
+          };
+        },
+      },
+    );
+    console.log(
+      JSON.stringify({
+        scope: "local_session_model",
+        capability: "rebase_then_cleanup_install",
+        actions: f.db.actions,
+        released: f.sent.at(-1).status === "released",
+      }),
+    );
+  }
+  process.exit(0);
+}
 test("unexplained runtime ownership blocks before fenced handshake, DDL or purge", async () => {
   const f = fixture();
   f.db.failOwnership = true;
@@ -307,3 +353,154 @@ test("secondary lock-release failure does not mask unknown commit or cause repla
   );
   assert.deepEqual(f.db.actions, ["verify", "apply"]);
 });
+
+test("rebase mode selected only by exact CLI shape, before loaded fields", () => {
+  for (const [args, expected] of [
+    [["node", "entry", "--internal-approved-rebase-stdio", "build", "cleanup", "rebase"], "rebase"],
+    [
+      ["node", "entry", "--internal-check-rebase-approval", "build", "cleanup", "rebase"],
+      "rebaseCheck",
+    ],
+    [["node", "entry", "--internal-approved-rebase-stdio", "build", "cleanup"], null],
+    [["node", "entry", "--internal-approved-mutation-stdio", "build", "cleanup", "rebase"], null],
+    [["node", "entry", "--internal-verify-stdio"], "verify"],
+  ])
+    assert.equal(taskCleanupInternalMode(args), expected);
+  const f = fixture();
+  f.options.rebaseOptions = {
+    expectedRuntimeJournalSha256: "b".repeat(64),
+    expectedReplacementForwardSha256: "c".repeat(64),
+    expectedBeforeDefinitionsSha256: "d".repeat(64),
+    expectedAfterDefinitionsSha256: "e".repeat(64),
+    reconciliationInput: { fixture: true },
+  };
+  const opts = taskRebaseSessionOptions(f.options, "f".repeat(40), "a".repeat(64));
+  assert.equal(opts.buildSha, "f".repeat(40));
+  assert.equal(opts.evidenceRoot, "/www/wwwroot/ai选品/runtime/evidence");
+  f.options.rebaseOptions.buildSha = "payload override";
+  assert.throws(
+    () => taskRebaseSessionOptions(f.options, "f".repeat(40), "a".repeat(64)),
+    /rebase_binding_invalid/,
+  );
+});
+test("audited rebase then retained/purge/install/readback uses one held connection", async () => {
+  const f = fixture(),
+    audit = [];
+  let calls = 0;
+  await serve(
+    f,
+    commands(
+      "rebase_compatibility",
+      "verify_retained",
+      "purge",
+      "begin_install",
+      "assert_fence",
+      "verify_retained",
+      "release",
+    ),
+    {
+      applyCompatibility: true,
+      purgeHistory: true,
+      audit: async (x) => audit.push(x.phase),
+      rebaseCompatibility: async (db) => {
+        assert.equal(db, f.db);
+        calls++;
+        db.actions.push("rebase");
+        return {
+          status: "rebase_compatibility_verified",
+          executed_statements: 91,
+          original_uncertain_execution: "unknown",
+          can_purge: false,
+        };
+      },
+    },
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(f.db.actions, ["rebase", "retained", "purge", "retained"]);
+  assert.deepEqual(audit, [
+    "rebase_intent",
+    "rebase_compatibility_verified",
+    "purge_intent",
+    "purged",
+    "node_install_intent",
+    "runtime_preservation_verified",
+    "session_verified",
+  ]);
+  assert.ok(
+    f.sent.some(
+      (x) =>
+        x.status === "compatibility_verified" && x.rebase === true && x.executed_statements === 91,
+    ),
+  );
+});
+test("loaded rebase field cannot enable route and rebase capability rejects old pristine route", async () => {
+  const f = fixture();
+  f.options.rebaseCompatibility = true;
+  await assert.rejects(serve(f, commands("rebase_compatibility")), /transition_denied/);
+  assert.deepEqual(f.db.actions, []);
+  const g = fixture();
+  await assert.rejects(
+    serve(g, commands("verify_pristine"), {
+      applyCompatibility: true,
+      purgeHistory: true,
+      audit: async () => {},
+      rebaseCompatibility: async () => {
+        throw Error("should not run");
+      },
+    }),
+    /transition_denied/,
+  );
+  assert.deepEqual(g.db.actions, []);
+});
+test("uncertain rebase is called once and never reaches purge or install", async () => {
+  const f = fixture();
+  let calls = 0;
+  await assert.rejects(
+    serve(f, commands("rebase_compatibility", "rebase_compatibility", "purge"), {
+      applyCompatibility: true,
+      purgeHistory: true,
+      audit: async () => {},
+      rebaseCompatibility: async () => {
+        calls++;
+        throw Error("unknown rebase ack");
+      },
+    }),
+    /unknown rebase ack/,
+  );
+  assert.equal(calls, 1);
+  assert.deepEqual(f.db.actions, []);
+  assert.ok(!f.sent.some((x) => x.status === "compatibility_verified"));
+});
+for (const result of [
+  {
+    status: "rebase_compatibility_verified",
+    executed_statements: 90,
+    original_uncertain_execution: "unknown",
+    can_purge: false,
+  },
+  {
+    status: "rebase_compatibility_verified",
+    executed_statements: 91,
+    original_uncertain_execution: "verified",
+    can_purge: false,
+  },
+  {
+    status: "rebase_compatibility_verified",
+    executed_statements: 91,
+    original_uncertain_execution: "unknown",
+    can_purge: true,
+  },
+])
+  test("unverified rebase result cannot advance session: " + JSON.stringify(result), async () => {
+    const f = fixture();
+    await assert.rejects(
+      serve(f, commands("rebase_compatibility", "verify_retained", "purge"), {
+        applyCompatibility: true,
+        purgeHistory: true,
+        audit: async () => {},
+        rebaseCompatibility: async () => result,
+      }),
+      /rebase_unverified/,
+    );
+    assert.deepEqual(f.db.actions, []);
+  });

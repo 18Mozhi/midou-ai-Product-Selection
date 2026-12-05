@@ -26,6 +26,39 @@ import {
   verifyTaskCleanupAuthorization,
 } from "./lib/task-cleanup-approved-policy.mjs";
 
+import {
+  runApprovedTaskRebase,
+  verifyTaskRebaseAuthorization,
+} from "./lib/task-rebase-approved-session.mjs";
+
+export function taskCleanupInternalMode(argv) {
+  if (argv.length === 3 && argv[2] === "--internal-verify-stdio") return "verify";
+  if (argv.length === 5 && argv[2] === "--internal-check-approval") return "check";
+  if (argv.length === 5 && argv[2] === "--internal-approved-mutation-stdio") return "mutate";
+  if (argv.length === 6 && argv[2] === "--internal-check-rebase-approval") return "rebaseCheck";
+  if (argv.length === 6 && argv[2] === "--internal-approved-rebase-stdio") return "rebase";
+  return null;
+}
+export function taskRebaseSessionOptions(binding, build, approvalSha256) {
+  const keys = [
+    "expectedRuntimeJournalSha256",
+    "expectedReplacementForwardSha256",
+    "expectedBeforeDefinitionsSha256",
+    "expectedAfterDefinitionsSha256",
+    "reconciliationInput",
+  ].sort();
+  if (JSON.stringify(Object.keys(binding.rebaseOptions ?? {}).sort()) !== JSON.stringify(keys))
+    throw Error("task_cleanup_session_rebase_binding_invalid");
+  return {
+    ...structuredClone(binding.rebaseOptions),
+    pristineSchema: structuredClone(binding.pristineSchema),
+    expectedSchemaSha256: binding.expectedSchemaSha256,
+    buildSha: build,
+    approvalSha256,
+    evidenceRoot: "/www/wwwroot/ai选品/runtime/evidence",
+  };
+}
+
 const LOCK = "scoutops:account-retirement:production";
 const ROOT = "/www/wwwroot/ai选品";
 const pythonNames = [
@@ -126,6 +159,11 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
   );
   const allowApply = policy.applyCompatibility === true;
   const allowPurge = policy.purgeHistory === true;
+  const rebase =
+    typeof policy.rebaseCompatibility === "function"
+      ? policy.rebaseCompatibility.bind(policy)
+      : null;
+  reject(rebase !== null && (!allowApply || !allowPurge), "rebase_cleanup_scope_required");
   reject((allowApply || allowPurge) && typeof policy.audit !== "function", "audit_required");
   const compiled = await compileAccountRetirementProduction(binding.accountPlanSha);
   await assertAccountProductionTarget(db);
@@ -175,7 +213,24 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
     for await (const cmd of commands) {
       reject(!cmd || !same(Object.keys(cmd), ["action"]), "command_invalid");
       await fence();
-      if (cmd.action === "verify_pristine" && phase === "opened") {
+      if (cmd.action === "rebase_compatibility" && phase === "opened" && rebase !== null) {
+        await policy.audit({ phase: "rebase_intent", schema_sha256: plan.schema_sha256 });
+        mutated = true;
+        const result = await rebase(db);
+        reject(
+          result?.status !== "rebase_compatibility_verified" ||
+            result.executed_statements !== 91 ||
+            result.original_uncertain_execution !== "unknown" ||
+            result.can_purge !== false,
+          "rebase_unverified",
+        );
+        phase = "compatibility_verified";
+        await policy.audit({
+          phase: "rebase_compatibility_verified",
+          schema_sha256: plan.schema_sha256,
+        });
+        await send({ status: phase, rebase: true, executed_statements: 91 });
+      } else if (cmd.action === "verify_pristine" && phase === "opened" && rebase === null) {
         const result = await runTaskCompatibility(db, common);
         reject(result.status !== "verified_pristine_only", "pristine_unverified");
         phase = "pristine_verified";
@@ -279,14 +334,7 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
 
 async function main() {
   // Choose action BEFORE loading any binding/candidate/approval body.
-  const mode =
-    process.argv.length === 3 && process.argv[2] === "--internal-verify-stdio"
-      ? "verify"
-      : process.argv.length === 5 && process.argv[2] === "--internal-check-approval"
-        ? "check"
-        : process.argv.length === 5 && process.argv[2] === "--internal-approved-mutation-stdio"
-          ? "mutate"
-          : null;
+  const mode = taskCleanupInternalMode(process.argv);
   reject(mode === null, "internal_entry_required");
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   let db,
@@ -308,16 +356,28 @@ async function main() {
     ];
     if (mode !== "verify")
       fields.push("manifestSha256", "moduleChangesSha256", "releaseBeforeSha256");
+    const isRebase = mode === "rebase" || mode === "rebaseCheck";
+    if (isRebase) fields.push("rebaseOptions");
     reject(!same(Object.keys(binding).sort(), fields.sort()), "binding_fields_invalid");
-    if (mode === "check") {
-      await verifyTaskCleanupAuthorization(process.argv[3], process.argv[4], binding);
+    const { rebaseOptions, ...baseBinding } = binding;
+    const boundaryBinding = { ...baseBinding, coordinatorPid: process.ppid };
+    const rebaseExecution = isRebase
+      ? taskRebaseSessionOptions(binding, process.argv[3], process.argv[5])
+      : null;
+    if (mode === "check" || mode === "rebaseCheck") {
+      await verifyTaskCleanupAuthorization(process.argv[3], process.argv[4], baseBinding);
+      if (isRebase) await verifyTaskRebaseAuthorization(rebaseExecution, boundaryBinding);
       process.stdout.write(
         JSON.stringify({ status: "approval_verified", build_sha: process.argv[3] }) + "\n",
       );
       return;
     }
-    if (mode === "mutate")
-      policy = await createApprovedTaskCleanupPolicy(process.argv[3], process.argv[4], binding);
+    if (mode === "mutate" || mode === "rebase") {
+      policy = await createApprovedTaskCleanupPolicy(process.argv[3], process.argv[4], baseBinding);
+      if (isRebase)
+        policy.rebaseCompatibility = (db) =>
+          runApprovedTaskRebase(db, rebaseExecution, boundaryBinding);
+    }
     const e = process.env;
     reject(
       e.DB_HOST !== "127.0.0.1" || e.DB_NAME !== "product_scout" || e.DB_USER !== "product_scout",
@@ -346,7 +406,7 @@ async function main() {
       db,
       commands(),
       (x) => process.stdout.write(JSON.stringify(x) + "\n"),
-      { ...binding, coordinatorPid: process.ppid },
+      boundaryBinding,
       policy,
     );
     success = true;
@@ -370,7 +430,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } catch (error) {
     const reason = String(error?.message ?? "");
     process.stderr.write(
-      (/^(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|cleanup_)[a-z0-9_]+$/.test(
+      (/^(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|cleanup_)[a-z0-9_]+$/.test(
         reason,
       )
         ? reason

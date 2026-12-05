@@ -142,7 +142,7 @@ def coordinate_installed_runtime_recovery(steps, interrupted, old_plan):
             "migration_receipts": proof["receipt"]["applied"], "migration_statements_run": 0}
 
 
-def coordinate_task_cleanup_release(steps, pristine_schema, schema_sha, changes, release_sha, approval_sha):
+def coordinate_task_cleanup_release(steps, pristine_schema, schema_sha, changes, release_sha, approval_sha, *, rebase=False):
     """Explicit approved full cleanup; never called by a legacy/default CLI."""
     changes = json.loads(json.dumps(changes))
     steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha)
@@ -151,8 +151,11 @@ def coordinate_task_cleanup_release(steps, pristine_schema, schema_sha, changes,
     steps.claim_drain.pause()
     steps._panel("quiesce_node_only")
     with steps.task_cleanup_database_session(pristine_schema, schema_sha, approval_sha=approval_sha) as database:
-        database.verify_pristine()
-        database.apply_compatibility()
+        if rebase:
+            database.rebase_compatibility()
+        else:
+            database.verify_pristine()
+            database.apply_compatibility()
         database.verify_retained()
         purged = database.purge_history()
         database.begin_install()
@@ -199,12 +202,14 @@ def task_cleanup_changes_sha(changes):
                                      separators=(",", ":")).encode()).hexdigest()
 
 
-def validate_task_cleanup_operation(operation, build):
+def validate_task_cleanup_operation(operation, build, *, allow_rebase=False):
     fields = {"protocol", "build_sha", "pristine_schema", "schema_sha256", "changes",
               "release_before_sha256", "python_hashes", "python_identity", "sealed_records"}
+    if allow_rebase:
+        fields.add("rebase_options")
     if (not isinstance(build, str) or not re.fullmatch(r"[a-f0-9]{40}", build) or
             not isinstance(operation, dict) or set(operation) != fields or
-            operation["protocol"] != "task-cleanup-operation-v1" or operation["build_sha"] != build or
+            operation["protocol"] != ("task-cleanup-operation-v2-rebase" if allow_rebase else "task-cleanup-operation-v1") or operation["build_sha"] != build or
             not isinstance(operation["pristine_schema"], dict) or
             any(not isinstance(operation[k], str) or not re.fullmatch(r"[a-f0-9]{64}", operation[k])
                 for k in ("schema_sha256", "release_before_sha256")) or
@@ -224,6 +229,15 @@ def validate_task_cleanup_operation(operation, build):
                 (spec["before"] is not None and (not isinstance(spec["before"], str) or not re.fullmatch(r"[a-f0-9]{64}", spec["before"]))) or
                 spec["before"] == spec["after"]):
             raise RuntimeError("task_cleanup_operation_changes_invalid")
+    if allow_rebase:
+        opts = operation["rebase_options"]
+        expected = {"expectedRuntimeJournalSha256", "expectedReplacementForwardSha256", "expectedBeforeDefinitionsSha256",
+                    "expectedAfterDefinitionsSha256", "reconciliationInput"}
+        if (not isinstance(opts, dict) or set(opts) != expected or
+                not isinstance(opts["reconciliationInput"], dict) or
+                any(not isinstance(opts[k], str) or not re.fullmatch(r"[a-f0-9]{64}", opts[k])
+                    for k in expected - {"reconciliationInput"})):
+            raise RuntimeError("task_cleanup_rebase_operation_invalid")
     return json.loads(json.dumps(operation))
 
 
@@ -299,7 +313,7 @@ class TaskCleanupProcess(CutoverProcess):
                 except (OSError, ValueError):
                     lines = []
                 if lines and len(lines[-1]) <= 200 and re.fullmatch(
-                        r"(?:(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|cleanup_|account_release_)[a-z0-9_]+|ER_[A-Z0-9_]+|ERR_[A-Z0-9_]+)", lines[-1]):
+                        r"(?:(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|cleanup_|account_release_)[a-z0-9_]+|ER_[A-Z0-9_]+|ERR_[A-Z0-9_]+)", lines[-1]):
                     raise RuntimeError("task_cleanup_child_" + lines[-1]) from error
             raise
 
@@ -316,6 +330,13 @@ class TaskCleanupProcess(CutoverProcess):
     def verify_retained(self):
         self.command("verify_retained")
         return self.receive("retained_verified", None)
+
+    def rebase_compatibility(self):
+        self.command("rebase_compatibility")
+        result = self.receive("compatibility_verified", None)
+        if result.get("rebase") is not True or result.get("executed_statements") != 91:
+            raise RuntimeError("task_cleanup_session_rebase_unverified")
+        return result
 
     def apply_compatibility(self):
         self.command("apply_compatibility")
@@ -442,15 +463,92 @@ class BaoTaRelease:
                 or not re.fullmatch(r"[a-z_]+", str(row["phase"]))
                 or not re.fullmatch(r"[a-f0-9]{40}", str(row["build_sha"]))
                 or not re.fullmatch(r"[a-f0-9]{64}", str(row["plan_sha"])) for row in rows) or
-                rows[-1] != {"phase": "runtime_ready", "build_sha": self.previous, "plan_sha": self.plan}):
+                (not getattr(self, "task_cleanup_rebase", False) and
+                 rows[-1] != {"phase": "runtime_ready", "build_sha": self.previous, "plan_sha": self.plan})):
             raise RuntimeError("task_cleanup_baseline_runtime_not_ready")
         if getattr(self, "task_cleanup_journal_raw", raw) != raw:
             raise RuntimeError("task_cleanup_runtime_journal_changed")
+        if getattr(self, "task_cleanup_rebase", False):
+            expected = getattr(self, "task_cleanup_rebase_options", {}).get("expectedRuntimeJournalSha256")
+            if not re.fullmatch(r"[a-f0-9]{64}", expected or "") or hashlib.sha256(raw).hexdigest() != expected:
+                raise RuntimeError("task_cleanup_rebase_runtime_journal_changed")
+            final_row = (json.dumps(dict(phase="runtime_ready", build_sha=self.build_sha, plan_sha=self.plan)) + "\n").encode()
+            if len(raw) + len(final_row) > 65536:
+                raise RuntimeError("task_cleanup_runtime_journal_capacity_exceeded")
+            path = ROOT / ("config/task-rebase-" + self.build_sha + "-runtime.jsonl")
+            if path.exists() or path.is_symlink():
+                raise RuntimeError("task_cleanup_rebase_runtime_log_exists")
+            self.task_cleanup_journal_raw, self.task_cleanup_journal_step = raw, 0
+            self.task_cleanup_rebase_runtime_raw = b""
+            self.task_cleanup_rebase_runtime_path = path
+            self.task_cleanup_rebase_original_tail_phase = rows[-1]["phase"]
+            self.phase = "task_rebase_baseline_retained"  # Not an old runtime-ready receipt.
+            return
         self.task_cleanup_journal_raw = raw
         self.task_cleanup_journal_step = 0
         self.phase = "runtime_ready"  # Append, never recreate the existing historical journal.
 
+    def read_task_rebase_runtime_audit(self):
+        import stat
+        path = self.task_cleanup_rebase_runtime_path
+        if path != ROOT / ("config/task-rebase-" + self.build_sha + "-runtime.jsonl") or path.resolve(strict=True) != path:
+            raise RuntimeError("task_cleanup_rebase_runtime_path_invalid")
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(file.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or
+                    stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1 or info.st_size > 65536):
+                raise RuntimeError("task_cleanup_rebase_runtime_untrusted")
+            return file.read(65537)
+
+    def journal_task_rebase_runtime(self, phase):
+        import stat
+        phases = ("task_cleanup_prepared", "task_cleanup_database_verified", "runtime_ready")
+        step = getattr(self, "task_cleanup_journal_step", -1)
+        if (step not in range(3) or phase != phases[step] or
+                self.read_task_cleanup_runtime_journal() != self.task_cleanup_journal_raw):
+            raise RuntimeError("task_cleanup_rebase_runtime_transition_invalid")
+        if phase == "runtime_ready" and (getattr(self, "task_cleanup_runtime_ready", False) is not True or
+                getattr(self, "task_cleanup_database_released", False) is not True):
+            raise RuntimeError("task_cleanup_runtime_journal_activation_unverified")
+        previous = self.task_cleanup_rebase_runtime_raw
+        if step and self.read_task_rebase_runtime_audit() != previous:
+            raise RuntimeError("task_cleanup_rebase_runtime_audit_changed")
+        payload = dict(sequence=step, previous_sha256=hashlib.sha256(previous).hexdigest(), phase=phase,
+            build_sha=self.build_sha, plan_sha=self.plan,
+            original_runtime_journal_sha256=hashlib.sha256(self.task_cleanup_journal_raw).hexdigest(),
+            original_tail_phase=self.task_cleanup_rebase_original_tail_phase,
+            semantics="new_operation_not_repair_of_prior_receipt")
+        expected = previous + (json.dumps(payload) + "\n").encode()
+        if len(expected) > 65536:
+            raise RuntimeError("task_cleanup_rebase_runtime_capacity_exceeded")
+        flags = os.O_WRONLY | os.O_NOFOLLOW | (os.O_CREAT | os.O_EXCL if step == 0 else os.O_APPEND)
+        fd = os.open(self.task_cleanup_rebase_runtime_path, flags, 0o600)
+        with os.fdopen(fd, "wb") as file:
+            info = os.fstat(file.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or
+                    stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise RuntimeError("task_cleanup_rebase_runtime_untrusted")
+            file.write(expected if step == 0 else expected[len(previous):]); file.flush(); os.fsync(file.fileno())
+        if self.read_task_rebase_runtime_audit() != expected:
+            raise RuntimeError("task_cleanup_rebase_runtime_readback_failed")
+        self.task_cleanup_rebase_runtime_raw = expected
+        if phase == "runtime_ready":
+            # New runtime is actually verified. Append a NEW fact, never rewrite prior prepared/unknown entries.
+            global_expected = self.task_cleanup_journal_raw + (json.dumps(dict(phase=phase,
+                build_sha=self.build_sha, plan_sha=self.plan)) + "\n").encode()
+            if len(global_expected) > 65536:
+                raise RuntimeError("task_cleanup_runtime_journal_capacity_exceeded")
+            self.journal(phase)
+            if self.read_task_cleanup_runtime_journal() != global_expected:
+                raise RuntimeError("task_cleanup_runtime_journal_readback_failed")
+            self.task_cleanup_journal_raw = global_expected
+        self.task_cleanup_journal_step += 1
+        self.phase = phase
+
     def journal_task_cleanup(self, phase):
+        if getattr(self, "task_cleanup_rebase", False):
+            return self.journal_task_rebase_runtime(phase)
         phases = ("task_cleanup_prepared", "task_cleanup_database_verified", "runtime_ready")
         step = getattr(self, "task_cleanup_journal_step", -1)
         if (step not in range(len(phases)) or phase != phases[step] or
@@ -659,6 +757,14 @@ try {
             "accountPlanSha": self.plan, "sealedRecords": self.sealed_records,
             "manifestSha256": self.staged_manifest_sha, "moduleChangesSha256": task_cleanup_changes_sha(changes),
             "releaseBeforeSha256": release_sha}
+        rebase = getattr(self, "task_cleanup_rebase", False) and not fixed
+        cli = ["--internal-check-approval", self.build_sha, approval_sha]
+        if rebase:
+            rebase_sha = getattr(self, "task_cleanup_rebase_approval_sha", None)
+            if not re.fullmatch(r"[a-f0-9]{64}", rebase_sha or ""):
+                raise RuntimeError("task_cleanup_rebase_approval_required")
+            binding["rebaseOptions"] = self.task_cleanup_rebase_options
+            cli = ["--internal-check-rebase-approval", self.build_sha, approval_sha, rebase_sha]
         modules = backend / "node_modules"
         linked = False
         try:
@@ -667,7 +773,7 @@ try {
                     raise RuntimeError("task_cleanup_approval_dependency_collision")
                 modules.symlink_to(ROOT / "backend/node_modules", target_is_directory=True)
                 linked = True
-            result = subprocess.run([NODE, str(entry), "--internal-check-approval", self.build_sha, approval_sha],
+            result = subprocess.run([NODE, str(entry), *cli],
                 cwd=str(backend), input=json.dumps(binding) + "\n", capture_output=True,
                 text=True, encoding="utf-8", timeout=30)
             if result.returncode:
@@ -686,6 +792,10 @@ try {
         self.task_cleanup_approved_operation = {"approval_sha": approval_sha,
             "moduleChangesSha256": binding["moduleChangesSha256"], "releaseBeforeSha256": release_sha,
             "expectedSchemaSha256": schema_sha}
+        if rebase:
+            self.task_cleanup_approved_operation.update(
+                rebaseApprovalSha256=self.task_cleanup_rebase_approval_sha,
+                rebaseOptions=json.loads(json.dumps(self.task_cleanup_rebase_options)))
         return checked
 
     @contextlib.contextmanager
@@ -701,6 +811,14 @@ try {
             raise RuntimeError("task_cleanup_approval_precheck_required")
         cli = ["--internal-verify-stdio"] if approval_sha is None else [
             "--internal-approved-mutation-stdio", self.build_sha, approval_sha]
+        rebase = approval_sha is not None and getattr(self, "task_cleanup_rebase", False)
+        if rebase:
+            if (approved.get("rebaseApprovalSha256") != getattr(self, "task_cleanup_rebase_approval_sha", None) or
+                    not isinstance(approved.get("rebaseOptions"), dict) or
+                    approved["rebaseOptions"] != getattr(self, "task_cleanup_rebase_options", None)):
+                raise RuntimeError("task_cleanup_rebase_precheck_required")
+            cli = ["--internal-approved-rebase-stdio", self.build_sha, approval_sha,
+                   approved["rebaseApprovalSha256"]]
         modules = backend / "node_modules"
         if modules.exists() or modules.is_symlink():
             raise RuntimeError("task_cleanup_session_dependency_collision")
@@ -724,6 +842,8 @@ try {
                 binding.update(manifestSha256=self.staged_manifest_sha,
                     moduleChangesSha256=approved["moduleChangesSha256"],
                     releaseBeforeSha256=approved["releaseBeforeSha256"])
+            if rebase:
+                binding["rebaseOptions"] = approved["rebaseOptions"]
             process.stdin.write((json.dumps(binding) + "\n").encode())
             process.stdin.flush()
             session = TaskCleanupProcess(process, boundary.identity, stderr_log)

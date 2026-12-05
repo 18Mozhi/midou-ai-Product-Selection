@@ -42,3 +42,11 @@
 随后必须真实核验Node和Python各自的搜索及同一商品详情；任何验证页仍转人工，四步未全过不得审计恢复来源。
 
 首次实际调用在远端Shell参数长度处失败，Python安装逻辑未执行；已核对Node/Python原PID、两个Worker旧哈希及无暂停标记。协调器现仅将两阶段源码包用标准库zlib无损压缩，再交原远端执行器，并在连接前限制最终base64参数不超过120000字节；不上传临时脚本、不改变任何安装或排空判定。UTF-8往返、完整两阶段清单和超长拒绝均有本地测试。
+
+## 任务部分迁移的新审计链续跑
+
+仅在用户已放行迁移、保全清理及同版本发布后使用 --task-cleanup-rebase-node-only；不要对存在部分结构的正式库重新执行 --task-cleanup-node-only。新增动作还要求 --task-cleanup-rebase-approval-sha256，旧cleanup回执不能代替续跑回执；操作文件为 task-cleanup-operation-v2-rebase。具体字段和只读预检见 docs/task-compatibility-rebase-executor.md。Node内部新模式只由正式协调器选择，不能由操作正文开启。
+
+新流程在同连接完成旧日志不变与剩余91步核验，再进入原保全、删除、安装和完整回读；仅控制Node，Python/1688/并发不变，无备份或自动重放。缺少实际绑定的回执/投影/包或前置门禁失败不得发起停写和DDL；执行中受阻则保留真实阶段，不重试或补造回执。这次入口实现不等于正式端已经执行。
+
+新续跑回执使用task-rebase-approval-v2，并固定旧全局运行日志SHA；操作rebase_options还含expectedRuntimeJournalSha256。旧全局prepared不被改成ready，新独立runtime审计记录本次操作；仅真正激活并核验新Node后，才追加本次runtime_ready事实。原DDL未知日志永不改写。详细容量、文件权限与每步读回见续跑执行器文档。

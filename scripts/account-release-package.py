@@ -12,7 +12,7 @@ import tarfile
 
 ENTRYPOINTS = (
     "serve-account-production-evidence-suffix.mjs", "task-cleanup-node-only-probe.mjs",
-    "serve-task-cleanup-node-only.mjs",
+    "serve-task-cleanup-node-only.mjs", "lib/task-definition-projection.mjs",
     "serve-account-production-cutover.mjs", "run-playwright-crawler.mjs", "collection-claim-maintenance.mjs",
     "production-route-catalog.mjs", "verify-production-product.mjs",
     "verify-production-api-coverage.mjs", "verify-production-core-e2e.mjs",
@@ -180,7 +180,9 @@ def build_account_archive(repo, expected_plan_sha, output, *, node_only=False):
                     "tests/m01-04/account-authorization-summary.test.mjs"], cwd=repo, check=True)
     if node_only:
         subprocess.run([deploy["local_node_executable"](), "--test", "tests/unit/worker-scheduler.test.mjs",
-                        "tests/unit/task-cleanup-approved-policy.test.mjs", "tests/unit/task-cleanup-node-only-session.test.mjs"], cwd=repo, check=True)
+                        "tests/unit/task-cleanup-approved-policy.test.mjs", "tests/unit/task-cleanup-node-only-session.test.mjs",
+                        "tests/unit/task-compatibility-rebase-executor.test.mjs", "tests/unit/task-rebase-approved-session.test.mjs",
+                        "tests/unit/task-definition-projection.test.mjs"], cwd=repo, check=True)
     else:
         deploy["verify_local_build_preflight"](repo)
     if (subprocess.check_output(["git", "status", "--porcelain"], cwd=repo).strip() or
@@ -250,7 +252,11 @@ def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileo
         required -= {"frontend/index.html", "python/scoutops_crawler/__main__.py"}
         required |= {"backend/package-lock.json", "backend/scripts/collection-claim-maintenance.mjs",
                      "backend/scripts/serve-task-cleanup-node-only.mjs", "backend/scripts/task-cleanup-node-only-probe.mjs",
-                     "backend/scripts/lib/task-cleanup-approved-policy.mjs"}
+                     "backend/scripts/lib/task-cleanup-approved-policy.mjs",
+                     "backend/scripts/lib/task-rebase-approved-session.mjs",
+                     "backend/scripts/lib/task-complete-definitions.mjs",
+                     "backend/scripts/lib/task-definition-projection.mjs",
+                     "backend/scripts/lib/task-compatibility-runner.mjs"}
     if not required.issubset(hashes):
         raise RuntimeError("account_release_archive_required_files_missing")
     return {"build_sha": expected_build_sha, "plan_sha256": expected_plan_sha, "files": len(hashes),

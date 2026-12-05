@@ -99,6 +99,13 @@ async function fixture(run, { integrated = false, fault = {} } = {}) {
       ? Buffer.from(engine.r.reconciliationInput.journalBytes).toString("utf8")
       : '{"kind":"started","index":2}\n';
     await writeFile(originalPath, original);
+    const runtimeJournal =
+      '{"phase":"task_cleanup_prepared","build_sha":"' +
+      old +
+      '","plan_sha":"' +
+      "c".repeat(64) +
+      '"}\n';
+    await writeFile(root + "/config/account-release-state.json", runtimeJournal);
     const release = "BUILD_SHA=original\n";
     await writeFile(root + "/config/release.env", release);
     const names = [
@@ -123,6 +130,7 @@ async function fixture(run, { integrated = false, fault = {} } = {}) {
     const operation = {
       buildSha: build,
       expectedSchemaSha256: "e".repeat(64),
+      expectedRuntimeJournalSha256: hash(runtimeJournal),
       expectedReplacementForwardSha256: "f".repeat(64),
       expectedBeforeDefinitionsSha256: expected.sha256,
       expectedAfterDefinitionsSha256: expectedAfter.sha256,
@@ -152,7 +160,8 @@ async function fixture(run, { integrated = false, fault = {} } = {}) {
       after_definitions_sha256: expectedAfter.sha256,
     };
     const approval = {
-      protocol: "task-rebase-approval-v1",
+      protocol: "task-rebase-approval-v2",
+      runtime_journal_sha256: hash(runtimeJournal),
       action: "task_compatibility_rebase",
       production_root: root,
       build_sha: build,
@@ -346,6 +355,42 @@ export async function readTaskCleanupNodeBoundary(db){return {
 }
 // Observation must not register concurrent tests: process.exit would skip their finally cleanup.
 if (!process.argv.includes("--observe")) {
+  test("independent runtime journal pin is checked before stop or new audit", () =>
+    fixture(async (f) => {
+      const path = f.root + "/config/account-release-state.json",
+        original = await readFile(path);
+      try {
+        await writeFile(path, "changed");
+        await assert.rejects(
+          f.api.verifyTaskRebaseAuthorization(f.operation, f.boundary),
+          /file_changed/,
+        );
+        assert.equal(f.state.queryCount, 0);
+        assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+      } finally {
+        await writeFile(path, original);
+      }
+    }));
+
+  test("pre-stop rebase approval check reads files only and creates no journal or database action", () =>
+    fixture(async (f) => {
+      const result = await f.api.verifyTaskRebaseAuthorization(f.operation, f.boundary);
+      assert.deepEqual(result, { status: "rebase_approval_verified", build_sha: build });
+      assert.equal(f.state.queryCount, 0);
+      assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+    }));
+  test("pre-stop approval rejects expired and changed receipts without database or audit", () =>
+    fixture(async (f) => {
+      f.approval.window_end = new Date(Date.now() - 1).toISOString();
+      f.operation.approvalSha256 = await f.save();
+      await assert.rejects(
+        f.api.verifyTaskRebaseAuthorization(f.operation, f.boundary),
+        /maintenance_expired/,
+      );
+      assert.equal(f.state.queryCount, 0);
+      assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+    }));
+
   test("observation subprocess registers no tests and leaves no temporary fixture", async () => {
     const directory = await mkdtemp(join(tmpdir(), "scoutops-observation-check-"));
     try {

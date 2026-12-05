@@ -79,3 +79,21 @@ projectTaskCompleteDefinitions 为纯离线投影，只接受本项目固定96�
 已用正式端只读取得的224表定义和原52114105 schema运行离线投影：预计12表完整定义改变（首表剩余仅触发器，无表定义变化），212表定义保持原字节；不是MySQL DDL实测结果。维护停写后仍须重新取得当前before并核对/绑定，不能将运行时快照当成停写与保全证据。
 
 验证：node --test tests/unit/task-definition-projection.test.mjs。真实快照保留在本地受控审计目录，不提交生产结构到公开仓库。无新增依赖、环境变量、公开API、前端或Python契约；OpenAPI/env.example不变。本阶段尚未发布或重启，后续由唯一正式协调入口执行，不创建备份/隔离环境。
+
+## 显式正式协调入口接入
+
+新增唯一正式协调器动作 --task-cleanup-rebase-node-only，必须同时提供 --task-cleanup-operation、--task-cleanup-operation-sha256、--task-cleanup-approval-sha256、--task-cleanup-rebase-approval-sha256、--expected-previous-sha、--plan-sha256。它与其他发布动作互斥；缺任一回执摘要参数或混用旧动作时在读取凭据、上传和停写前拒绝；回执正文在正式协调器停写前校验。不是直接运行旧迁移的恢复按钮。
+
+该动作只接受 task-cleanup-operation-v2-rebase；除旧v1字段外增加 rebase_options，其中严格只有 expectedRuntimeJournalSha256、expectedReplacementForwardSha256、expectedBeforeDefinitionsSha256、expectedAfterDefinitionsSha256、reconciliationInput。普通 --task-cleanup-node-only 仍只接受v1，加载JSON不能选择或嵌套动作。所有源码、前后文件差集、构建、正式节点、独立审批和维护窗口要求不变。
+
+Node在读取stdin前根据精确argv选择 --internal-check-rebase-approval 或 --internal-approved-rebase-stdio（BUILD/CLEANUP_SHA/REBASE_SHA）。停写前只读核验两份独立回执及受限原文件，不开数据库、不创建审计日志。执行时同一持锁连接调用 runApprovedTaskRebase，然后继续既有保留数据核验、purge、安装意图、安装fence、完整回读和释放；旧 verify_pristine/apply_compatibility 不进入此分支。原unknown日志不写，新审计保留 rebase_intent/rebase_compatibility_verified，不伪造旧步骤成功。
+
+续跑结果必须同时是 rebase_compatibility_verified、91步、原结果unknown且can_purge=false；这仅证明兼容阶段，删除仍由另一份既有cleanup审批及独立保全门禁授权。回执未知、参数漂移、错误结果和重复动作均不得进入清理或安装。后置已安装版本检查复用cleanup审批，不拿已改变的release.env伪装成旧版文件。
+
+打包器静态依赖闭包包含新Node模块，并显式携带离线投影器；Node归档缺续跑策略、完整定义核验、投影器或核心执行器即拒绝。构建门禁新增相应回归，不引入依赖或新服务。Python进程仍保持原身份；新增Python代码是宝塔协调器而不是采集运行包，不发布或重启采集Python。
+
+验证包括 Node argv/会话顺序与拒绝用例、真实文件的停写前只读回执检查，以及Python真实协调器方法/CLI参数拒绝/归档检查的本地测试。数据库、/proc、宝塔服务动作在这些测试中仍为模型；不能当成正式迁移、删除或发布已完成。正式回执与同版本包尚须实际生成、验证，并在真实停写边界重新核验全量保全与归属后才运行。无新增环境变量、公开HTTP API、前端/Python任务字段；OpenAPI/env.example不变，运行时仅按原授权控制Node。
+
+旧全局运行日志同样不能伪造ready：正式端已知尾项仍是中断发布的prepared，因此新路线增加expectedRuntimeJournalSha256和独立回执task-rebase-approval-v2的runtime_journal_sha256。v1续跑回执不再被新入口接受（它从未正式执行），v2在停写前和每次授权fence逐字节重验旧全局日志。普通旧发布入口仍要求最后runtime_ready，不放宽。
+
+新路线先精确固定原日志，创建独占0600 task-rebase-BUILD-runtime.jsonl，记录本次prepared/database_verified及原尾项事实；迁移、清理和安装期间不改旧全局日志。只有实际Node新版和数据库释放均已验证后，才在新审计记录runtime_ready，并向旧全局日志追加本次真实ready新事实，旧行/旧DDL未知回执一律不改写。新审计每步fsync/读回、SHA链接前缀，拒绝篡改/复用；容量在前置阶段核验。这个分支是新操作事实，不是补造上次成功。

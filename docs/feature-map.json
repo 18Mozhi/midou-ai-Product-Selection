@@ -10609,7 +10609,12 @@
       "scripts/lib/task-cleanup-preservation.mjs",
       "scripts/lib/task-complete-definitions.mjs",
       "scripts/lib/task-rebase-approved-session.mjs",
-      "scripts/lib/task-definition-projection.mjs"
+      "scripts/lib/task-definition-projection.mjs",
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-account-release-coordinator.py",
+      "scripts/account-release-package.py",
+      "scripts/lib/task-cleanup-approved-policy.mjs"
     ],
     "testFiles": [
       "tests/unit/task-compatibility-runner.test.mjs",
@@ -10622,7 +10627,11 @@
       "tests/helpers/task-rebase-fixture.mjs",
       "tests/unit/task-complete-definitions.test.mjs",
       "tests/unit/task-rebase-approved-session.test.mjs",
-      "tests/unit/task-definition-projection.test.mjs"
+      "tests/unit/task-definition-projection.test.mjs",
+      "tests/unit/test_baota_task_cleanup_rebase.py",
+      "tests/unit/test_baota_account_task_cleanup_session.py",
+      "tests/unit/test_baota_account_task_cleanup_package.py",
+      "tests/unit/test_baota_account_task_cleanup_journal.py"
     ],
     "docs": [
       "docs/collection-task-compatibility-runner.md",
