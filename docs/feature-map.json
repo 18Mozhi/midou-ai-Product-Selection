@@ -10608,7 +10608,8 @@
       "scripts/lib/collection-task-provenance-plan.mjs",
       "scripts/lib/task-cleanup-preservation.mjs",
       "scripts/lib/task-complete-definitions.mjs",
-      "scripts/lib/task-rebase-approved-session.mjs"
+      "scripts/lib/task-rebase-approved-session.mjs",
+      "scripts/lib/task-definition-projection.mjs"
     ],
     "testFiles": [
       "tests/unit/task-compatibility-runner.test.mjs",
@@ -10620,7 +10621,8 @@
       "tests/helpers/task-compatibility-engine-fixture.mjs",
       "tests/helpers/task-rebase-fixture.mjs",
       "tests/unit/task-complete-definitions.test.mjs",
-      "tests/unit/task-rebase-approved-session.test.mjs"
+      "tests/unit/task-rebase-approved-session.test.mjs",
+      "tests/unit/task-definition-projection.test.mjs"
     ],
     "docs": [
       "docs/collection-task-compatibility-runner.md",
