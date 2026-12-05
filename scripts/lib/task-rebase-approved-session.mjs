@@ -30,7 +30,8 @@ async function protectedBytes(path, expected) {
       info.isSymbolicLink() ||
       info.nlink !== 1 ||
       info.uid !== process.getuid() ||
-      (info.mode & 0o077) !== 0 ||
+      ((info.mode & 0o077) !== 0 &&
+        !(path === ROOT + "/config/release.env" && (info.mode & 0o777) === 0o640)) ||
       (await realpath(path)) !== path ||
       info.size > 16 * 1024 * 1024,
     "private_file_required",

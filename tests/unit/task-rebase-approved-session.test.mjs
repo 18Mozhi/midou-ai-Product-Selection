@@ -72,7 +72,7 @@ function definitionsFor(f) {
   const snapshot = { format: "mysql57-show-create-v1", database: "product_scout", definitions };
   return { snapshot, sha256: hash(snapshot) };
 }
-async function fixture(run, { integrated = false, fault = {} } = {}) {
+async function fixture(run, { integrated = false, fault = {}, fileModes = {} } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "scoutops-rebase-session-"));
   const root = directory.replaceAll("\\", "/");
   try {
@@ -250,7 +250,7 @@ async function fixture(run, { integrated = false, fault = {} } = {}) {
     };
     if (engine) db.capture = engine.f.db.capture.bind(engine.f.db);
     const fsAdapter = data(
-      `import * as fs from 'node:fs/promises';export const {readFile}=fs;export const realpath=async p=>(await fs.realpath(p)).replaceAll('\\\\','/');export const lstat=async p=>{const s=await fs.lstat(p);return {...s,uid:0,mode:s.isDirectory()?0o40700:0o100600,isFile:s.isFile.bind(s),isDirectory:s.isDirectory.bind(s),isSymbolicLink:s.isSymbolicLink.bind(s)};};`,
+      `import * as fs from 'node:fs/promises';export const {readFile}=fs;export const realpath=async p=>(await fs.realpath(p)).replaceAll('\\\\','/');export const lstat=async p=>{const s=await fs.lstat(p);return {...s,uid:0,mode:s.isDirectory()?0o40700:(${JSON.stringify(fileModes)}[p.split(/[\\\\/]/).at(-1)]??0o100600),isFile:s.isFile.bind(s),isDirectory:s.isDirectory.bind(s),isSymbolicLink:s.isSymbolicLink.bind(s)};};`,
     );
     let runnerAdapter = data(
       `export {createTaskCompatibilityJournal} from ${JSON.stringify(url("scripts/lib/task-compatibility-runner.mjs"))};export const createTaskCompatibilityRebaseExecutor=policy=>async(db,operation)=>{const b=db.binding;
@@ -379,6 +379,44 @@ if (!process.argv.includes("--observe")) {
       assert.equal(f.state.queryCount, 0);
       assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
     }));
+  test("runtime identity file permissions match the existing 0640 installer without widening private receipts", async () => {
+    await fixture(
+      async (f) => {
+        assert.equal(
+          (await f.api.verifyTaskRebaseAuthorization(f.operation, f.boundary)).status,
+          "rebase_approval_verified",
+        );
+        assert.equal(f.state.queryCount, 0);
+        assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+      },
+      { fileModes: { "release.env": 0o100640 } },
+    );
+    for (const mode of [0o100644, 0o100660, 0o100604, 0o100664]) {
+      await fixture(
+        async (f) => {
+          await assert.rejects(
+            f.api.verifyTaskRebaseAuthorization(f.operation, f.boundary),
+            /private_file_required/,
+          );
+          assert.equal(f.state.queryCount, 0);
+          assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+        },
+        { fileModes: { "release.env": mode } },
+      );
+    }
+    await fixture(
+      async (f) => {
+        await assert.rejects(
+          f.api.verifyTaskRebaseAuthorization(f.operation, f.boundary),
+          /private_file_required/,
+        );
+        assert.equal(f.state.queryCount, 0);
+        assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+      },
+      { fileModes: { ["task-rebase-" + build + "-approval.json"]: 0o100640 } },
+    );
+  });
+
   test("pre-stop approval rejects expired and changed receipts without database or audit", () =>
     fixture(async (f) => {
       f.approval.window_end = new Date(Date.now() - 1).toISOString();

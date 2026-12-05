@@ -97,3 +97,7 @@ Node在读取stdin前根据精确argv选择 --internal-check-rebase-approval 或
 旧全局运行日志同样不能伪造ready：正式端已知尾项仍是中断发布的prepared，因此新路线增加expectedRuntimeJournalSha256和独立回执task-rebase-approval-v2的runtime_journal_sha256。v1续跑回执不再被新入口接受（它从未正式执行），v2在停写前和每次授权fence逐字节重验旧全局日志。普通旧发布入口仍要求最后runtime_ready，不放宽。
 
 新路线先精确固定原日志，创建独占0600 task-rebase-BUILD-runtime.jsonl，记录本次prepared/database_verified及原尾项事实；迁移、清理和安装期间不改旧全局日志。只有实际Node新版和数据库释放均已验证后，才在新审计记录runtime_ready，并向旧全局日志追加本次真实ready新事实，旧行/旧DDL未知回执一律不改写。新审计每步fsync/读回、SHA链接前缀，拒绝篡改/复用；容量在前置阶段核验。这个分支是新操作事实，不是补造上次成功。
+
+## 现行发布身份文件权限兼容
+
+正式端既有发布器将无秘密的 config/release.env 设为0640，新续跑门禁须接受该精确路径的0640或原有仅属主权限，仍核验属主、单硬链接、非符号链接、真实路径和逐字节SHA。此例外不能用于其他文件；独立审批、定义快照和新旧审计仍只允许属主权限。禁止通过修改正式文件权限绕过校验；0644、0660及其他组写/公开读权限均拒绝。未改变生产权限、公开API、环境变量、数据库或Python契约。
