@@ -33,3 +33,13 @@
 - 两个既有测试夹具函数仅移动为共享 helper，旧兼容和提案测试继续全量运行，避免新旧引擎各自伪造不同语义。
 
 尚未接入正式会话/审批适配器或发布 CLI。本轮无生产执行命令、服务重启、来源恢复、任务清理；没有新生产环境变量、公开API/路由、前端/Python输入或依赖，OpenAPI与env.example不变。正式迁移、清理、重启与同版本发布仍须新的具体放行，六项业务目标未签收。
+
+## 完整表定义只读适配器（本地验证，未接入正式协调器）
+
+`task-complete-definitions.mjs` 提供 captureTaskCompleteDefinitions 与 createTaskCompleteDefinitionsVerifier。在同一传入连接上检查 MySQL5.7/product_scout 身份、CONNECTION_ID 和 sql_quote_show_create=1，读取整个可见库的表清单和每张表 SHOW CREATE TABLE，连续读取两次逐字节比对。每次 SQL 前后调用独立 assertStable；失败立即停止。仅执行 SELECT/SHOW，不创建表或修改会话。表清单为空、视图、重复或不安全名称、缺失/畸形返回、连接变化均拒绝。
+
+SHOW CREATE 原字符串不裁剪、不规范空白，包含默认值、FK ON UPDATE、索引和表选项（含 AUTO_INCREMENT）；任何变化都拒绝，不自动忽略计数器。已有执行器的停写、锁、会话、触发器及全量行/证据保全门禁仍须保留。适配器不是触发器、存储过程或数据库内容保全器，也不证明业务账号能看到未授权对象。
+
+before/after 快照必须由独立受限预检及已审批的完整定义投影提供；工厂克隆快照并重新计算摘要，验证时同时对比阶段摘要、审批 binding 摘要和实时读取摘要，不能只回显 expected_sha256。它不自行预测迁移后定义，不把当场读取结果自动批准为预期值。完整定义投影、真实审批/停写策略和协调器接入仍未完成，不能正式续跑。
+
+验证：`node --test tests/unit/task-complete-definitions.test.mjs`，使用明确模拟的 MySQL 查询返回，覆盖默认值、ON UPDATE、表选项、表集合、连接和停写门禁漂移，不是实际 MySQL DDL 或正式验收。没有新 API、配置、环境变量、依赖或重启要求，OpenAPI/env.example 不变。
