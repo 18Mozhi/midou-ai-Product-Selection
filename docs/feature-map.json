@@ -10828,5 +10828,22 @@
     "contract": "Recompile read-back pristine_schema with the unchanged Node compiler before package build, SSH, upload or pause; preserve nested ordering and pinned digest. Child EOF relays only bounded machine error codes through an anonymous runtime/tmp descriptor, closed in finally. No action from loaded content, authorization waiver, DB mutation/replay, service/concurrency/Python/1688 changes, new flags or dependencies."
   },
   "taskRebaseReleaseIdentityPermissions20261205": "续跑受限读取仅为固定config/release.env兼容既有发布器0640；审批/定义/日志不放宽。保留属主/单链接/真实路径/SHA，拒绝0644/0660/0604/0664；无需修改正式文件权限。",
-  "taskCleanupTriggerCapabilityPreflight20261206": "正式任务清理发布上传/停写前，以原业务账号只读校验MySQL5.7 binlog、信任开关及全局SUPER；库级ALL不算SUPER。能力不足转DBA审核，不提权、不改共享设置、不执行DDL/服务动作，不重放未知步骤。5项回归覆盖实际Node授权解析和入口顺序。"
+  "taskCleanupTriggerCapabilityPreflight20261206": "正式任务清理发布上传/停写前，以原业务账号只读校验MySQL5.7 binlog、信任开关及全局SUPER；库级ALL不算SUPER。能力不足转DBA审核，不提权、不改共享设置、不执行DDL/服务动作，不重放未知步骤。5项回归覆盖实际Node授权解析和入口顺序。",
+  "taskDbaSequentialRebaseLocal20261206": {
+    "scope": "local_only_no_production_dispatch",
+    "files": [
+      "scripts/lib/task-dba-trigger-coordinator.mjs",
+      "scripts/lib/task-compatibility-runner.mjs",
+      "scripts/task-cleanup-node-only-probe.mjs",
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/account-release-package.py"
+    ],
+    "tests": [
+      "tests/unit/task-dba-trigger-coordinator.test.mjs",
+      "tests/unit/task-compatibility-rebase-executor.test.mjs",
+      "tests/unit/task-cleanup-node-only-probe.test.mjs"
+    ],
+    "docs": ["docs/task-dba-sequential-rebase.md"],
+    "contract": "26 exact compiler triggers via independently authorized existing non-root DBA,65 business steps,unchanged strict ordinary fence; two prior unknown logs immutable; no production approval/default/CLI, no global settings/grants, no Python/1688/concurrency change;real DBA reference not located in inspected project surfaces"
+  }
 }

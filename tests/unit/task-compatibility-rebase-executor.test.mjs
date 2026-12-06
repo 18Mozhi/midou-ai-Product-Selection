@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { resolve, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { taskCompatibilityFixture } from "../helpers/task-compatibility-engine-fixture.mjs";
 import { taskRebaseFixture } from "../helpers/task-rebase-fixture.mjs";
+import { taskDbaFixture } from "../helpers/task-dba-trigger-fixture.mjs";
 const entry = resolve("scripts/lib/task-compatibility-runner.mjs");
 const preservation = pathToFileURL(resolve("scripts/lib/task-cleanup-preservation.mjs")).href;
 const adapter =
@@ -26,9 +27,11 @@ code = code.replace(
       s === "./task-cleanup-preservation.mjs" ? adapter : new URL(s, pathToFileURL(entry)).href,
     ),
 );
-const { createTaskCompatibilityRebaseExecutor, createTaskCompatibilityJournal } = await import(
-  "data:text/javascript;base64," + Buffer.from(code).toString("base64")
-);
+const {
+  createTaskCompatibilityRebaseExecutor,
+  createTaskCompatibilityDbaRebaseExecutor,
+  createTaskCompatibilityJournal,
+} = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
 const hash = (v) =>
   createHash("sha256")
     .update(typeof v === "string" || Buffer.isBuffer(v) ? v : JSON.stringify(v))
@@ -141,6 +144,7 @@ async function fixture(run, fault = {}) {
     });
   } finally {
     await journal?.close();
+    assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep));
     await rm(root, { recursive: true, force: true });
   }
 }
@@ -167,8 +171,109 @@ async function observe() {
   });
   return out;
 }
-if (process.argv.includes("--observe")) console.log(JSON.stringify(await observe()));
+async function dbaRun(f, fault = {}) {
+  const apply = f.db.query.bind(f.db);
+  const dba = await taskDbaFixture({
+    root: f.root,
+    schema: f.options.pristineSchema,
+    buildSha: f.options.buildSha,
+    businessDb: f.db,
+    columns: (table) =>
+      f.data.columns.filter((c) => c.table_name === table).map((c) => ({ name: c.column_name })),
+    apply,
+    fault,
+  });
+  try {
+    const result = await createTaskCompatibilityDbaRebaseExecutor(f.policy, dba.coordinator)(
+      f.db,
+      f.options,
+    );
+    return {
+      result,
+      dbaExecutions: dba.state.executions.length,
+      businessMutations: dba.state.businessMutations,
+      records: await dba.journal.read(),
+      priorJournalsUnchanged: (
+        await Promise.all(
+          dba.cfg.priorJournals.map(async (p) => hash(await readFile(p.path)) === p.sha256),
+        )
+      ).every(Boolean),
+    };
+  } finally {
+    await dba.journal.close();
+  }
+}
+async function observeDba() {
+  if (typeof createTaskCompatibilityDbaRebaseExecutor !== "function")
+    return { scope: "local_real_executor_modeled_dual_database", capability: "unavailable" };
+  let output;
+  await fixture(async (f) => {
+    const x = await dbaRun(f);
+    output = {
+      scope: "local_real_executor_modeled_dual_database",
+      executed_statements: x.result.executed_statements,
+      DBA_triggers: x.dbaExecutions,
+      prior_unknown_journals_unchanged: x.priorJournalsUnchanged,
+      business_steps: x.businessMutations.length,
+      old_journal_unchanged: Buffer.compare(f.old, await f.readOriginal()) === 0,
+      original_uncertain_execution: x.result.original_uncertain_execution,
+      can_purge: x.result.can_purge,
+    };
+  });
+  return output;
+}
+if (process.argv.includes("--observe-dba")) console.log(JSON.stringify(await observeDba()));
+else if (process.argv.includes("--observe")) console.log(JSON.stringify(await observe()));
 else {
+  test("DBA factory preserves the original independent policy receiver, including mutable revocation state", () =>
+    fixture(async (f) => {
+      for (const name of [
+        "authorize",
+        "assertWritersStopped",
+        "verifyOwnership",
+        "verifyDefinitions",
+        "readOriginalJournal",
+      ]) {
+        const original = f.policy[name];
+        f.policy[name] = async function (...args) {
+          assert.equal(this, f.policy);
+          return original(...args);
+        };
+      }
+      const x = await dbaRun(f);
+      assert.equal(x.result.executed_statements, 91);
+    }));
+  test("explicit DBA factory executes real91step engine with26 scoped DBA triggers and65 business steps, keeping old unknown and preservation", () =>
+    fixture(async (f) => {
+      const x = await dbaRun(f);
+      assert.equal(x.result.executed_statements, 91);
+      assert.equal(x.dbaExecutions, 26);
+      assert.equal(x.priorJournalsUnchanged, true);
+      assert.equal(x.businessMutations.length, 65);
+      assert.ok(x.businessMutations.every((sql) => !sql.startsWith("CREATE TRIGGER ")));
+      assert.deepEqual(f.writes, f.plan.forward_statements.slice(5));
+      assert.deepEqual(f.captures, ["before", "after"]);
+      assert.equal(x.result.can_purge, false);
+      assert.equal(x.result.original_uncertain_execution, "unknown");
+      assert.equal(Buffer.compare(f.old, await f.readOriginal()), 0);
+      assert.equal((await f.journal.read()).at(-1).kind, "complete");
+      assert.equal(x.records.at(-1).phase, "all_triggers_verified");
+    }));
+  for (const fault of ["ack", "definer", "extra", "writer", "trust", "privilege"])
+    test("dual-identity core stops on " + fault + " without completion, purge or retry", () =>
+      fixture(async (f) => {
+        await assert.rejects(dbaRun(f, { [fault]: true }), /stopped_no_automatic_replay/);
+        const rows = await f.journal.read();
+        assert.equal(
+          rows.some((x) => x.kind === "complete"),
+          false,
+        );
+        assert.equal(rows.at(-1).kind, "interrupted");
+        assert.equal(rows.at(-1).uncertain_step, 5);
+        assert.equal(f.writes.length, fault === "ack" || fault === "definer" ? 1 : 0);
+        assert.equal(Buffer.compare(f.old, await f.readOriginal()), 0);
+      }),
+    );
   test("independent programmatic policy is mandatory; loaded booleans cannot authorize", () => {
     assert.throws(() => createTaskCompatibilityRebaseExecutor(), /independent_policy/);
     assert.throws(

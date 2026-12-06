@@ -14,7 +14,24 @@ const digest = (b) => createHash("sha256").update(b).digest("hex");
 
 // Actual Linux/proc and read-only SQL collector. No pause, lease, HTTP, browser,
 // evidence write, process control, credential output, or module installation.
-export async function readTaskCleanupNodeBoundary(db, { coordinatorPid = null } = {}) {
+export async function readTaskCleanupNodeBoundary(db, options = {}) {
+  return readBoundary(db, options, null);
+}
+
+// Explicit DBA collector only. The normal business collector never accepts an identity override.
+export async function readTaskDbaNodeBoundary(
+  db,
+  { coordinatorPid = null, expectedDbaAccount } = {},
+) {
+  if (
+    !/^[a-zA-Z0-9_-]+@[a-zA-Z0-9_.:%-]+$/.test(expectedDbaAccount ?? "") ||
+    /^(root|product_scout)@/i.test(expectedDbaAccount)
+  )
+    error();
+  return readBoundary(db, { coordinatorPid }, expectedDbaAccount);
+}
+
+async function readBoundary(db, { coordinatorPid = null } = {}, expectedDbaAccount) {
   canonical(ROOT);
   canonical(ROOT + "/python");
   canonical(ROOT + "/config");
@@ -200,7 +217,9 @@ export async function readTaskCleanupNodeBoundary(db, { coordinatorPid = null } 
   if (
     identity?.db !== "product_scout" ||
     !/^5\.7\./.test(identity.version ?? "") ||
-    !/^product_scout@[^@]+$/.test(identity.authenticated_as ?? "")
+    (expectedDbaAccount === null
+      ? !/^product_scout@[^@]+$/.test(identity.authenticated_as ?? "")
+      : identity.authenticated_as !== expectedDbaAccount)
   )
     error();
   const ports = new Map();

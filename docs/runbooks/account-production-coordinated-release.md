@@ -54,3 +54,7 @@
 ### 触发器创建能力只读预检
 
 任务兼容迁移入口在上传与停写前调用 verify_task_cleanup_trigger_capability，仅读取当前业务身份的 MySQL 5.7 binlog/信任变量和授权。库级 ALL 不等于全局 SUPER；缺失能力须进入 DBA 审核，不能跳过触发器、扩大业务权限、关闭 binlog 或自行调整共享全局设置。独立审批、所有数据保全和未知日志规则不变。详见 docs/task-compatibility-rebase-executor.md。该本地入口检查无需重启任何生产服务。
+
+## 顺序非root DBA代建：仅本地验证
+
+最新用户授权保持安全设置，先核实专用身份并本地补齐双身份路径。新增createTaskCompatibilityDbaRebaseExecutor及task-dba-trigger-coordinator，按原91步顺序仅为26条触发器提供独立受控DBA能力，65条其他语句仍由原业务持锁连接执行；原普通fence不放宽，两个未知日志均逐字节绑定，can_purge=false。当前没有真实DBA认证或生产CLI接入授权，不临时开启全局信任、不授予业务SUPER、不执行正式迁移/删除/发布。契约、身份发现结果及验证范围见 docs/task-dba-sequential-rebase.md。

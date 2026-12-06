@@ -26,7 +26,7 @@ NAMES = ["apps/backend/dist/server.js", "apps/worker/dist/index.js", "package-lo
     "scripts/collection-claim-maintenance.mjs", "scripts/serve-task-cleanup-node-only.mjs",
     "scripts/task-cleanup-node-only-probe.mjs", "scripts/lib/task-cleanup-approved-policy.mjs",
     "scripts/lib/task-rebase-approved-session.mjs", "scripts/lib/task-complete-definitions.mjs",
-    "scripts/lib/task-definition-projection.mjs", "scripts/lib/task-compatibility-runner.mjs",
+    "scripts/lib/task-definition-projection.mjs", "scripts/lib/task-compatibility-runner.mjs", "scripts/lib/task-dba-trigger-coordinator.mjs",
     "scripts/run-account-production-cutover.mjs", "scripts/serve-account-production-cutover.mjs",
     "database/migrations/" + PACKAGE["MIGRATION"]]
 

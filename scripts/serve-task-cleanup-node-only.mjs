@@ -81,6 +81,18 @@ const reject = (condition, code) => {
 const sha = (v) => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
 
 export function assertTaskCleanupStoppedBoundary(value, binding, now = Date.now()) {
+  assertTaskCleanupStoppedProcessBoundary(value, binding, now);
+  reject(
+    !same(
+      Object.keys(value.db_connections ?? {}).sort(),
+      ["node", "worker", "python", "unattributed"].sort(),
+    ) || Object.values(value.db_connections).some((v) => v !== 0),
+    "writers_not_drained",
+  );
+}
+
+// Shared OS/intake invariants. DBA scope must separately validate both actual DB sessions.
+export function assertTaskCleanupStoppedProcessBoundary(value, binding, now = Date.now()) {
   const identity = value?.python_identity;
   reject(
     !value ||
@@ -114,7 +126,6 @@ export function assertTaskCleanupStoppedBoundary(value, binding, now = Date.now(
     "writers_not_stopped",
   );
   for (const [field, keys] of [
-    ["db_connections", ["node", "worker", "python", "unattributed"]],
     [
       "intake",
       [
