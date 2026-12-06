@@ -260,6 +260,53 @@ export function createSequentialTaskDbaTriggerCoordinator(policy, options) {
     );
   };
   return Object.freeze({
+    // Full dual-identity read-only gate before any business schema mutation.
+    async verifyInitialBoundary(db, context) {
+      fail(
+        poisoned || completed || busy || position !== 0 || rows.length !== 0,
+        "initial_boundary_no_retry",
+      );
+      fail(
+        context?.index !== steps[0].index || context?.action !== "task_dba_trigger_step",
+        "initial_boundary_scope_changed",
+      );
+      busy = true;
+      let admin = null;
+      try {
+        await authorize(context);
+        const original = await business(db);
+        await audit({ phase: "preflight_started", step: context });
+        admin = await call.connectDba();
+        fail(
+          !admin || admin === db || typeof admin.end !== "function",
+          "separate_dba_connection_required",
+        );
+        await dualFence(admin, original, context);
+        const closing = admin;
+        admin = null; // Lost close acknowledgment is not an invitation to retry.
+        await closing.end();
+        await business(db);
+        await authorize(context);
+        await audit({ phase: "preflight_verified", execution: "not_attempted" });
+      } catch (cause) {
+        poisoned = true;
+        try {
+          await audit({ phase: "preflight_interrupted", execution: "not_attempted" });
+        } catch {
+          /* Preserve the original failure and existing audit. */
+        }
+        throw new Error("task_dba_initial_boundary_failed_no_mutation", { cause });
+      } finally {
+        if (admin !== null && admin !== db) {
+          try {
+            await admin.end();
+          } catch {
+            poisoned = true;
+          }
+        }
+        busy = false;
+      }
+    },
     async execute(db, { index, sql, binding } = {}) {
       fail(poisoned || completed || busy, "no_retry_or_parallel_execution");
       busy = true;

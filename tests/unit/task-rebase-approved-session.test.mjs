@@ -72,9 +72,13 @@ function definitionsFor(f) {
   const snapshot = { format: "mysql57-show-create-v1", database: "product_scout", definitions };
   return { snapshot, sha256: hash(snapshot) };
 }
-async function fixture(run, { integrated = false, fault = {}, fileModes = {} } = {}) {
+async function fixture(
+  run,
+  { integrated = false, fault = {}, fileModes = {}, withDba = false } = {},
+) {
   const directory = await mkdtemp(join(tmpdir(), "scoutops-rebase-session-"));
   const root = directory.replaceAll("\\", "/");
+  const driverKey = "taskDbaFixture:" + directory;
   try {
     await mkdir(root + "/config");
     const prefix = root + "/config/task-rebase-" + build;
@@ -249,11 +253,87 @@ async function fixture(run, { integrated = false, fault = {}, fileModes = {} } =
       },
     };
     if (engine) db.capture = engine.f.db.capture.bind(engine.f.db);
+    let dba, dbaApproval, saveDba;
+    if (withDba) {
+      boundary.coordinatorPid = process.ppid;
+      approval.boundary_sha256 = hash(boundary);
+      operation.approvalSha256 = await save();
+      const { taskDbaFixture } = await import(url("tests/helpers/task-dba-trigger-fixture.mjs"));
+      const user = "scoutops_dba_20261206_01234567";
+      dba = await taskDbaFixture({
+        root,
+        schema: operation.pristineSchema,
+        buildSha: build,
+        businessDb: db,
+        columns: (table) =>
+          engine.f.data.columns
+            .filter((c) => c.table_name === table)
+            .map((c) => ({ name: c.column_name })),
+        apply: engine.f.db.query.bind(engine.f.db),
+        fault: fault.dba || {},
+        dbaAccount: user + "@127.0.0.1",
+      });
+      dba.admin.modelObservation = () => ({
+        ...dba.observation(),
+        python_identity: boundary.identity.python_identity,
+        pause_owner: boundary.identity.pause_owner,
+        python_source_hashes: boundary.pythonHashes,
+      });
+      const secretPath = root + "/config/scoutops-dba-" + user + ".env";
+      const secret = `DB_HOST=127.0.0.1\nDB_PORT=3306\nDB_NAME=product_scout\nDB_USER=${user}\nDB_PASSWORD=${"x".repeat(64)}\n`;
+      await writeFile(secretPath, secret);
+      const reference = {
+        protocol: "scoutops-dba-reference-v1",
+        project_root: root,
+        database: "product_scout",
+        account: dba.cfg.dbaAccount,
+        credential_path: secretPath,
+        credential_sha256: hash(secret),
+        server_uuid: dba.cfg.serverUuid,
+        port: 3306,
+        state: "locked_usage_only",
+        global_super: false,
+        global_process: false,
+        schema_trigger: false,
+        requires_new_migration_window_confirmation: true,
+      };
+      const referenceBytes = JSON.stringify(reference);
+      await writeFile(root + "/config/scoutops-dba-reference.json", referenceBytes);
+      const previousPath = root + "/config/task-rebase-" + "9".repeat(40) + "-compatibility.jsonl";
+      const previousBytes = '{"kind":"interrupted","uncertain_step":5,"completed_steps":0}\n';
+      await writeFile(previousPath, previousBytes);
+      dbaApproval = {
+        protocol: "task-dba-rebase-approval-v1",
+        action: "task_compatibility_dba_rebase",
+        production_root: root,
+        build_sha: build,
+        core_approval_sha256: operation.approvalSha256,
+        window_start: approval.window_start,
+        window_end: approval.window_end,
+        approval_event_sha256: "8".repeat(64),
+        approved_by: "synthetic-operator",
+        identity_reference_sha256: hash(referenceBytes),
+        dba_account: dba.cfg.dbaAccount,
+        business_account: dba.cfg.businessAccount,
+        server_uuid: dba.cfg.serverUuid,
+        prior_journals: [
+          { path: originalPath, sha256: hash(original), uncertainIndex: 2 },
+          { path: previousPath, sha256: hash(previousBytes), uncertainIndex: 5 },
+        ],
+      };
+      saveDba = async () => {
+        const raw = JSON.stringify(dbaApproval);
+        await writeFile(prefix + "-dba-approval.json", raw);
+        operation.dbaApprovalSha256 = hash(raw);
+      };
+      await saveDba();
+      globalThis[driverKey] = dba;
+    }
     const fsAdapter = data(
       `import * as fs from 'node:fs/promises';export const {readFile}=fs;export const realpath=async p=>(await fs.realpath(p)).replaceAll('\\\\','/');export const lstat=async p=>{const s=await fs.lstat(p);return {...s,uid:0,mode:s.isDirectory()?0o40700:(${JSON.stringify(fileModes)}[p.split(/[\\\\/]/).at(-1)]??0o100600),isFile:s.isFile.bind(s),isDirectory:s.isDirectory.bind(s),isSymbolicLink:s.isSymbolicLink.bind(s)};};`,
     );
     let runnerAdapter = data(
-      `export {createTaskCompatibilityJournal} from ${JSON.stringify(url("scripts/lib/task-compatibility-runner.mjs"))};export const createTaskCompatibilityRebaseExecutor=policy=>async(db,operation)=>{const b=db.binding;
+      `export {createTaskCompatibilityJournal,createTaskCompatibilityDbaRebaseExecutor} from ${JSON.stringify(url("scripts/lib/task-compatibility-runner.mjs"))};export const createTaskCompatibilityRebaseExecutor=policy=>async(db,operation)=>{const b=db.binding;
 await policy.authorize(db,b);
 await policy.assertWritersStopped(db,b);const own=await policy.verifyOwnership(db,b);if(own.status!=='runtime_ownership_verified')throw Error('ownership_rejected');
 await policy.verifyDefinitions(db,{phase:'before',expected_sha256:b.before_definitions_sha256,binding:b});
@@ -282,10 +362,15 @@ export const compareTaskCompatibilityPreservation=(a,b)=>{if(a.business!==b.busi
     }
     const adapters = {
       "./task-compatibility-runner.mjs": runnerAdapter,
+      "./task-dba-trigger-coordinator.mjs": url("scripts/lib/task-dba-trigger-coordinator.mjs"),
+      "./task-dba-credential-connector.mjs": url("scripts/lib/task-dba-credential-connector.mjs"),
+      "./collection-task-provenance-plan.mjs": url(
+        "scripts/lib/collection-task-provenance-plan.mjs",
+      ),
       "./task-complete-definitions.mjs": url("scripts/lib/task-complete-definitions.mjs"),
       "./account-production-fence.mjs": url("scripts/lib/account-production-fence.mjs"),
       "../task-cleanup-node-only-probe.mjs": data(
-        `export async function readTaskCleanupNodeBoundary(db){return db.state.stopped;}`,
+        `export async function readTaskCleanupNodeBoundary(db){return db.state.stopped;}export const readTaskDbaNodeBoundary=async db=>db.modelObservation();`,
       ),
       "../serve-task-cleanup-node-only.mjs": data(
         `export function assertTaskCleanupStoppedBoundary(v){if(v!==true)throw Error('stopped_boundary_lost');}`,
@@ -316,6 +401,7 @@ export const compareTaskCompatibilityPreservation=(a,b)=>{if(a.business!==b.busi
       db.boundary = boundary;
       db.root = root;
       adapters["../task-cleanup-node-only-probe.mjs"] = data(`
+export const readTaskDbaNodeBoundary=async db=>db.modelObservation();
 export async function readTaskCleanupNodeBoundary(db){return {
  root:db.root,observed_at:new Date().toISOString(),python_identity:db.boundary.identity.python_identity,
  pause_owner:db.boundary.identity.pause_owner,python_source_hashes:db.boundary.pythonHashes,
@@ -330,6 +416,26 @@ export async function readTaskCleanupNodeBoundary(db){return {
       .replace('const ROOT = "/www/wwwroot/ai选品";', "const ROOT = " + JSON.stringify(root) + ";")
       .replaceAll("process.getuid()", "0")
       .replace('from "node:fs/promises"', "from " + JSON.stringify(fsAdapter));
+    if (withDba) {
+      const connectorEntry = resolve("scripts/lib/task-dba-credential-connector.mjs");
+      const connectorCode = (await readFile(connectorEntry, "utf8"))
+        .replace(
+          'const ROOT = "/www/wwwroot/ai选品";',
+          "const ROOT = " + JSON.stringify(root) + ";",
+        )
+        .replace(
+          /from (["'])(\.[^"']+)\1/g,
+          (_, q, name) =>
+            "from " + JSON.stringify(new URL(name, pathToFileURL(connectorEntry)).href),
+        );
+      adapters["./task-dba-credential-connector.mjs"] = data(
+        `import {readFile} from 'node:fs/promises';import {createTaskDbaCredentialConnector as actual} from ${JSON.stringify(data(connectorCode))};export const createTaskDbaCredentialConnector=(policy,binding)=>actual({...policy,readProtected:readFile},binding);`,
+      );
+      const driver = data(
+        `export default {createConnection:async options=>{if(options.multipleStatements!==false)throw Error('multiple_statements');return globalThis[${JSON.stringify(driverKey)}].policy.connectDba();}};`,
+      );
+      code = code.replace('import("mysql2/promise")', "import(" + JSON.stringify(driver) + ")");
+    }
     for (const [name, value] of Object.entries(adapters))
       code = code.replace("from " + JSON.stringify(name), "from " + JSON.stringify(value));
     const api = await import(data(code));
@@ -346,15 +452,121 @@ export async function readTaskCleanupNodeBoundary(db){return {
       originalPath,
       root,
       engine,
+      dba,
+      dbaApproval,
+      saveDba,
     });
     assert.equal(await readFile(originalPath, "utf8"), original);
   } finally {
+    if (globalThis[driverKey]) await globalThis[driverKey].journal.close();
+    delete globalThis[driverKey];
     assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep));
     await rm(directory, { recursive: true, force: true });
   }
 }
 // Observation must not register concurrent tests: process.exit would skip their finally cleanup.
-if (!process.argv.includes("--observe")) {
+if (!process.argv.includes("--observe") && !process.argv.includes("--observe-dba-session")) {
+  test("independent DBA approval and real credential connector execute91 ordered statements,26DBA and65business", () =>
+    fixture(
+      async (f) => {
+        const preflight = await f.api.verifyTaskDbaRebaseAuthorization(f.operation, f.boundary);
+        assert.equal(preflight.status, "dba_rebase_approval_verified");
+        assert.equal(f.dba.state.connections, 0);
+        let result;
+        try {
+          result = await f.api.runApprovedTaskDbaRebase(f.db, f.operation, f.boundary);
+        } catch (error) {
+          const messages = [];
+          for (let e = error; e; e = e.cause) messages.push(e.message.slice(0, 200));
+          throw Error(messages.join(" <- "));
+        }
+        assert.equal(result.executed_statements, 91);
+        assert.equal(result.can_purge, false);
+        assert.equal(result.original_uncertain_execution, "unknown");
+        assert.equal(f.dba.state.executions.length, 26);
+        assert.equal(f.dba.state.businessMutations.length, 65);
+        assert.equal(f.dba.state.connections, 27); // One read-only gate,26DDL connections.
+        assert.equal(f.dba.state.ends, 27);
+        assert.deepEqual(f.engine.f.writes, f.engine.f.plan.forward_statements.slice(5));
+        const rows = (await readFile(f.prefix + "-dba.jsonl", "utf8"))
+          .trim()
+          .split("\n")
+          .map(JSON.parse);
+        assert.equal(rows.at(-1).phase, "all_triggers_verified");
+        assert.equal(rows.filter((r) => r.phase === "verified").length, 26);
+      },
+      { integrated: true, withDba: true },
+    ));
+
+  for (const [name, mutate] of [
+    [
+      "wrong core approval",
+      (f) => {
+        f.dbaApproval.core_approval_sha256 = "0".repeat(64);
+      },
+    ],
+    [
+      "root identity",
+      (f) => {
+        f.dbaApproval.dba_account = "root@localhost";
+      },
+    ],
+    [
+      "other project journal",
+      (f) => {
+        f.dbaApproval.prior_journals[1].path = "/other/project/journal.jsonl";
+      },
+    ],
+    [
+      "different window",
+      (f) => {
+        f.dbaApproval.window_end = new Date(Date.now() + 600000).toISOString();
+      },
+    ],
+  ])
+    test("DBA session rejects " + name + " before any journal or SQL", () =>
+      fixture(
+        async (f) => {
+          mutate(f);
+          await f.saveDba();
+          await assert.rejects(f.api.runApprovedTaskDbaRebase(f.db, f.operation, f.boundary));
+          assert.equal(f.dba.state.connections, 0);
+          assert.equal(f.engine.f.writes.length, 0);
+          assert.equal(existsSync(f.prefix + "-dba.jsonl"), false);
+          assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+        },
+        { integrated: true, withDba: true },
+      ),
+    );
+
+  for (const [name, fault] of [
+    ["USAGE only", { privilege: true }],
+    ["extra session", { extra: true }],
+    ["lost DDL ack", { ack: true }],
+    ["unconfirmed close", { close: true }],
+  ])
+    test("DBA session stops without retry on " + name, () =>
+      fixture(
+        async (f) => {
+          await assert.rejects(f.api.runApprovedTaskDbaRebase(f.db, f.operation, f.boundary));
+          assert.equal(f.dba.state.connections, name === "lost DDL ack" ? 2 : 1);
+          assert.equal(f.dba.state.executions.length, name === "lost DDL ack" ? 1 : 0);
+          const corePath = f.prefix + "-compatibility.jsonl";
+          const rows = !existsSync(corePath)
+            ? []
+            : (await readFile(corePath, "utf8")).trim().split("\n").map(JSON.parse);
+          assert.equal(
+            rows.some((r) => r.kind === "complete"),
+            false,
+          );
+          if (name !== "lost DDL ack") assert.equal(f.engine.f.writes.length, 0);
+          const before = f.engine.f.writes.length;
+          await assert.rejects(f.api.runApprovedTaskDbaRebase(f.db, f.operation, f.boundary));
+          assert.equal(f.engine.f.writes.length, before);
+        },
+        { integrated: true, withDba: true, fault: { dba: fault } },
+      ),
+    );
   test("independent runtime journal pin is checked before stop or new audit", () =>
     fixture(async (f) => {
       const path = f.root + "/config/account-release-state.json",
@@ -537,6 +749,38 @@ if (!process.argv.includes("--observe")) {
       },
       { integrated: true },
     ));
+
+  test("approval revocation during DBA connection creation stops before business DDL", () =>
+    fixture(
+      async (f) => {
+        const original = f.dba.policy.connectDba;
+        f.dba.policy.connectDba = async function () {
+          const admin = await original.call(this);
+          await writeFile(f.prefix + "-dba-approval.json", "revoked");
+          return admin;
+        };
+        await assert.rejects(f.api.runApprovedTaskDbaRebase(f.db, f.operation, f.boundary));
+        assert.equal(f.engine.f.writes.length, 0);
+        assert.equal(f.dba.state.connections, 1);
+        assert.equal(f.dba.state.ends, 1);
+        assert.equal(existsSync(f.prefix + "-compatibility.jsonl"), false);
+      },
+      { integrated: true, withDba: true },
+    ));
+
+  test("ordinary entry does not select DBA capability from operation fields", () =>
+    fixture(
+      async (f) => {
+        await f.api.runApprovedTaskRebase(
+          f.db,
+          { ...f.operation, action: "task_compatibility_dba_rebase", dba: true },
+          f.boundary,
+        );
+        assert.equal(f.dba.state.connections, 0);
+        assert.equal(existsSync(f.prefix + "-dba.jsonl"), false);
+      },
+      { integrated: true, withDba: true },
+    ));
   for (const [name, fault] of [
     ["ack lost", { ackLost: true }],
     ["writer returns after first SQL", { writerAfterFirst: true }],
@@ -566,6 +810,35 @@ if (!process.argv.includes("--observe")) {
         { integrated: true, fault },
       ),
     );
+}
+if (process.argv.includes("--observe-dba-session")) {
+  await fixture(
+    async (f) => {
+      if (typeof f.api.runApprovedTaskDbaRebase !== "function") {
+        console.log(
+          JSON.stringify({
+            scope: "local_modeled_approved_dba_session",
+            capability: "unavailable",
+          }),
+        );
+        return;
+      }
+      const result = await f.api.runApprovedTaskDbaRebase(f.db, f.operation, f.boundary);
+      console.log(
+        JSON.stringify({
+          scope: "local_modeled_approved_dba_session",
+          executed_statements: result.executed_statements,
+          DBA_triggers: f.dba.state.executions.length,
+          business_steps: f.dba.state.businessMutations.length,
+          closed_connections: f.dba.state.ends,
+          can_purge: result.can_purge,
+          original_uncertain_execution: result.original_uncertain_execution,
+        }),
+      );
+    },
+    { integrated: true, withDba: true },
+  );
+  process.exit(0);
 }
 if (process.argv.includes("--observe")) {
   await fixture(

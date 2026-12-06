@@ -2,6 +2,14 @@
 
 ## 2026-12-06 专用账号创建后的本地接入
 
+后续本地实现已在task-rebase-approved-session.mjs提供独立runApprovedTaskDbaRebase及只读verifyTaskDbaRebaseAuthorization程序入口；普通runApprovedTaskRebase和现有CLI不会从操作JSON启用DBA路径。尚未接入正式Python协调发布命令，不得手工绕过现有发布入口执行。
+
+独立DBA审批文件固定为本项目config/task-rebase-BUILD_SHA-dba-approval.json，摘要由调用方独立传入dbaApprovalSha256，不从文件自取。protocol=task-dba-rebase-approval-v1、action=task_compatibility_dba_rebase；绑定production_root、build_sha、core_approval_sha256、与核心审批完全相同的window_start/window_end、approval_event_sha256/approved_by、identity_reference_sha256、dba_account、business_account、server_uuid，以及prior_journals两项path/sha256/uncertainIndex。第一项必须是核心原unknown2文件；第二项必须是本项目另一旧续跑unknown5文件且不同于新日志。字段均取真实审批及只读核验，不能用文档占位或测试身份正式执行。
+
+实际运行先复核现有核心审批、运行账本、完整定义快照、release.env与两份旧未知日志；新DBA审计固定为同前缀-dba.jsonl，独占创建、不覆盖。首条业务DDL之前，经真实连接器完成一次全量双身份只读门禁：DBA身份/权限/共享安全设置、业务锁、两条精确会话、OS停写及摄取边界全部通过，关闭确认后返回原业务全零门禁。失败保持业务结构零写入，留下preflight_interrupted审计；不得重放或借此解锁、提权。
+
+全量本地回放使用真实审批加载器、凭据解析器、91步执行器及文件审计；数据库、Linux元数据与传输由明确合成适配器代替。成功为1次只读门禁连接及26次触发器连接，各自关闭，65步仍由业务连接执行。覆盖审批交叉绑定、root/跨项目拒绝、审批撤销、USAGE-only、额外会话、丢DDL回执、关闭不确定和旧入口不能被操作字段改选。该回放不是正式MySQL实测，不执行任务删除、发布或服务控制。
+
 本项目现已通过另行批准的账号管理通道创建仅本机可连的专用维护身份：锁定、仅USAGE；凭据在本项目config下root专属0600文件，非秘密引用为scoutops-dba-reference.json。此前“未发现引用”是创建前的历史结论，不是当前状态。创建不等于获准执行迁移；SUPER、PROCESS及TRIGGER尚未授予，仍须另行确认维护窗口，结束撤销并锁定。原安全设置不变。
 
 新增scripts/lib/task-dba-credential-connector.mjs程序接口，捕获独立authorize/connect能力，不新增CLI或默认生产分支。引用SHA、精确账号、服务器UUID必须由独立策略固定，不能由加载的操作文件选择。默认读取器仅Linux root可读本项目固定config路径，逐级拒绝链接和可被组/其他用户写入的目录；文件要求root/0600/单硬链接、NOFOLLOW打开和inode/大小/时间读回核对。引用仅描述初始锁定状态，绝不作为当前权限或解锁证明。

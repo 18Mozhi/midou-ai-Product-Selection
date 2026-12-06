@@ -18,6 +18,7 @@ export async function taskDbaFixture({
   columns,
   apply,
   fault = {},
+  dbaAccount = "scoutops_dba_fixture@localhost",
 }) {
   const plan = buildTaskProvenancePlan(schema),
     triggerSteps = plan.forward_statements
@@ -46,7 +47,7 @@ export async function taskDbaFixture({
     identityReferenceSha256: "c".repeat(64),
     serverUuid: "11111111-1111-1111-1111-111111111111",
     businessAccount: "product_scout@localhost",
-    dbaAccount: "scoutops_dba_fixture@localhost",
+    dbaAccount,
     pristineSchema: schema,
     schemaSha256: plan.schema_sha256,
     forwardSha256: dbaHash(plan.forward_statements),
@@ -201,7 +202,7 @@ export async function taskDbaFixture({
         return [
           [
             { id: 100, user: "product_scout", db: "product_scout" },
-            { id: 200, user: "scoutops_dba_fixture", db: "product_scout" },
+            { id: 200, user: cfg.dbaAccount.split("@")[0], db: "product_scout" },
             ...(fault.extra ? [{ id: 300, user: "intruder", db: "product_scout" }] : []),
           ],
         ];

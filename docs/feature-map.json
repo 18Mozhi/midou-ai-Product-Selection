@@ -10830,6 +10830,9 @@
   "taskRebaseReleaseIdentityPermissions20261205": "续跑受限读取仅为固定config/release.env兼容既有发布器0640；审批/定义/日志不放宽。保留属主/单链接/真实路径/SHA，拒绝0644/0660/0604/0664；无需修改正式文件权限。",
   "taskCleanupTriggerCapabilityPreflight20261206": "正式任务清理发布上传/停写前，以原业务账号只读校验MySQL5.7 binlog、信任开关及全局SUPER；库级ALL不算SUPER。能力不足转DBA审核，不提权、不改共享设置、不执行DDL/服务动作，不重放未知步骤。5项回归覆盖实际Node授权解析和入口顺序。",
   "taskDbaCredentialConnectorLocal20261206": {
+    "approvedSession": "scripts/lib/task-rebase-approved-session.mjs",
+    "approvedSessionTest": "tests/unit/task-rebase-approved-session.test.mjs",
+    "approvedSessionContract": "Separate programmatic DBA approval and pre-DDL dual-identity read-only fence;26 scoped trigger connections plus one preflight. Existing CLI cannot select this path; production Python dispatcher not connected.",
     "scope": "local_only_no_production_dispatch",
     "files": [
       "scripts/lib/task-dba-credential-connector.mjs",
