@@ -11,7 +11,9 @@ import re
 import runpy
 import shlex
 import shutil
+import subprocess
 import tempfile
+import time
 
 import paramiko
 
@@ -373,7 +375,63 @@ def verify_task_cleanup_schema_binding(repo, node, operation):
         raise RuntimeError("task_cleanup_operation_schema_binding_invalid")
 
 
-def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha, *, rebase=False, rebase_approval_sha=None, dba_rebase=False, dba_approval_sha=None):
+@contextlib.contextmanager
+def project_dba_maintenance(ssh, deploy, repo, build, dba_sha, maintenance_sha):
+    if (deploy["PROJECT_ROOT"] != "/www/wwwroot/ai选品" or
+            not re.fullmatch(r"[a-f0-9]{40}", build or "") or
+            any(not re.fullmatch(r"[a-f0-9]{64}", value or "") for value in (dba_sha, maintenance_sha))):
+        raise RuntimeError("task_cleanup_dba_maintenance_explicit_approval_required")
+    binding = dict(buildSha=build, dbaApprovalSha256=dba_sha, maintenanceApprovalSha256=maintenance_sha)
+    # Root-capable helper must come from the packaged immutable commit, never a dirty file.
+    source = subprocess.check_output(['git', 'show', build + ':scripts/baota-task-dba-maintenance.py'],
+                                     cwd=repo).decode('utf-8')
+    source += "\nmaintenance_main(" + repr(binding) + ")\n"
+    encoded = base64.b64encode(source.encode()).decode()
+    command = (shlex.quote(deploy["PANEL_PYTHON"]) + " -u -B -c " + shlex.quote(
+        "import base64;exec(compile(base64.b64decode(" + repr(encoded) + "),'project_dba_maintenance','exec'))"))
+    stdin, stdout, stderr = ssh.exec_command(command, timeout=60)
+    def receive():
+        line = stdout.readline(65537)
+        if isinstance(line, bytes): line = line.decode('utf-8')
+        if len(line) > 65536 or not line.startswith('SCOUTOPS_DBA_MAINTENANCE='):
+            raise RuntimeError("task_cleanup_dba_maintenance_receipt_missing")
+        try: return json.loads(line.split('=', 1)[1])
+        except (ValueError, TypeError):
+            raise RuntimeError("task_cleanup_dba_maintenance_receipt_invalid") from None
+    first = None
+    active = False
+    try:
+        first = receive()
+        if first != dict(status='active_verified', build_sha=build):
+            raise RuntimeError("task_cleanup_dba_maintenance_activation_unverified")
+        active = True
+        yield first
+    finally:
+        # Never terminate/kill a helper that may still own elevated privileges.
+        # EOF, explicit close, expiry and revocation all enter its cleanup finally.
+        if active:
+            try:
+                stdin.write('{"action":"close"}\n')
+                stdin.flush()
+            except (OSError, EOFError, paramiko.SSHException):
+                pass  # Expiry may already have produced a final receipt; read it, never replay SQL.
+        try: stdin.channel.shutdown_write()
+        except (OSError, EOFError, paramiko.SSHException): pass
+        if active:
+            final = receive()
+            if final.get('status') != 'locked_usage_verified' or final.get('account_safe') is not True:
+                raise RuntimeError("task_cleanup_dba_maintenance_cleanup_unverified")
+            deadline = time.monotonic() + 60
+            while not stdout.channel.exit_status_ready():
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("task_cleanup_dba_maintenance_helper_exit_unverified")
+                time.sleep(0.1)
+            if stdout.channel.recv_exit_status() != 0:
+                raise RuntimeError("task_cleanup_dba_maintenance_cleanup_unverified")
+            first['cleanup'] = final
+
+
+def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha, *, rebase=False, rebase_approval_sha=None, dba_rebase=False, dba_approval_sha=None, dba_maintenance_sha=None):
     # Explicit entry only. Operation JSON supplies parameters, never an action,
     # host, executable path, authorization policy or service selector.
     if (not re.fullmatch(r"[a-f0-9]{40}", previous or "") or
@@ -386,7 +444,9 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
     if dba_rebase:
         if not rebase or not re.fullmatch(r"[a-f0-9]{64}", dba_approval_sha or ""):
             raise RuntimeError("task_cleanup_dba_action_binding_required")
-    elif dba_approval_sha is not None:
+        if not re.fullmatch(r"[a-f0-9]{64}", dba_maintenance_sha or ""):
+            raise RuntimeError("task_cleanup_dba_maintenance_explicit_approval_required")
+    elif dba_approval_sha is not None or dba_maintenance_sha is not None:
         raise RuntimeError("task_cleanup_dba_action_required")
     raw = pathlib.Path(operation_path).read_bytes()
     if len(raw) > 1024 * 1024 or hashlib.sha256(raw).hexdigest() != operation_sha:
@@ -420,24 +480,29 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
             deploy["verify_production_sha_history"](repo, previous, build)
             observed = deploy["remote_python"](ssh, TASK_CLEANUP_FILE_PROBE, timeout=60)
             assert_task_cleanup_module_delta(operation, manifest, observed)
+            maintenance = (project_dba_maintenance(ssh, deploy, repo, build, dba_approval_sha, dba_maintenance_sha)
+                           if dba_rebase else contextlib.nullcontext({}))
+            with maintenance as account_maintenance:
+                if dba_rebase:
+                    verify_task_cleanup_dba_capability(ssh, deploy, repo, build, rebase_approval_sha, dba_approval_sha)
+                else:
+                    verify_task_cleanup_trigger_capability(ssh, deploy)
+                # A known runtime dependency failure must not be discovered only
+                # after irreversible migration/purge. Reuse the original strict
+                # public gate before uploading or pausing; no degraded exemption.
+                deploy["verify_public"](previous)
+                destination = deploy["PROJECT_ROOT"] + "/config/account-upload-" + build + ".tar.gz"
+                transfer_exclusive(ssh, archive, destination)
+                source = remote_source(scripts, dict(task_cleanup=True, build=build, previous=previous, plan=plan,
+                    archive_sha=digest, operation=operation, approval_sha=approval_sha, task_cleanup_rebase=rebase, rebase_approval_sha=rebase_approval_sha,
+                    task_cleanup_dba_rebase=dba_rebase, dba_approval_sha=dba_approval_sha))
+                stdin, stdout, stderr = ssh.exec_command(deploy["PANEL_PYTHON"] + " -B -", timeout=None)
+                stdin.write(source); stdin.channel.shutdown_write()
+                result = extract_result(stdout.read().decode())
+                if stdout.channel.recv_exit_status() or not result.get("status"):
+                    raise RuntimeError("task_cleanup_formal_failure:" + json.dumps(result))
             if dba_rebase:
-                verify_task_cleanup_dba_capability(ssh, deploy, repo, build, rebase_approval_sha, dba_approval_sha)
-            else:
-                verify_task_cleanup_trigger_capability(ssh, deploy)
-            # A known runtime dependency failure must not be discovered only
-            # after irreversible migration/purge. Reuse the original strict
-            # public gate before uploading or pausing; no degraded exemption.
-            deploy["verify_public"](previous)
-            destination = deploy["PROJECT_ROOT"] + "/config/account-upload-" + build + ".tar.gz"
-            transfer_exclusive(ssh, archive, destination)
-            source = remote_source(scripts, dict(task_cleanup=True, build=build, previous=previous, plan=plan,
-                archive_sha=digest, operation=operation, approval_sha=approval_sha, task_cleanup_rebase=rebase, rebase_approval_sha=rebase_approval_sha,
-                task_cleanup_dba_rebase=dba_rebase, dba_approval_sha=dba_approval_sha))
-            stdin, stdout, stderr = ssh.exec_command(deploy["PANEL_PYTHON"] + " -B -", timeout=None)
-            stdin.write(source); stdin.channel.shutdown_write()
-            result = extract_result(stdout.read().decode())
-            if stdout.channel.recv_exit_status() or not result.get("status"):
-                raise RuntimeError("task_cleanup_formal_failure:" + json.dumps(result))
+                result["dba_maintenance"] = account_maintenance["cleanup"]
         return dict(result, health=deploy["verify_public"](build))
 
 
@@ -540,12 +605,15 @@ def main():
     parser.add_argument("--task-cleanup-approval-sha256")
     parser.add_argument("--task-cleanup-rebase-approval-sha256")
     parser.add_argument("--task-cleanup-dba-approval-sha256")
+    parser.add_argument("--task-cleanup-dba-maintenance-approval-sha256")
     scripts = pathlib.Path(__file__).resolve().parent
     args = parser.parse_args()
     if args.task_cleanup_rebase_approval_sha256 and not (args.task_cleanup_rebase_node_only or args.task_cleanup_dba_rebase_node_only):
         parser.error("Rebase approval requires the explicit --task-cleanup-rebase-node-only action")
     if args.task_cleanup_dba_approval_sha256 and not args.task_cleanup_dba_rebase_node_only:
         parser.error("DBA approval requires --task-cleanup-dba-rebase-node-only")
+    if args.task_cleanup_dba_maintenance_approval_sha256 and not args.task_cleanup_dba_rebase_node_only:
+        parser.error("DBA maintenance approval requires --task-cleanup-dba-rebase-node-only")
     if args.opportunity_score_clock_only:
         if any((args.plan_sha256, args.expected_previous_sha, args.ai_settings_resume_receipt,
                 args.task_cleanup_operation, args.task_cleanup_approval_sha256, args.task_cleanup_operation_sha256,
@@ -628,9 +696,12 @@ def main():
                 parser.error("Rebase cleanup requires its separate approval SHA")
             if args.task_cleanup_dba_rebase_node_only and not args.task_cleanup_dba_approval_sha256:
                 parser.error("DBA rebase requires --task-cleanup-dba-approval-sha256")
+            if args.task_cleanup_dba_rebase_node_only and not args.task_cleanup_dba_maintenance_approval_sha256:
+                parser.error("DBA rebase requires separate temporary account-management approval")
             print(json.dumps(execute_task_cleanup(scripts.parent, args.expected_previous_sha, args.plan_sha256,
                 *task_args, rebase=True, rebase_approval_sha=args.task_cleanup_rebase_approval_sha256,
-                dba_rebase=args.task_cleanup_dba_rebase_node_only, dba_approval_sha=args.task_cleanup_dba_approval_sha256)))
+                dba_rebase=args.task_cleanup_dba_rebase_node_only, dba_approval_sha=args.task_cleanup_dba_approval_sha256,
+                dba_maintenance_sha=args.task_cleanup_dba_maintenance_approval_sha256)))
         else:
             print(json.dumps(execute_task_cleanup(scripts.parent, args.expected_previous_sha, args.plan_sha256, *task_args)))
         return

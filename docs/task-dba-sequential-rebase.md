@@ -9,10 +9,20 @@
 新增动作与其他发布动作互斥，必须同时给出原清理审批、核心续跑审批及独立DBA审批的精确SHA。仅传DBA摘要或在操作JSON添加dba/action字段均不能选路；操作仍只允许既有v2-rebase参数。
 
 ```text
-python -B scripts/deploy-account-baota.py --task-cleanup-dba-rebase-node-only --expected-previous-sha PREVIOUS_SHA --plan-sha256 PLAN_SHA --task-cleanup-operation OPERATION_PATH --task-cleanup-operation-sha256 OPERATION_SHA --task-cleanup-approval-sha256 CLEANUP_APPROVAL_SHA --task-cleanup-rebase-approval-sha256 CORE_APPROVAL_SHA --task-cleanup-dba-approval-sha256 DBA_APPROVAL_SHA
+python -B scripts/deploy-account-baota.py --task-cleanup-dba-rebase-node-only --expected-previous-sha PREVIOUS_SHA --plan-sha256 PLAN_SHA --task-cleanup-operation OPERATION_PATH --task-cleanup-operation-sha256 OPERATION_SHA --task-cleanup-approval-sha256 CLEANUP_APPROVAL_SHA --task-cleanup-rebase-approval-sha256 CORE_APPROVAL_SHA --task-cleanup-dba-approval-sha256 DBA_APPROVAL_SHA --task-cleanup-dba-maintenance-approval-sha256 MAINTENANCE_APPROVAL_SHA
 ```
 
 这是未来获准维护窗口的命令模板，不是本轮执行授权。所有槽位须来自同一干净构建和真实核验。上传、暂停或停止前，SSH内存执行同版本只读task-dba-capability-preflight：固定本项目root/审批路径，校验审批摘要、核心绑定及有效窗口，再由受限引用连接专用非root身份验证真实SUPER/PROCESS/TRIGGER和安全设置，确认关闭后才允许继续；锁定、USAGE、超时、共享设置变化均阻止上传。不读其他项目凭据、不GRANT、不解锁、不SET、不安装依赖；无源文件上传或临时服务。原普通路径仍检查业务账号能力，不以DBA审批绕过。
+
+### 单独审批的临时权限生命周期
+
+DBA动作现在还必须给出MAINTENANCE_APPROVAL_SHA；该值不能从操作文件或DBA审批自取。固定文件为config/task-rebase-BUILD_SHA-dba-maintenance-approval.json；严格字段是protocol、action、production_root、build_sha、dba_approval_sha256、manager_source_sha256、initial_state、final_state、root_account_management_exception、approval_event_sha256、approved_by、identity_reference_sha256、dba_account、server_uuid、window_start、window_end。protocol=task-dba-maintenance-approval-v1，action=temporary_project_dba_privileges，initial_state和final_state均locked_usage_only，root_account_management_exception必须明确true；账号/服务器/引用摘要及有限UTC窗口须与同版本DBA审批一致。创建锁定账号的旧批准不能复用作临时提权批准；正式执行前另行确认。
+
+baota-task-dba-maintenance.py由打包提交的Git对象读取，不使用未提交工作文件；只通过现有SSH在宝塔Python内临时执行，不创建服务或计划任务、不上传源码。它先验证0600文件、项目父路径和固定panelMysql源码SHA，再通过原本机管理通道建立DATABASE()为空的管理连接。root例外只用于该专用账号的授权、撤权和锁定，绝不用于迁移、业务DML或修改共享设置；管理账号、服务器UUID及autocommit观测值固定且不更改。初始账号必须仅本机、锁定、USAGE且无连接。
+
+授权顺序固定为SUPER/PROCESS全局权限、product_scout库TRIGGER、最后解锁。无CREATE USER、GRANT OPTION、其他库或任意SQL选项，不授予业务账号权限。上传前身份预检及整条既有发布流程位于该生命周期内部；外层finally先锁定，再REVOKE ALL PRIVILEGES, GRANT OPTION，只针对同一专用账号，最终核验USAGE、锁定、无该账号连接及共享安全设置不变。临时管理审计固定为同前缀-dba-maintenance.jsonl，独占创建、逐项hash链接、fsync/读回，保留所有未知回执。
+
+收尾不依赖审批仍有效；审批撤销、过期、客户端EOF、正常关闭和可捕获挂断/终止信号均进入收尾。临时进程至多每5秒重读审批，窗口到期停止等待并收尾；客户端回执读取和最终退出核验各限60秒，退出等待使用单调时钟，超时拒绝签收但不杀可能仍在收尾的进程。这些不是新增常驻服务或采集队列参数，无可调环境开关。关闭不确定、审计失败、残留连接或设置漂移均不签收成功，不重试SQL、不自动KILL、不重连管理身份、不修复共享设置。SIGKILL、主机掉电、数据库或管理连接失效无法保证自动收尾，必须以“未核实”交由DBA按保留审计核查，禁止宣称安全。正式端尚未执行本路径。
 
 Python预检固定独立DBA摘要到本次已批准操作，持锁会话启动前再次比对；Node只按精确CLI参数数量选dbaRebaseCheck/dbaRebase，再读取参数，任何多/少参数拒绝。暂存包与正式包显式包含identity/connector/preflight三个模块及原协调器，缺失拒绝。首DDL前完整双身份门禁与每步审批/归属/保全检查仍执行，上传前身份预检不替代它们。全程无新环境变量、公开API、运行服务或并发配置；本轮无需重启。
 

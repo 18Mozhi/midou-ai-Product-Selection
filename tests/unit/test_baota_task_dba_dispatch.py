@@ -103,7 +103,7 @@ class DbaDispatchTests(unittest.TestCase):
         import inspect
         source = inspect.getsource(DEPLOY['execute_task_cleanup'])
         self.assertLess(source.index('verify_task_cleanup_dba_capability('), source.index('transfer_exclusive('))
-        self.assertIn('else:\n                verify_task_cleanup_trigger_capability', source)
+        self.assertRegex(source, r'else:\s+verify_task_cleanup_trigger_capability')
 
     def test_new_action_requires_both_approvals_before_network(self):
         for args in (['--task-cleanup-dba-approval-sha256', DBA], ['--task-cleanup-dba-rebase-node-only']):

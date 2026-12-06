@@ -10846,6 +10846,10 @@
     "contract": "Pinned project-only protected reference and credential; independent authorization; real identity attestation; no grant/unlock/retry/production execution. Locked USAGE account is not migration capability."
   },
   "taskDbaExplicitDispatchLocal20261206": {
+    "maintenanceApproval": "--task-cleanup-dba-maintenance-approval-sha256",
+    "maintenanceSource": "scripts/baota-task-dba-maintenance.py",
+    "maintenanceTest": "tests/unit/test_baota_task_dba_maintenance.py",
+    "maintenanceContract": "Separate explicit temporary account-management approval; immutable commit source, pinned local panel manager, dedicated loopback principal only. Grant minimal SUPER/PROCESS+schema TRIGGER then unlock; finally lock/revoke and verify USAGE/no sessions/security unchanged. No root migration, shared setting changes, KILL or SQL retry; unverified cleanup cannot pass.",
     "scope": "local_validated_no_formal_execution",
     "files": [
       "scripts/deploy-account-baota.py",
