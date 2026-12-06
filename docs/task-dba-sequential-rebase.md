@@ -2,7 +2,19 @@
 
 ## 2026-12-06 专用账号创建后的本地接入
 
-后续本地实现已在task-rebase-approved-session.mjs提供独立runApprovedTaskDbaRebase及只读verifyTaskDbaRebaseAuthorization程序入口；普通runApprovedTaskRebase和现有CLI不会从操作JSON启用DBA路径。尚未接入正式Python协调发布命令，不得手工绕过现有发布入口执行。
+后续本地实现已在task-rebase-approved-session.mjs提供独立runApprovedTaskDbaRebase及只读verifyTaskDbaRebaseAuthorization程序入口。现在已接入deploy-account-baota.py的独立--task-cleanup-dba-rebase-node-only动作及Node/Python内部显式分派；普通runApprovedTaskRebase和旧CLI仍不会从操作JSON启用DBA路径。新路径仅本地验证，未正式执行，不得手工绕过发布入口或审批。
+
+### 显式协调命令与上传前门禁
+
+新增动作与其他发布动作互斥，必须同时给出原清理审批、核心续跑审批及独立DBA审批的精确SHA。仅传DBA摘要或在操作JSON添加dba/action字段均不能选路；操作仍只允许既有v2-rebase参数。
+
+```text
+python -B scripts/deploy-account-baota.py --task-cleanup-dba-rebase-node-only --expected-previous-sha PREVIOUS_SHA --plan-sha256 PLAN_SHA --task-cleanup-operation OPERATION_PATH --task-cleanup-operation-sha256 OPERATION_SHA --task-cleanup-approval-sha256 CLEANUP_APPROVAL_SHA --task-cleanup-rebase-approval-sha256 CORE_APPROVAL_SHA --task-cleanup-dba-approval-sha256 DBA_APPROVAL_SHA
+```
+
+这是未来获准维护窗口的命令模板，不是本轮执行授权。所有槽位须来自同一干净构建和真实核验。上传、暂停或停止前，SSH内存执行同版本只读task-dba-capability-preflight：固定本项目root/审批路径，校验审批摘要、核心绑定及有效窗口，再由受限引用连接专用非root身份验证真实SUPER/PROCESS/TRIGGER和安全设置，确认关闭后才允许继续；锁定、USAGE、超时、共享设置变化均阻止上传。不读其他项目凭据、不GRANT、不解锁、不SET、不安装依赖；无源文件上传或临时服务。原普通路径仍检查业务账号能力，不以DBA审批绕过。
+
+Python预检固定独立DBA摘要到本次已批准操作，持锁会话启动前再次比对；Node只按精确CLI参数数量选dbaRebaseCheck/dbaRebase，再读取参数，任何多/少参数拒绝。暂存包与正式包显式包含identity/connector/preflight三个模块及原协调器，缺失拒绝。首DDL前完整双身份门禁与每步审批/归属/保全检查仍执行，上传前身份预检不替代它们。全程无新环境变量、公开API、运行服务或并发配置；本轮无需重启。
 
 独立DBA审批文件固定为本项目config/task-rebase-BUILD_SHA-dba-approval.json，摘要由调用方独立传入dbaApprovalSha256，不从文件自取。protocol=task-dba-rebase-approval-v1、action=task_compatibility_dba_rebase；绑定production_root、build_sha、core_approval_sha256、与核心审批完全相同的window_start/window_end、approval_event_sha256/approved_by、identity_reference_sha256、dba_account、business_account、server_uuid，以及prior_journals两项path/sha256/uncertainIndex。第一项必须是核心原unknown2文件；第二项必须是本项目另一旧续跑unknown5文件且不同于新日志。字段均取真实审批及只读核验，不能用文档占位或测试身份正式执行。
 

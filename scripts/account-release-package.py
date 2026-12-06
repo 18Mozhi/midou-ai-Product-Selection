@@ -14,6 +14,7 @@ ENTRYPOINTS = (
     "serve-account-production-evidence-suffix.mjs", "task-cleanup-node-only-probe.mjs",
     "serve-task-cleanup-node-only.mjs", "lib/task-definition-projection.mjs", "lib/task-dba-trigger-coordinator.mjs",
     "lib/task-dba-credential-connector.mjs",
+    "lib/task-dba-identity.mjs", "lib/task-dba-capability-preflight.mjs",
     "serve-account-production-cutover.mjs", "run-playwright-crawler.mjs", "collection-claim-maintenance.mjs",
     "production-route-catalog.mjs", "verify-production-product.mjs",
     "verify-production-api-coverage.mjs", "verify-production-core-e2e.mjs",
@@ -184,7 +185,7 @@ def build_account_archive(repo, expected_plan_sha, output, *, node_only=False):
                         "tests/unit/task-cleanup-approved-policy.test.mjs", "tests/unit/task-cleanup-node-only-session.test.mjs",
                         "tests/unit/task-compatibility-rebase-executor.test.mjs", "tests/unit/task-rebase-approved-session.test.mjs",
                         "tests/unit/task-definition-projection.test.mjs", "tests/unit/task-dba-trigger-coordinator.test.mjs",
-                        "tests/unit/task-dba-credential-connector.test.mjs"], cwd=repo, check=True)
+                        "tests/unit/task-dba-credential-connector.test.mjs", "tests/unit/task-dba-capability-preflight.test.mjs"], cwd=repo, check=True)
     else:
         deploy["verify_local_build_preflight"](repo)
     if (subprocess.check_output(["git", "status", "--porcelain"], cwd=repo).strip() or
@@ -260,6 +261,8 @@ def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileo
                      "backend/scripts/lib/task-definition-projection.mjs",
                      "backend/scripts/lib/task-dba-trigger-coordinator.mjs",
                      "backend/scripts/lib/task-dba-credential-connector.mjs",
+                     "backend/scripts/lib/task-dba-identity.mjs",
+                     "backend/scripts/lib/task-dba-capability-preflight.mjs",
                      "backend/scripts/lib/task-compatibility-runner.mjs"}
     if not required.issubset(hashes):
         raise RuntimeError("account_release_archive_required_files_missing")

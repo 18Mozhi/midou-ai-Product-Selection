@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import mysql from "mysql2/promise";
 import { lstat, realpath, readFile } from "node:fs/promises";
 import {
   createTaskCompatibilityJournal,
@@ -363,8 +364,7 @@ async function runLoadedTaskRebase(db, context) {
         {
           authorize: checkFiles,
           async connect(credentials) {
-            const mysql = await import("mysql2/promise");
-            return mysql.default.createConnection(credentials);
+            return mysql.createConnection(credentials);
           },
         },
         {

@@ -29,6 +29,8 @@ import {
 import {
   runApprovedTaskRebase,
   verifyTaskRebaseAuthorization,
+  runApprovedTaskDbaRebase,
+  verifyTaskDbaRebaseAuthorization,
 } from "./lib/task-rebase-approved-session.mjs";
 
 export function taskCleanupInternalMode(argv) {
@@ -37,6 +39,9 @@ export function taskCleanupInternalMode(argv) {
   if (argv.length === 5 && argv[2] === "--internal-approved-mutation-stdio") return "mutate";
   if (argv.length === 6 && argv[2] === "--internal-check-rebase-approval") return "rebaseCheck";
   if (argv.length === 6 && argv[2] === "--internal-approved-rebase-stdio") return "rebase";
+  if (argv.length === 7 && argv[2] === "--internal-check-dba-rebase-approval")
+    return "dbaRebaseCheck";
+  if (argv.length === 7 && argv[2] === "--internal-approved-dba-rebase-stdio") return "dbaRebase";
   return null;
 }
 export function taskRebaseSessionOptions(binding, build, approvalSha256) {
@@ -367,7 +372,8 @@ async function main() {
     ];
     if (mode !== "verify")
       fields.push("manifestSha256", "moduleChangesSha256", "releaseBeforeSha256");
-    const isRebase = mode === "rebase" || mode === "rebaseCheck";
+    const isDba = mode === "dbaRebase" || mode === "dbaRebaseCheck";
+    const isRebase = mode === "rebase" || mode === "rebaseCheck" || isDba;
     if (isRebase) fields.push("rebaseOptions");
     reject(!same(Object.keys(binding).sort(), fields.sort()), "binding_fields_invalid");
     const { rebaseOptions, ...baseBinding } = binding;
@@ -375,17 +381,25 @@ async function main() {
     const rebaseExecution = isRebase
       ? taskRebaseSessionOptions(binding, process.argv[3], process.argv[5])
       : null;
-    if (mode === "check" || mode === "rebaseCheck") {
+    if (isDba) {
+      reject(!/^[a-f0-9]{64}$/.test(process.argv[6] ?? ""), "dba_approval_hash_invalid");
+      rebaseExecution.dbaApprovalSha256 = process.argv[6];
+    }
+    if (mode === "check" || mode === "rebaseCheck" || mode === "dbaRebaseCheck") {
       await verifyTaskCleanupAuthorization(process.argv[3], process.argv[4], baseBinding);
-      if (isRebase) await verifyTaskRebaseAuthorization(rebaseExecution, boundaryBinding);
+      if (isDba) await verifyTaskDbaRebaseAuthorization(rebaseExecution, boundaryBinding);
+      else if (isRebase) await verifyTaskRebaseAuthorization(rebaseExecution, boundaryBinding);
       process.stdout.write(
         JSON.stringify({ status: "approval_verified", build_sha: process.argv[3] }) + "\n",
       );
       return;
     }
-    if (mode === "mutate" || mode === "rebase") {
+    if (mode === "mutate" || mode === "rebase" || mode === "dbaRebase") {
       policy = await createApprovedTaskCleanupPolicy(process.argv[3], process.argv[4], baseBinding);
-      if (isRebase)
+      if (isDba)
+        policy.rebaseCompatibility = (db) =>
+          runApprovedTaskDbaRebase(db, rebaseExecution, boundaryBinding);
+      else if (isRebase)
         policy.rebaseCompatibility = (db) =>
           runApprovedTaskRebase(db, rebaseExecution, boundaryBinding);
     }

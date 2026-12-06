@@ -202,6 +202,21 @@ def task_cleanup_changes_sha(changes):
                                      separators=(",", ":")).encode()).hexdigest()
 
 
+def task_cleanup_dba_cli(steps, cli, *, checking):
+    """Only the explicitly selected local action may attach a DBA approval pin."""
+    pin = getattr(steps, "task_cleanup_dba_approval_sha", None)
+    if getattr(steps, "task_cleanup_dba_rebase", False) is not True:
+        if pin is not None:
+            raise RuntimeError("task_cleanup_dba_action_required")
+        return list(cli)
+    expected = "--internal-check-rebase-approval" if checking else "--internal-approved-rebase-stdio"
+    if (getattr(steps, "task_cleanup_rebase", False) is not True or
+            not re.fullmatch(r"[a-f0-9]{64}", pin or "") or len(cli) != 4 or cli[0] != expected):
+        raise RuntimeError("task_cleanup_dba_action_binding_required")
+    selected = "--internal-check-dba-rebase-approval" if checking else "--internal-approved-dba-rebase-stdio"
+    return [selected, *cli[1:], pin]
+
+
 def validate_task_cleanup_operation(operation, build, *, allow_rebase=False):
     fields = {"protocol", "build_sha", "pristine_schema", "schema_sha256", "changes",
               "release_before_sha256", "python_hashes", "python_identity", "sealed_records"}
@@ -765,6 +780,7 @@ try {
                 raise RuntimeError("task_cleanup_rebase_approval_required")
             binding["rebaseOptions"] = self.task_cleanup_rebase_options
             cli = ["--internal-check-rebase-approval", self.build_sha, approval_sha, rebase_sha]
+            cli = task_cleanup_dba_cli(self, cli, checking=True)
         modules = backend / "node_modules"
         linked = False
         try:
@@ -796,6 +812,8 @@ try {
             self.task_cleanup_approved_operation.update(
                 rebaseApprovalSha256=self.task_cleanup_rebase_approval_sha,
                 rebaseOptions=json.loads(json.dumps(self.task_cleanup_rebase_options)))
+            if getattr(self, "task_cleanup_dba_rebase", False) is True:
+                self.task_cleanup_approved_operation["dbaApprovalSha256"] = self.task_cleanup_dba_approval_sha
         return checked
 
     @contextlib.contextmanager
@@ -819,6 +837,10 @@ try {
                 raise RuntimeError("task_cleanup_rebase_precheck_required")
             cli = ["--internal-approved-rebase-stdio", self.build_sha, approval_sha,
                    approved["rebaseApprovalSha256"]]
+            cli = task_cleanup_dba_cli(self, cli, checking=False)
+            if (getattr(self, "task_cleanup_dba_rebase", False) is True and
+                    approved.get("dbaApprovalSha256") != self.task_cleanup_dba_approval_sha):
+                raise RuntimeError("task_cleanup_dba_precheck_required")
         modules = backend / "node_modules"
         if modules.exists() or modules.is_symlink():
             raise RuntimeError("task_cleanup_session_dependency_collision")

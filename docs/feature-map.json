@@ -10832,7 +10832,7 @@
   "taskDbaCredentialConnectorLocal20261206": {
     "approvedSession": "scripts/lib/task-rebase-approved-session.mjs",
     "approvedSessionTest": "tests/unit/task-rebase-approved-session.test.mjs",
-    "approvedSessionContract": "Separate programmatic DBA approval and pre-DDL dual-identity read-only fence;26 scoped trigger connections plus one preflight. Existing CLI cannot select this path; production Python dispatcher not connected.",
+    "approvedSessionContract": "Separate DBA approval and pre-DDL dual-identity fence;26 trigger connections plus one preflight. Only the new explicit DBA CLI selects this path; old CLI and operation JSON cannot. Local validation only, no formal execution.",
     "scope": "local_only_no_production_dispatch",
     "files": [
       "scripts/lib/task-dba-credential-connector.mjs",
@@ -10844,6 +10844,28 @@
     ],
     "docs": ["docs/task-dba-sequential-rebase.md"],
     "contract": "Pinned project-only protected reference and credential; independent authorization; real identity attestation; no grant/unlock/retry/production execution. Locked USAGE account is not migration capability."
+  },
+  "taskDbaExplicitDispatchLocal20261206": {
+    "scope": "local_validated_no_formal_execution",
+    "files": [
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-account-release-coordinator.py",
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/lib/task-dba-capability-preflight.mjs",
+      "scripts/lib/task-dba-identity.mjs"
+    ],
+    "tests": [
+      "tests/unit/task-dba-capability-preflight.test.mjs",
+      "tests/unit/test_baota_task_dba_dispatch.py",
+      "tests/unit/task-cleanup-node-only-session.test.mjs"
+    ],
+    "docs": [
+      "docs/task-dba-sequential-rebase.md",
+      "docs/runbooks/account-production-coordinated-release.md"
+    ],
+    "action": "--task-cleanup-dba-rebase-node-only",
+    "approval": "--task-cleanup-dba-approval-sha256",
+    "contract": "Explicit CLI before body load; independent cleanup/core/DBA approval pins; read-only dedicated identity capability before upload/pause/stop; no grants/unlock/root migration/shared settings or runtime service changes."
   },
   "taskDbaSequentialRebaseLocal20261206": {
     "scope": "local_only_no_production_dispatch",

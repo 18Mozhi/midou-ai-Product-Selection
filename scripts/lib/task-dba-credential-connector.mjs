@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
-import { inspectTaskDbaIdentity } from "./task-dba-trigger-coordinator.mjs";
+import { inspectTaskDbaIdentity } from "./task-dba-identity.mjs";
 
 const ROOT = "/www/wwwroot/ai选品";
 const CONFIG = ROOT + "/config";
@@ -13,12 +13,21 @@ const fail = (v) => {
 
 // Linux-only protected read. Never follows links or returns file contents in errors.
 export async function readProtectedTaskDbaFile(file) {
-  fail(process.platform !== "linux" || process.getuid() !== 0);
   fail(
     file !== REFERENCE &&
       !/^scoutops-dba-scoutops_dba_\d{8}_[a-f0-9]{8}\.env$/.test(file.slice(CONFIG.length + 1)),
   );
   fail(!file.startsWith(CONFIG + "/"));
+  return readPrivate(file);
+}
+
+export async function readProtectedTaskDbaApproval(buildSha) {
+  fail(!/^[a-f0-9]{40}$/.test(buildSha ?? ""));
+  return readPrivate(`${CONFIG}/task-rebase-${buildSha}-dba-approval.json`);
+}
+
+async function readPrivate(file) {
+  fail(process.platform !== "linux" || process.getuid() !== 0);
   for (const p of ["/www", "/www/wwwroot", ROOT, CONFIG]) {
     const st = await fs.lstat(p);
     fail(!st.isDirectory() || st.uid !== 0 || (st.mode & 0o022) !== 0);

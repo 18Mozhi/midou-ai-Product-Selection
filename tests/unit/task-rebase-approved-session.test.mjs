@@ -361,6 +361,9 @@ export const compareTaskCompatibilityPreservation=(a,b)=>{if(a.business!==b.busi
       runnerAdapter = data(code);
     }
     const adapters = {
+      "mysql2/promise": data(
+        "export default {createConnection(){throw Error('unexpected_model_connection');}};",
+      ),
       "./task-compatibility-runner.mjs": runnerAdapter,
       "./task-dba-trigger-coordinator.mjs": url("scripts/lib/task-dba-trigger-coordinator.mjs"),
       "./task-dba-credential-connector.mjs": url("scripts/lib/task-dba-credential-connector.mjs"),
@@ -434,7 +437,7 @@ export async function readTaskCleanupNodeBoundary(db){return {
       const driver = data(
         `export default {createConnection:async options=>{if(options.multipleStatements!==false)throw Error('multiple_statements');return globalThis[${JSON.stringify(driverKey)}].policy.connectDba();}};`,
       );
-      code = code.replace('import("mysql2/promise")', "import(" + JSON.stringify(driver) + ")");
+      adapters["mysql2/promise"] = driver;
     }
     for (const [name, value] of Object.entries(adapters))
       code = code.replace("from " + JSON.stringify(name), "from " + JSON.stringify(value));
