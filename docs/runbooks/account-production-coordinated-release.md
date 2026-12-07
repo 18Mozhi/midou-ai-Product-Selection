@@ -73,3 +73,8 @@
 专用 DBA 没有 SELECT，摄取全零事实由原持锁业务连接采样，显式绑定其账号及 CONNECTION_ID；DBA 连接仅采身份/PROCESSLIST。任何无法核实的原连接或非零计数均停止，不扩大临时权限。内部参数及验证见 docs/task-dba-sequential-rebase.md。
 
 已完成语句后的校验失败不等于可以重跑迁移：全部 verified 且 uncertain_step=null 时，保留 interrupted 原日志及其中 before 指纹，只能走另行实现并验证的显式后验协调路径。MySQL5.7 的相关 ON 别名改为同表 PK 锚点/WHERE 关联，原溯源谓词不减；索引重新输出顺序纳入完整字节预期，不以归一化绕过。详情见 docs/task-dba-sequential-rebase.md。
+
+
+## 已执行 SQL 的后置核验续跑
+
+原日志 91 条 SQL 均已确认而后置核验失败时，禁止再次执行 rebase。必须走 [显式零 SQL 续跑门禁](../task-completed-postcheck-continuation.md)，保留原未知/中断记录，重新停写与全量保全后再按原清理和 Node 发布路径推进。清理后的只读核验使用真实清理阶段，不再要求已删除父任务存在，完整保全与结构保护不降低。

@@ -184,7 +184,7 @@ def build_account_archive(repo, expected_plan_sha, output, *, node_only=False):
         subprocess.run([deploy["local_node_executable"](), "--test", "tests/unit/worker-scheduler.test.mjs",
                         "tests/unit/task-cleanup-approved-policy.test.mjs", "tests/unit/task-cleanup-node-only-session.test.mjs",
                         "tests/unit/task-compatibility-rebase-executor.test.mjs", "tests/unit/task-rebase-approved-session.test.mjs",
-                        "tests/unit/task-definition-projection.test.mjs", "tests/unit/task-dba-trigger-coordinator.test.mjs",
+                        "tests/unit/task-definition-projection.test.mjs", "tests/unit/task-completed-compatibility.test.mjs", "tests/unit/task-dba-trigger-coordinator.test.mjs",
                         "tests/unit/task-dba-credential-connector.test.mjs", "tests/unit/task-dba-capability-preflight.test.mjs"], cwd=repo, check=True)
     else:
         deploy["verify_local_build_preflight"](repo)
@@ -257,6 +257,8 @@ def verify_account_archive(path, expected_build_sha, expected_plan_sha, *, fileo
                      "backend/scripts/serve-task-cleanup-node-only.mjs", "backend/scripts/task-cleanup-node-only-probe.mjs",
                      "backend/scripts/lib/task-cleanup-approved-policy.mjs",
                      "backend/scripts/lib/task-rebase-approved-session.mjs",
+                     "backend/scripts/lib/task-completed-compatibility.mjs",
+                     "backend/scripts/lib/task-completed-approved-session.mjs",
                      "backend/scripts/lib/task-complete-definitions.mjs",
                      "backend/scripts/lib/task-definition-projection.mjs",
                      "backend/scripts/lib/task-dba-trigger-coordinator.mjs",

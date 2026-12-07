@@ -100,4 +100,20 @@ class BoundaryAdapterTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'phase_invalid'):f.boundary.quiesce('after',{})
         self.fixture(run)
 
+    def test_completed_adoption_takes_four_fresh_stopped_probes_without_live_worker_fiction(self):
+        def run(f):
+            pause=f.root/'runtime/verification/collection-claims.pause';pause.parent.mkdir(parents=True)
+            pause.write_text(json.dumps(dict(maintenanceId=f.drain.owner)),encoding='utf-8')
+            sha=hashlib.sha256(pause.read_bytes()).hexdigest()
+            f.drain.pause_attempted=False
+            f.observed.update(node_count=0,worker_count=0,node_listener=False,db_connections=dict(node=0,worker=0,python=0,unattributed=0))
+            with patch.object(f.cls.adopt_stopped.__globals__['time'],'sleep'):
+                identity=f.boundary.adopt_stopped(f.drain.owner,sha)
+            self.assertEqual(f.trace,['collect']*4)
+            self.assertEqual(identity['python_identity'],f.identity)
+            self.assertEqual(len(f.boundary.stopped_adoption_samples),4)
+            self.assertEqual(f.drain.samples,[])
+            self.assertTrue(f.drain.pause_attempted)
+        self.fixture(run)
+
 if __name__=='__main__':unittest.main()

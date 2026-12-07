@@ -128,6 +128,57 @@ async function* commands(...actions) {
 const serve = (f, stream, policy) =>
   serveTaskCleanupSession(f.db, stream, (x) => f.sent.push(x), f.options, policy);
 
+if (process.argv.includes("--observe-completed")) {
+  const available =
+    taskCleanupInternalMode([
+      "node",
+      "entry",
+      "--internal-approved-completed-stdio",
+      "build",
+      "cleanup",
+      "post",
+    ]) === "completed";
+  const f = fixture();
+  if (available)
+    await serve(
+      f,
+      commands(
+        "verify_completed_compatibility",
+        "verify_retained",
+        "purge",
+        "begin_install",
+        "verify_retained",
+        "release",
+      ),
+      {
+        applyCompatibility: false,
+        purgeHistory: true,
+        audit: async () => {},
+        attachCompletedVerifier: async () => ({
+          verify: async () => ({
+            status: "completed_compatibility_verified",
+            executed_statements: 0,
+            completed_statements: 91,
+            original_terminal_kind: "interrupted",
+            uncertain_step: null,
+            can_purge: false,
+          }),
+          checkDefinitions: async () => {},
+        }),
+      },
+    );
+  console.log(
+    JSON.stringify({
+      scope: "local_session_model",
+      completed_route: available,
+      actions: f.db.actions,
+      statement_executions: 0,
+      production_actions: false,
+      can_publish: false,
+    }),
+  );
+  process.exit(0);
+}
 if (process.argv.includes("--observe")) {
   if (typeof taskCleanupInternalMode !== "function")
     console.log(
@@ -228,7 +279,7 @@ test("internal explicit audited policy connects compatibility, retained checks, 
       journal: {},
     },
   );
-  assert.deepEqual(f.db.actions, ["verify", "apply", "retained", "purge", "retained"]);
+  assert.deepEqual(f.db.actions, ["verify", "apply", "verify", "purge", "verify_after_purge"]);
   assert.deepEqual(
     audit.map((x) => x.phase),
     [
@@ -445,7 +496,7 @@ test("audited rebase then retained/purge/install/readback uses one held connecti
     },
   );
   assert.equal(calls, 1);
-  assert.deepEqual(f.db.actions, ["rebase", "retained", "purge", "retained"]);
+  assert.deepEqual(f.db.actions, ["rebase", "verify", "purge", "verify_after_purge"]);
   assert.deepEqual(audit, [
     "rebase_intent",
     "rebase_compatibility_verified",
@@ -533,3 +584,124 @@ for (const result of [
     );
     assert.deepEqual(f.db.actions, []);
   });
+
+test("post-purge session chooses readback mode from actual purge state, never from a command body", async () => {
+  const f = fixture();
+  await serve(
+    f,
+    commands(
+      "verify_pristine",
+      "apply_compatibility",
+      "verify_retained",
+      "purge",
+      "begin_install",
+      "verify_retained",
+      "release",
+    ),
+    {
+      applyCompatibility: true,
+      purgeHistory: true,
+      audit: async () => {},
+    },
+  );
+  assert.ok(f.db.actions.includes("verify_after_purge"));
+  assert.equal(f.db.actions.filter((x) => x === "purge").length, 1);
+});
+
+test("explicit completed mode runs zero DDL, requires independent completed receipt before purge/install", async () => {
+  const f = fixture();
+  const trace = [];
+  await serve(
+    f,
+    commands(
+      "verify_completed_compatibility",
+      "verify_retained",
+      "purge",
+      "begin_install",
+      "assert_fence",
+      "verify_retained",
+      "release",
+    ),
+    {
+      applyCompatibility: false,
+      purgeHistory: true,
+      audit: async (r) => trace.push(r.phase),
+      attachCompletedVerifier: async (fence) => ({
+        verify: async (db) => {
+          assert.equal(db, f.db);
+          await fence();
+          return {
+            status: "completed_compatibility_verified",
+            executed_statements: 0,
+            completed_statements: 91,
+            original_terminal_kind: "interrupted",
+            uncertain_step: null,
+            can_purge: false,
+          };
+        },
+        checkDefinitions: async () => trace.push("definitions"),
+      }),
+    },
+  );
+  assert.deepEqual(f.db.actions, ["verify", "purge", "verify_after_purge"]);
+  assert.equal(f.sent[1].completed_postcheck, true);
+  assert.equal(f.sent[1].executed_statements, 0);
+  assert.ok(trace.includes("completed_postcheck_verified"));
+  for (const action of [
+    "verify_pristine",
+    "apply_compatibility",
+    "rebase_compatibility",
+    "verify_retained",
+    "purge",
+    "begin_install",
+  ]) {
+    const other = fixture();
+    await assert.rejects(
+      serve(other, commands(action), {
+        applyCompatibility: false,
+        purgeHistory: true,
+        audit: async () => {},
+        attachCompletedVerifier: async () => ({
+          verify: async () => {},
+          checkDefinitions: async () => {},
+        }),
+      }),
+    );
+    assert.deepEqual(other.db.actions, []);
+  }
+});
+
+test("completed CLI selected by exact arity only, and never grants legacy rebase", () => {
+  assert.equal(
+    taskCleanupInternalMode([
+      "node",
+      "entry",
+      "--internal-approved-completed-stdio",
+      "build",
+      "cleanup",
+      "post",
+    ]),
+    "completed",
+  );
+  assert.equal(
+    taskCleanupInternalMode([
+      "node",
+      "entry",
+      "--internal-check-completed-approval",
+      "build",
+      "cleanup",
+      "post",
+    ]),
+    "completedCheck",
+  );
+  assert.equal(
+    taskCleanupInternalMode([
+      "node",
+      "entry",
+      "--internal-approved-completed-stdio",
+      "build",
+      "cleanup",
+    ]),
+    null,
+  );
+});

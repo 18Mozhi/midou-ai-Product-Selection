@@ -722,6 +722,13 @@ async function installedPurgeFixture(f, fault = {}) {
   f.sql.exec(
     "ALTER TABLE collection_task_operations ADD COLUMN result_task_id TEXT REFERENCES collection_tasks(id) ON DELETE CASCADE;",
   );
+  // SQLite ALTER ADD COLUMN cannot retrofit this fixture-only task FK.
+  // Model its existing MySQL ON DELETE SET NULL action inside the same transaction.
+  f.sql.exec(`CREATE TRIGGER fixture_tasks_detach AFTER DELETE ON collection_tasks
+    BEGIN UPDATE tasks SET collection_task_id=NULL WHERE collection_task_id=OLD.id; END;`);
+  // Match the completed migration backfill, not only its mocked catalog.
+  for (const [table, field] of retainedTaskLinks)
+    f.sql.exec(`UPDATE ${table} SET historical_${field}=${field} WHERE ${field} IS NOT NULL`);
   const query = f.db.query.bind(f.db);
   const assertions = new Set([
     ...plan.backfill_assertions,
@@ -780,7 +787,10 @@ async function installedPurgeFixture(f, fault = {}) {
         f.sql.exec("UPDATE business_results SET payload_json='tampered'");
       return [{ affectedRows: Number(result.changes) + (fault.count && deletes === 1 ? 1 : 0) }];
     }
-    return query(sql, args);
+    const result = await query(sql, args);
+    if (sql.startsWith("SELECT COUNT(*) mismatches FROM `") && result[0][0]?.mismatches)
+      throw Error("fixture postcheck failed: " + sql);
+    return result;
   };
   const options = {
     pristineSchema: pristine,
@@ -907,3 +917,38 @@ for (const failure of ["missing_adopted_column", "extra_partial_column", "histor
         failure === "history_case_mismatch" ? /history_conflict/ : /column_stage_invalid/,
       );
     }));
+
+test("post-purge readback accepts deleted parents only with all active links detached and full retained hashes unchanged", async () =>
+  fixture(async (f) => {
+    const x = await installedPurgeFixture(f);
+    const before = await runCollectionTaskHistoryPurge(f.db, x.options);
+    await runCollectionTaskHistoryPurge(f.db, { ...x.options, mode: "purge" });
+    const after = await runCollectionTaskHistoryPurge(f.db, {
+      ...x.options,
+      mode: "verify_after_purge",
+    });
+    assert.equal(verifyResult(before.snapshot, after.snapshot).execution_tables_empty, 9);
+    assert.equal(x.deletes(), 9);
+    assert.equal(f.calls.filter((s) => s === "COMMIT").length, 1);
+  }));
+
+for (const [name, sql] of [
+  ["remaining execution", "INSERT INTO collection_tasks(id) VALUES('unexpected')"],
+  [
+    "remaining active link",
+    "INSERT INTO collection_tasks(id) VALUES('unexpected'); UPDATE tasks SET collection_task_id='unexpected'",
+  ],
+  ["lost required history", "UPDATE raw_evidence SET historical_collection_task_id=NULL"],
+])
+  test("post-purge verification rejects " + name + " without mutation", async () =>
+    fixture(async (f) => {
+      const x = await installedPurgeFixture(f);
+      await runCollectionTaskHistoryPurge(f.db, { ...x.options, mode: "purge" });
+      f.sql.exec(sql);
+      const deletes = x.deletes();
+      await assert.rejects(
+        runCollectionTaskHistoryPurge(f.db, { ...x.options, mode: "verify_after_purge" }),
+      );
+      assert.equal(x.deletes(), deletes);
+    }),
+  );

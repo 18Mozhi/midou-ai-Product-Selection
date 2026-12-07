@@ -498,6 +498,77 @@ def reserved_dba_coordinator(ssh, deploy, repo, args, templates):
             stdin.channel.shutdown_write()  # EOF aborts reservation; no upload/pause/mutation.
 
 
+@contextlib.contextmanager
+def reserved_completed_coordinator(ssh, deploy, repo, args, templates):
+    # Read trusted source from the exact immutable packaged commit, never template text.
+    def source(name):
+        return subprocess.check_output(['git', 'show', args['build'] + ':scripts/' + name], cwd=repo).decode('utf-8')
+    contents = {key: source(name) for key, name in SOURCES.items()}
+    common = source('baota-task-dba-reserved.py')
+    management = source('baota-task-dba-maintenance.py')
+    code = "common={'__name__':'completed_receipt_helpers'};maintenance={'__name__':'account_readonly'}\n" + \
+        'exec(compile(' + repr(common) + ',"immutable_helpers","exec"),common)\n' + \
+        'exec(compile(' + repr(management) + ',"immutable_account_reader","exec"),maintenance)\n' + \
+        source('baota-task-completed-reserved.py') + '\nrun_reserved(' + repr(args) + ',' + repr(contents) + ',' + repr(templates) + ',common,maintenance)\n'
+    packed = base64.b64encode(zlib.compress(code.encode())).decode()
+    if len(packed) > 4 * 1024 * 1024:
+        raise RuntimeError('task_cleanup_completed_reserved_source_too_large')
+    bootstrap = "import sys,base64,zlib;exec(compile(zlib.decompress(base64.b64decode(sys.stdin.readline(4194305))),'reserved_completed_coordinator','exec'))"
+    command = shlex.quote(deploy['PANEL_PYTHON']) + ' -u -B -c ' + shlex.quote(bootstrap)
+    stdin, stdout, stderr = ssh.exec_command(command, timeout=None)
+    stdin.write(packed + '\n'); stdin.flush()
+    def line_value(prefix):
+        line = stdout.readline(65537)
+        if isinstance(line, bytes): line = line.decode('utf-8')
+        if len(line) > 65536 or not line.startswith(prefix):
+            raise RuntimeError('task_cleanup_completed_reserved_receipt_missing')
+        try: return json.loads(line[len(prefix):])
+        except (ValueError, TypeError):
+            raise RuntimeError('task_cleanup_completed_reserved_receipt_invalid') from None
+    try:
+        ready = line_value('SCOUTOPS_COMPLETED_RESERVED=')
+    except Exception:
+        stdin.channel.shutdown_write()
+        raise
+    if (not isinstance(ready, dict) or ready.get('status') != 'completed_receipts_reserved' or ready.get('build_sha') != args['build'] or
+            type(ready.get('coordinator_pid')) is not int or ready['coordinator_pid'] <= 0 or
+            ready.get('cleanup_approval_sha256') != args['approval_sha'] or
+            any(not isinstance(ready.get(k), str) or not re.fullmatch(r'[a-f0-9]{64}', ready[k]) for k in
+                ('post_approval_sha256',))):
+        stdin.channel.shutdown_write()
+        raise RuntimeError('task_cleanup_completed_reserved_binding_changed')
+    executed = False
+    class Session:
+        receipts = ready
+        def execute(self):
+            nonlocal executed
+            if executed: raise RuntimeError('task_cleanup_completed_reserved_no_replay')
+            executed = True
+            stdin.write('{"action":"execute"}\n'); stdin.flush(); stdin.channel.shutdown_write()
+        def result(self):
+            if not executed: raise RuntimeError('task_cleanup_completed_reserved_execute_required')
+            while True:
+                line = stdout.readline(65537)
+                if isinstance(line, bytes): line = line.decode('utf-8')
+                if len(line) > 65536 or not line:
+                    raise RuntimeError('task_cleanup_completed_reserved_result_missing')
+                if line.startswith('SCOUTOPS_COMPLETED_HEARTBEAT='):
+                    value = json.loads(line.split('=', 1)[1])
+                    if value.get('coordinator_pid') != ready['coordinator_pid']:
+                        raise RuntimeError('task_cleanup_completed_reserved_pid_changed')
+                    print(json.dumps(dict(event='reserved_coordinator_heartbeat', **value)), flush=True)
+                elif line.startswith('SCOUTOPS_RESULT='):
+                    value = json.loads(line.split('=', 1)[1])
+                    if stdout.channel.recv_exit_status() or value.get('status') is not True:
+                        raise RuntimeError('task_cleanup_completed_reserved_formal_failure:' + json.dumps(value))
+                    return value
+                else: raise RuntimeError('task_cleanup_completed_reserved_unrecognized_output')
+    try: yield Session()
+    finally:
+        if not executed:
+            stdin.channel.shutdown_write()  # EOF aborts reservation; no upload/pause/mutation.
+
+
 def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha, *, rebase=False, rebase_approval_sha=None, dba_rebase=False, dba_approval_sha=None, dba_maintenance_sha=None, receipt_templates_path=None, receipt_templates_sha=None):
     # Explicit entry only. Operation JSON supplies parameters, never an action,
     # host, executable path, authorization policy or service selector.
@@ -602,6 +673,46 @@ def execute_task_cleanup(repo, previous, plan, operation_path, operation_sha, ap
         return dict(result, health=deploy["verify_public"](build))
 
 
+def execute_completed_task_cleanup(repo, previous, plan, operation_path, operation_sha, approval_sha, template_path, template_sha):
+    """Only the literal completed-postcheck CLI selects this no-DDL/no-grant path."""
+    if (not re.fullmatch(r"[a-f0-9]{40}", previous or "") or
+            any(not re.fullmatch(r"[a-f0-9]{64}", v or "") for v in (plan,operation_sha,approval_sha,template_sha))):
+        raise RuntimeError("task_cleanup_completed_sha_required")
+    raw=pathlib.Path(operation_path).read_bytes();raw_templates=pathlib.Path(template_path).read_bytes()
+    if len(raw)>1024*1024 or hashlib.sha256(raw).hexdigest()!=operation_sha or len(raw_templates)>16*1024*1024 or hashlib.sha256(raw_templates).hexdigest()!=template_sha:
+        raise RuntimeError("task_cleanup_completed_inputs_changed")
+    scripts=repo/"scripts"
+    coordinator=runpy.run_path(str(scripts/SOURCES["coordinator"]))
+    operation=json.loads(raw)
+    operation=coordinator["validate_task_cleanup_operation"](operation,operation.get("build_sha"))
+    deploy=runpy.run_path(str(scripts/"deploy-baota.py"))
+    if (deploy["HOST"]!="192.168.1.220" or deploy["PROJECT_ROOT"]!="/www/wwwroot/ai选品" or deploy["CREDENTIAL_TARGET"]!="ssh@192.168.1.220:22/root"):
+        raise RuntimeError("task_cleanup_fixed_host_required")
+    verify_task_cleanup_schema_binding(repo,deploy["local_node_executable"](),operation)
+    package=runpy.run_path(str(scripts/SOURCES["package"]))
+    with tempfile.TemporaryDirectory(prefix="scoutops-completed-package-") as temporary:
+        archive=pathlib.Path(temporary)/"node-runtime.tar.gz"
+        artifact=package["build_node_only_archive"](repo,plan,archive);build=artifact["build_sha"]
+        operation=coordinator["validate_task_cleanup_operation"](operation,build)
+        if build==previous or artifact.get("runtime_scope")!="node_only":raise RuntimeError("task_cleanup_completed_package_invalid")
+        import tarfile
+        with tarfile.open(archive,"r:gz") as packaged:manifest=json.loads(packaged.extractfile("manifest.json").read())
+        with tarfile.open(archive,"r:gz") as packaged:manifest_sha=hashlib.sha256(packaged.extractfile("manifest.json").read()).hexdigest()
+        templates=runpy.run_path(str(scripts/"baota-task-completed-reserved.py"))["validate_templates"](json.loads(raw_templates),build,manifest_sha)
+        digest=hashlib.sha256(archive.read_bytes()).hexdigest()
+        with project_ssh(deploy) as ssh:
+            actual=deploy["remote_python"](ssh,deploy["production_identity_source"](),timeout=20)
+            if actual["build_sha"]!=previous or actual["migration_version"]!=package["MIGRATION"]:raise RuntimeError("task_cleanup_live_baseline_changed")
+            deploy["verify_production_sha_history"](repo,previous,build)
+            observed=deploy["remote_python"](ssh,TASK_CLEANUP_FILE_PROBE,timeout=60)
+            assert_task_cleanup_module_delta(operation,manifest,observed)
+            args=dict(task_cleanup_completed=True,build=build,previous=previous,plan=plan,archive_sha=digest,operation=operation,approval_sha=approval_sha)
+            with reserved_completed_coordinator(ssh,deploy,repo,args,templates) as session:
+                transfer_exclusive(ssh,archive,deploy["PROJECT_ROOT"]+"/config/account-upload-"+build+".tar.gz")
+                session.execute();result=session.result()
+            return dict(result,health=deploy["verify_public"](build))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
@@ -612,6 +723,7 @@ def main():
     action.add_argument("--ai-settings-history", action="store_true")
     action.add_argument("--ai-settings-configurations", action="store_true")
     action.add_argument("--ai-settings-inference", action="store_true")
+    action.add_argument("--task-cleanup-completed-node-only", action="store_true")
     action.add_argument("--task-cleanup-node-only", action="store_true")
     action.add_argument("--task-cleanup-rebase-node-only", action="store_true")
     action.add_argument("--task-cleanup-dba-rebase-node-only", action="store_true")
@@ -702,10 +814,21 @@ def main():
     parser.add_argument("--task-cleanup-rebase-approval-sha256")
     parser.add_argument("--task-cleanup-dba-approval-sha256")
     parser.add_argument("--task-cleanup-dba-maintenance-approval-sha256")
+    parser.add_argument("--task-cleanup-completed-receipt-templates")
+    parser.add_argument("--task-cleanup-completed-receipt-templates-sha256")
     parser.add_argument("--task-cleanup-dba-receipt-templates")
     parser.add_argument("--task-cleanup-dba-receipt-templates-sha256")
     scripts = pathlib.Path(__file__).resolve().parent
     args = parser.parse_args()
+    completed_templates=(args.task_cleanup_completed_receipt_templates,args.task_cleanup_completed_receipt_templates_sha256)
+    if any(completed_templates) and (not args.task_cleanup_completed_node_only or not all(completed_templates)):
+        parser.error("Completed receipts require explicit completed action, template path and exact SHA")
+    if args.task_cleanup_completed_node_only:
+        required=(args.expected_previous_sha,args.plan_sha256,args.task_cleanup_operation,args.task_cleanup_operation_sha256,args.task_cleanup_approval_sha256,*completed_templates)
+        forbidden=(args.task_cleanup_rebase_approval_sha256,args.task_cleanup_dba_approval_sha256,args.task_cleanup_dba_maintenance_approval_sha256,args.task_cleanup_dba_receipt_templates,args.task_cleanup_dba_receipt_templates_sha256,args.interrupted_build_sha,args.interrupted_plan_sha256,args.sealed_records,args.expected_module_sha256,args.expected_scheduler_sha256,args.expected_registry_sha256,args.ai_settings_resume_receipt)
+        if not all(required) or any(forbidden):parser.error("Completed continuation requires exact operation/cleanup/templates/base/plan; no DBA, rebase, recovery or Worker flags")
+        print(json.dumps(execute_completed_task_cleanup(scripts.parent,*required)))
+        return
     if args.task_cleanup_rebase_approval_sha256 and not (args.task_cleanup_rebase_node_only or args.task_cleanup_dba_rebase_node_only):
         parser.error("Rebase approval requires the explicit --task-cleanup-rebase-node-only action")
     if args.task_cleanup_dba_approval_sha256 and not args.task_cleanup_dba_rebase_node_only:

@@ -73,8 +73,9 @@ test("candidate covers every retained live FK, including the second browser-job 
   );
   for (const contract of [
     "eq.task_id=et.id",
-    "eq.provider_id=e.provider_id",
-    "et.account_id=e.account_id",
+    "eq.provider_id=proof_e.provider_id",
+    "et.account_id=proof_e.account_id",
+    "proof_e.id=e.id",
     "historical_collection_subquery_id",
     "cut.contract_version=25",
     "source_table='collection_subqueries'",

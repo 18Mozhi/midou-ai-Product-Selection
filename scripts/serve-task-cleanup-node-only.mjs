@@ -33,6 +33,11 @@ import {
   verifyTaskDbaRebaseAuthorization,
 } from "./lib/task-rebase-approved-session.mjs";
 
+import {
+  createApprovedCompletedTaskVerifier,
+  verifyCompletedTaskAuthorization,
+} from "./lib/task-completed-approved-session.mjs";
+
 export function taskCleanupInternalMode(argv) {
   if (argv.length === 3 && argv[2] === "--internal-verify-stdio") return "verify";
   if (argv.length === 5 && argv[2] === "--internal-check-approval") return "check";
@@ -42,6 +47,9 @@ export function taskCleanupInternalMode(argv) {
   if (argv.length === 7 && argv[2] === "--internal-check-dba-rebase-approval")
     return "dbaRebaseCheck";
   if (argv.length === 7 && argv[2] === "--internal-approved-dba-rebase-stdio") return "dbaRebase";
+  if (argv.length === 6 && argv[2] === "--internal-check-completed-approval")
+    return "completedCheck";
+  if (argv.length === 6 && argv[2] === "--internal-approved-completed-stdio") return "completed";
   return null;
 }
 export function taskRebaseSessionOptions(binding, build, approvalSha256) {
@@ -179,6 +187,14 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
     typeof policy.rebaseCompatibility === "function"
       ? policy.rebaseCompatibility.bind(policy)
       : null;
+  const attachCompleted =
+    typeof policy.attachCompletedVerifier === "function"
+      ? policy.attachCompletedVerifier.bind(policy)
+      : null;
+  reject(
+    attachCompleted !== null && (allowApply || !allowPurge || rebase !== null),
+    "completed_scope_required",
+  );
   reject(rebase !== null && (!allowApply || !allowPurge), "rebase_cleanup_scope_required");
   reject((allowApply || allowPurge) && typeof policy.audit !== "function", "audit_required");
   const compiled = await compileAccountRetirementProduction(binding.accountPlanSha);
@@ -201,7 +217,9 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
       binding,
     );
   };
+  let completedAuthorization = null;
   const fence = async () => {
+    if (completedAuthorization !== null) await completedAuthorization();
     if (typeof policy.check === "function") await policy.check();
     await assertAccountProductionFence(db, "task_cleanup_session_fence_lost");
     await stopped();
@@ -216,6 +234,15 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
   };
   let failure = null;
   try {
+    const completed = attachCompleted === null ? null : await attachCompleted(fence);
+    reject(
+      completed !== null &&
+        (typeof completed?.verify !== "function" ||
+          typeof completed?.checkDefinitions !== "function"),
+      "completed_verifier_required",
+    );
+    if (completed !== null && typeof completed.checkAuthorization === "function")
+      completedAuthorization = completed.checkAuthorization;
     await fence();
     const [[cutover]] = await db.query(
       "SELECT source_run_id FROM account_ownership_cutover WHERE slot='current' AND contract_version=25",
@@ -229,7 +256,37 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
     for await (const cmd of commands) {
       reject(!cmd || !same(Object.keys(cmd), ["action"]), "command_invalid");
       await fence();
-      if (cmd.action === "rebase_compatibility" && phase === "opened" && rebase !== null) {
+      if (
+        cmd.action === "verify_completed_compatibility" &&
+        phase === "opened" &&
+        completed !== null
+      ) {
+        await policy.audit({
+          phase: "completed_postcheck_intent",
+          schema_sha256: plan.schema_sha256,
+        });
+        const result = await completed.verify(db);
+        reject(
+          result?.status !== "completed_compatibility_verified" ||
+            result.executed_statements !== 0 ||
+            result.completed_statements !== 91 ||
+            result.original_terminal_kind !== "interrupted" ||
+            result.uncertain_step !== null ||
+            result.can_purge !== false,
+          "completed_unverified",
+        );
+        phase = "compatibility_verified";
+        await policy.audit({
+          phase: "completed_postcheck_verified",
+          schema_sha256: plan.schema_sha256,
+        });
+        await send({
+          status: phase,
+          completed_postcheck: true,
+          executed_statements: 0,
+          completed_statements: 91,
+        });
+      } else if (cmd.action === "rebase_compatibility" && phase === "opened" && rebase !== null) {
         await policy.audit({ phase: "rebase_intent", schema_sha256: plan.schema_sha256 });
         mutated = true;
         const result = await rebase(db);
@@ -246,7 +303,12 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
           schema_sha256: plan.schema_sha256,
         });
         await send({ status: phase, rebase: true, executed_statements: 91 });
-      } else if (cmd.action === "verify_pristine" && phase === "opened" && rebase === null) {
+      } else if (
+        cmd.action === "verify_pristine" &&
+        phase === "opened" &&
+        rebase === null &&
+        completed === null
+      ) {
         const result = await runTaskCompatibility(db, common);
         reject(result.status !== "verified_pristine_only", "pristine_unverified");
         phase = "pristine_verified";
@@ -273,7 +335,12 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
           phase,
         )
       ) {
-        const result = await runCollectionTaskHistoryPurge(db, common);
+        reject(completed !== null && phase === "opened", "completed_receipt_required");
+        if (completed !== null) await completed.checkDefinitions(db);
+        const result = await runCollectionTaskHistoryPurge(db, {
+          ...common,
+          mode: purged ? "verify_after_purge" : "verify",
+        });
         reject(result.status !== "verified_only", "retained_unverified");
         if (snapshot) compareTaskCleanupPreservation(snapshot, result.snapshot);
         if (purged) verifyTaskCleanupResult(snapshot, result.snapshot);
@@ -290,6 +357,7 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
         await policy.audit({ phase: "purge_intent", schema_sha256: plan.schema_sha256 });
         mutated = true;
         finalVerified = false;
+        if (completed !== null) await completed.checkDefinitions(db);
         const result = await runCollectionTaskHistoryPurge(db, { ...common, mode: "purge" });
         reject(
           result?.verification?.status !== "matched" ||
@@ -305,7 +373,7 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
         cmd.action === "begin_install" &&
         phase === "purged" &&
         !installIntent &&
-        allowApply &&
+        (allowApply || completed !== null) &&
         allowPurge
       ) {
         await policy.audit({ phase: "node_install_intent", schema_sha256: plan.schema_sha256 });
@@ -317,7 +385,12 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
         cmd.action === "assert_fence" &&
         ["retained_verified", "purged", "installing"].includes(phase)
       ) {
-        await assertTaskHistoryCompatibilityInstalled(db, plan, binding.pristineSchema);
+        await assertTaskHistoryCompatibilityInstalled(
+          db,
+          plan,
+          binding.pristineSchema,
+          purged ? "after_purge" : "before_purge",
+        );
         finalVerified = false; // Installation may follow: require fresh full readback before release.
         await send({ status: "fenced" });
       } else if (cmd.action === "release" && (!mutated || finalVerified)) {
@@ -385,8 +458,21 @@ async function main() {
       reject(!/^[a-f0-9]{64}$/.test(process.argv[6] ?? ""), "dba_approval_hash_invalid");
       rebaseExecution.dbaApprovalSha256 = process.argv[6];
     }
-    if (mode === "check" || mode === "rebaseCheck" || mode === "dbaRebaseCheck") {
+    const isCompleted = mode === "completed" || mode === "completedCheck";
+    if (
+      mode === "check" ||
+      mode === "rebaseCheck" ||
+      mode === "dbaRebaseCheck" ||
+      mode === "completedCheck"
+    ) {
       await verifyTaskCleanupAuthorization(process.argv[3], process.argv[4], baseBinding);
+      if (isCompleted)
+        await verifyCompletedTaskAuthorization(
+          process.argv[3],
+          process.argv[5],
+          boundaryBinding,
+          process.argv[4],
+        );
       if (isDba) await verifyTaskDbaRebaseAuthorization(rebaseExecution, boundaryBinding);
       else if (isRebase) await verifyTaskRebaseAuthorization(rebaseExecution, boundaryBinding);
       process.stdout.write(
@@ -394,8 +480,22 @@ async function main() {
       );
       return;
     }
-    if (mode === "mutate" || mode === "rebase" || mode === "dbaRebase") {
-      policy = await createApprovedTaskCleanupPolicy(process.argv[3], process.argv[4], baseBinding);
+    if (mode === "mutate" || mode === "rebase" || mode === "dbaRebase" || mode === "completed") {
+      policy = await createApprovedTaskCleanupPolicy(
+        process.argv[3],
+        process.argv[4],
+        baseBinding,
+        isCompleted ? { compatibilityMode: "completed" } : undefined,
+      );
+      if (isCompleted) {
+        const factory = await createApprovedCompletedTaskVerifier(
+          process.argv[3],
+          process.argv[5],
+          boundaryBinding,
+          process.argv[4],
+        );
+        policy.attachCompletedVerifier = factory.attach;
+      }
       if (isDba)
         policy.rebaseCompatibility = (db) =>
           runApprovedTaskDbaRebase(db, rebaseExecution, boundaryBinding);
@@ -455,7 +555,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } catch (error) {
     const reason = String(error?.message ?? "");
     process.stderr.write(
-      (/^(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|cleanup_)[a-z0-9_]+$/.test(
+      (/^(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|task_completed_|cleanup_)[a-z0-9_]+$/.test(
         reason,
       )
         ? reason

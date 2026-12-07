@@ -133,7 +133,14 @@ export async function assertTaskHistoryWritersDrained(db) {
       throw Error("task_purge_writers_or_work_not_drained");
 }
 
-export async function assertTaskHistoryCompatibilityInstalled(db, plan, pristine) {
+export async function assertTaskHistoryCompatibilityInstalled(
+  db,
+  plan,
+  pristine,
+  phase = "before_purge",
+) {
+  if (!["before_purge", "after_purge"].includes(phase))
+    throw Error("task_purge_invalid_verification_phase");
   await assertTaskHistoryWritersDrained(db);
   const [[settings]] = await db.query("SELECT @@session.foreign_key_checks fk_checks");
   if (Number(settings?.fk_checks) !== 1) throw Error("task_purge_foreign_key_checks_required");
@@ -267,11 +274,38 @@ export async function assertTaskHistoryCompatibilityInstalled(db, plan, pristine
     )
       throw Error("task_purge_compatibility_index_drift");
   }
-  for (const sql of [...plan.backfill_assertions, ...plan.post_backfill_lineage_assertions]) {
+  const assertions =
+    phase === "after_purge"
+      ? taskHistoryAfterPurgeAssertions(plan, pristine)
+      : [...plan.backfill_assertions, ...plan.post_backfill_lineage_assertions];
+  for (const sql of assertions) {
     const [[row]] = await db.query(sql);
     if (count(row?.mismatches, "task_purge_lineage_result_invalid") !== 0)
       throw Error("task_purge_lineage_mismatch");
   }
+}
+
+// Post-delete checks never require deleted parent rows. Full before/after row,
+// historical ID, ownership and file hashes remain mandatory in the transaction.
+export function taskHistoryAfterPurgeAssertions(plan, pristine) {
+  return [
+    ...taskExecutionTables.map((table) => "SELECT COUNT(*) mismatches FROM `" + table + "`"),
+    ...retainedTaskLinks.map(([table, field]) => {
+      const original = pristine.columns.find(
+        (x) => x.table_name === table && x.column_name === field,
+      );
+      if (!original) throw Error("task_purge_original_column_required");
+      return (
+        "SELECT COUNT(*) mismatches FROM `" +
+        table +
+        "` WHERE `" +
+        field +
+        "` IS NOT NULL" +
+        (original.is_nullable === "NO" ? " OR `historical_" + field + "` IS NULL" : "")
+      );
+    }),
+    plan.browser_evidence_preservation.after_purge_assertion,
+  ];
 }
 
 export async function runCollectionTaskHistoryPurge(
@@ -284,7 +318,10 @@ export async function runCollectionTaskHistoryPurge(
     assertWritersStopped,
   } = {},
 ) {
-  if (!["verify", "purge"].includes(mode) || typeof assertWritersStopped !== "function")
+  if (
+    !["verify", "verify_after_purge", "purge"].includes(mode) ||
+    typeof assertWritersStopped !== "function"
+  )
     throw Error("task_purge_coordinator_contract_required");
   const plan = buildTaskProvenancePlan(pristineSchema);
   if (
@@ -298,10 +335,15 @@ export async function runCollectionTaskHistoryPurge(
     await assertAccountProductionFence(db, "task_purge_requires_stopped_writers");
   };
   await assertFence();
-  await assertTaskHistoryCompatibilityInstalled(db, plan, pristineSchema);
+  await assertTaskHistoryCompatibilityInstalled(
+    db,
+    plan,
+    pristineSchema,
+    mode === "verify_after_purge" ? "after_purge" : "before_purge",
+  );
   await assertFence();
   const options = { evidenceRoot, assertFence };
-  if (mode === "verify") {
+  if (mode === "verify" || mode === "verify_after_purge") {
     const snapshot = await captureTaskCleanupPreservation(db, options);
     return { status: "verified_only", schema_sha256: plan.schema_sha256, snapshot };
   }
@@ -320,9 +362,7 @@ export async function runCollectionTaskHistoryPurge(
       if (deleted[table] !== before.execution_rows[table])
         throw Error("task_purge_delete_count_mismatch");
     }
-    const [[row]] = await db.query(plan.browser_evidence_preservation.after_purge_assertion);
-    if (count(row?.mismatches, "task_purge_browser_result_invalid") !== 0)
-      throw Error("task_purge_browser_lineage_mismatch");
+    await assertTaskHistoryCompatibilityInstalled(db, plan, pristineSchema, "after_purge");
     return { deleted };
   });
 }

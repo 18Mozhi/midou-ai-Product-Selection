@@ -10,6 +10,8 @@ import os
 import pathlib
 import re
 import subprocess
+import time
+import stat
 
 ROOT = pathlib.Path('/www/wwwroot/ai选品')
 NODE = '/www/server/nodejs/v20.19.6/bin/node'
@@ -78,6 +80,33 @@ try{await db.query('START TRANSACTION READ ONLY');console.log(JSON.stringify(awa
             observed['drain_samples'] = [dict(observed_at=datetime.datetime.fromtimestamp(s['observed_at_unix'], datetime.timezone.utc).isoformat(),
                                              **s['counts']) for s in self.drain.samples[-4:]]
         return self.control['verify_node_only_cleanup_observation'](observed, self.hashes, phase=phase, previous=previous)
+
+    def adopt_stopped(self, owner, pause_sha256):
+        """Explicit completed-DDL continuation: never invent live Worker snapshots."""
+        if (self.identity is not None or not re.fullmatch(r'[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}', owner or '') or
+                not re.fullmatch(r'[a-f0-9]{64}', pause_sha256 or '')):
+            raise RuntimeError('task_cleanup_boundary_adoption_binding_invalid')
+        pause = ROOT / 'runtime/verification/collection-claims.pause'
+        def check_pause():
+            s = pause.lstat()
+            if (not stat.S_ISREG(s.st_mode) or s.st_nlink != 1 or pause.resolve() != pause or
+                    hashlib.sha256(pause.read_bytes()).hexdigest() != pause_sha256 or
+                    json.loads(pause.read_text(encoding='utf-8')).get('maintenanceId') != owner):
+                raise RuntimeError('task_cleanup_boundary_adopted_pause_changed')
+        check_pause()
+        self.drain.owner, self.drain.pause_attempted = owner, True
+        expected = dict(python_identity=dict(self.python_identity), pause_owner=owner)
+        samples = []
+        for i in range(4):
+            if i: time.sleep(2)
+            check_pause()
+            samples.append(self.verify('after', expected))
+        check_pause()
+        if any(sample != expected for sample in samples):
+            raise RuntimeError('task_cleanup_boundary_adoption_samples_changed')
+        self.identity = expected
+        self.stopped_adoption_samples = samples
+        return expected
 
     def quiesce(self, phase, previous):
         if phase == 'before' and previous is None and self.identity is None:

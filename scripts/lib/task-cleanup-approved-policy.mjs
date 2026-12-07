@@ -119,7 +119,14 @@ export async function verifyTaskCleanupAuthorization(build, approvalSha, binding
   return { build, approvalSha, approval, path, start, end, preflightPath };
 }
 
-export async function createApprovedTaskCleanupPolicy(build, approvalSha, binding) {
+export async function createApprovedTaskCleanupPolicy(
+  build,
+  approvalSha,
+  binding,
+  { compatibilityMode = "apply" } = {},
+) {
+  fail(!["apply", "completed"].includes(compatibilityMode), "compatibility_mode_invalid");
+  const completed = compatibilityMode === "completed";
   const verified = await verifyTaskCleanupAuthorization(build, approvalSha, binding);
   fail(
     digest(await readFile(ROOT + "/config/release.env")) !== binding.releaseBeforeSha256,
@@ -161,10 +168,13 @@ export async function createApprovedTaskCleanupPolicy(build, approvalSha, bindin
       approval_event_sha256: verified.approval.approval_event_sha256,
       pause_owner: binding.identity.pause_owner,
     });
-    journal = await createTaskCompatibilityJournal(
-      ROOT + "/config/task-cleanup-" + build + "-compatibility.jsonl",
-    );
+    if (!completed)
+      journal = await createTaskCompatibilityJournal(
+        ROOT + "/config/task-cleanup-" + build + "-compatibility.jsonl",
+      );
     const phases = new Set([
+      "completed_postcheck_intent",
+      "completed_postcheck_verified",
       "rebase_intent",
       "rebase_compatibility_verified",
       "compatibility_intent",
@@ -176,7 +186,7 @@ export async function createApprovedTaskCleanupPolicy(build, approvalSha, bindin
       "session_verified",
     ]);
     return {
-      applyCompatibility: true,
+      applyCompatibility: !completed,
       purgeHistory: true,
       journal,
       check,
@@ -206,7 +216,7 @@ export async function createApprovedTaskCleanupPolicy(build, approvalSha, bindin
         } finally {
           closed = true;
           try {
-            await journal.close();
+            if (journal) await journal.close();
           } finally {
             await auditFile.close();
           }
