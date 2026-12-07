@@ -38,6 +38,35 @@ const normalized = (state) =>
 const fail = (condition, code) => {
   if (condition) throw Error(code);
 };
+const DBA_TRIGGER_CAPABILITY = Symbol("explicit-sequential-dba-trigger-capability");
+
+export function createTaskCompatibilityDbaRebaseExecutor(policy, coordinator) {
+  fail(
+    typeof coordinator?.execute !== "function" || typeof coordinator?.assertComplete !== "function",
+    "task_rebase_dba_coordinator_required",
+  );
+  const capability = Object.freeze({
+    execute: coordinator.execute.bind(coordinator),
+    assertComplete: coordinator.assertComplete.bind(coordinator),
+  });
+  // Only trusted captured callbacks select this route, never an operation JSON field.
+  const callbacks = Object.fromEntries(
+    [
+      "authorize",
+      "assertWritersStopped",
+      "verifyOwnership",
+      "verifyDefinitions",
+      "readOriginalJournal",
+    ].map((name) => {
+      fail(typeof policy?.[name] !== "function", "task_rebase_independent_policy_required");
+      return [name, policy[name].bind(policy)];
+    }),
+  );
+  return createTaskCompatibilityRebaseExecutor({
+    ...callbacks,
+    [DBA_TRIGGER_CAPABILITY]: capability,
+  });
+}
 
 export function assertTaskCompatibilityMysql57Statement(sql) {
   fail(
@@ -63,6 +92,8 @@ export function createTaskCompatibilityRebaseExecutor(policy) {
   const capabilities = Object.fromEntries(
     required.map((name) => [name, policy[name].bind(policy)]),
   );
+  // Separate opt-in factory below is the only way to bind a DBA trigger capability.
+  const triggerCapability = policy[DBA_TRIGGER_CAPABILITY] ?? null;
   return async function executeRebase(
     db,
     {
@@ -257,7 +288,11 @@ export function createTaskCompatibilityRebaseExecutor(policy) {
         await fence();
         uncertain = index;
         await append({ kind: "started", index, sha256: hash(sql) });
-        await executeMigrationStatement((value) => db.query(value), sql, { retryDelaysMs: [] });
+        if (triggerCapability !== null && /^CREATE TRIGGER /.test(sql)) {
+          await triggerCapability.execute(db, { index, sql, binding });
+        } else {
+          await executeMigrationStatement((value) => db.query(value), sql, { retryDelaysMs: [] });
+        }
         await fence();
         state = advance(state, sql);
         reject(
@@ -287,6 +322,7 @@ export function createTaskCompatibilityRebaseExecutor(policy) {
       await ownership();
       await history();
       await fence();
+      if (triggerCapability !== null) await triggerCapability.assertComplete(db, binding);
       const result = {
         status: "rebase_compatibility_verified",
         executed_statements: completed,

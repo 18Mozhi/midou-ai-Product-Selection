@@ -16,7 +16,9 @@ const load = new Function(
     .replace(
       "export async function readTaskCleanupNodeBoundary",
       "async function readTaskCleanupNodeBoundary",
-    ) + ";return readTaskCleanupNodeBoundary;",
+    )
+    .replace(/^export /gm, "") +
+    ";return {business:readTaskCleanupNodeBoundary,dba:readTaskDbaNodeBoundary};",
 );
 const root = "/www/wwwroot/ai选品",
   pkg = root + "/python/scoutops_crawler",
@@ -138,7 +140,7 @@ function fixture(fault = {}) {
             {
               db: fault.db ? "other" : "product_scout",
               version: "5.7.44-log",
-              authenticated_as: "product_scout@localhost",
+              authenticated_as: fault.account ?? "product_scout@localhost",
               port: 3306,
             },
           ],
@@ -166,8 +168,23 @@ function fixture(fault = {}) {
       ];
     },
   };
-  return { read: load(fs, path.posix, createHash), db, reads, queries };
+  const readers = load(fs, path.posix, createHash);
+  return { read: readers.business, readDba: readers.dba, db, reads, queries };
 }
+
+test("explicit DBA collector pins a non-root account without changing the business collector", async () => {
+  const f = fixture({ account: "scoutops_dba_fixture@localhost" });
+  await assert.rejects(f.read(f.db), /probe_invalid/);
+  assert.equal(
+    (await f.readDba(f.db, { expectedDbaAccount: "scoutops_dba_fixture@localhost" })).python_count,
+    1,
+  );
+  await assert.rejects(f.readDba(f.db, { expectedDbaAccount: "root@localhost" }), /probe_invalid/);
+  await assert.rejects(
+    f.readDba(f.db, { expectedDbaAccount: "other_fixture@localhost" }),
+    /probe_invalid/,
+  );
+});
 test("actual collector logic reads proc/file/SQL facts without writing or exposing credential material", async () => {
   const f = fixture(),
     data = await f.read(f.db);

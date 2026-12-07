@@ -356,6 +356,35 @@ test("secondary lock-release failure does not mask unknown commit or cause repla
 
 test("rebase mode selected only by exact CLI shape, before loaded fields", () => {
   for (const [args, expected] of [
+    [
+      [
+        "node",
+        "entry",
+        "--internal-approved-dba-rebase-stdio",
+        "build",
+        "cleanup",
+        "rebase",
+        "dba",
+      ],
+      "dbaRebase",
+    ],
+    [
+      [
+        "node",
+        "entry",
+        "--internal-check-dba-rebase-approval",
+        "build",
+        "cleanup",
+        "rebase",
+        "dba",
+      ],
+      "dbaRebaseCheck",
+    ],
+    [["node", "entry", "--internal-approved-dba-rebase-stdio", "build", "cleanup", "rebase"], null],
+    [
+      ["node", "entry", "--internal-check-rebase-approval", "build", "cleanup", "rebase", "dba"],
+      null,
+    ],
     [["node", "entry", "--internal-approved-rebase-stdio", "build", "cleanup", "rebase"], "rebase"],
     [
       ["node", "entry", "--internal-check-rebase-approval", "build", "cleanup", "rebase"],

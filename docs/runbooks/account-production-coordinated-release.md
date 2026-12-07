@@ -54,3 +54,13 @@
 ### 触发器创建能力只读预检
 
 任务兼容迁移入口在上传与停写前调用 verify_task_cleanup_trigger_capability，仅读取当前业务身份的 MySQL 5.7 binlog/信任变量和授权。库级 ALL 不等于全局 SUPER；缺失能力须进入 DBA 审核，不能跳过触发器、扩大业务权限、关闭 binlog 或自行调整共享全局设置。独立审批、所有数据保全和未知日志规则不变。详见 docs/task-compatibility-rebase-executor.md。该本地入口检查无需重启任何生产服务。
+
+## 顺序非root DBA代建：仅本地验证
+
+临时权限现另需--task-cleanup-dba-maintenance-approval-sha256，不能把创建锁定账号的批准当作提权许可。受限维护审批固定同版本/专用账号/UUID/引用/UTC窗口及本机管理通道源码SHA；上传前开启生命周期，结束finally锁定并撤权，只有实际USAGE/无连接/安全设置核验和回执均成立才成功。核心迁移仍不使用root；不改binlog或全局信任、不重启MySQL，不动Python、1688和并发。正常EOF/取消/到期收尾不等于能保证SIGKILL、掉电或管理连接故障时恢复，未知状态必须保留审计并阻止签收。参数及恢复边界见docs/task-dba-sequential-rebase.md。本段仅描述本地已实现路径，正式执行仍另行确认。
+
+最新本地路径已补--task-cleanup-dba-rebase-node-only和独立--task-cleanup-dba-approval-sha256，Node内部check/mutate精确分派与Python审批摘要回读已连通；旧动作及操作JSON不能启用。上传/停写前通过同版本SSH内存只读身份门禁；锁定USAGE身份必须失败，不能默认解锁或提权。实际执行仍须另行确认维护窗口和账号临时授权/收尾，未发布、未迁移。命令模板与字段见docs/task-dba-sequential-rebase.md；下文关于“尚未接入”的文字为此前阶段状态，不代表最新本地实现。
+
+2026-12-06补充：已另行批准创建本项目专用锁定USAGE-only身份及0600引用；这不等于迁移临时提权。task-rebase-approved-session现提供独立DBA审批程序入口，连接器与双身份首DDL前门禁已接入本地回放。原CLI和Python正式协调器仍不选择此路径；仍须补齐显式分派、正式前重新确认及临时授权收尾，不能直接调用内部函数绕过发布规则。首门禁失败必须零业务DDL；审批、引用和两份未知日志每步固定，任何差异拒绝。详细审批字段与边界见docs/task-dba-sequential-rebase.md。
+
+最新用户授权保持安全设置，先核实专用身份并本地补齐双身份路径。新增createTaskCompatibilityDbaRebaseExecutor及task-dba-trigger-coordinator，按原91步顺序仅为26条触发器提供独立受控DBA能力，65条其他语句仍由原业务持锁连接执行；原普通fence不放宽，两个未知日志均逐字节绑定，can_purge=false。当前没有真实DBA认证或生产CLI接入授权，不临时开启全局信任、不授予业务SUPER、不执行正式迁移/删除/发布。契约、身份发现结果及验证范围见 docs/task-dba-sequential-rebase.md。

@@ -41,7 +41,7 @@ class Child:
 
 
 class TaskCleanupSessionTest(unittest.TestCase):
-    def fixture(self, action, mutation=False, rebase=False):
+    def fixture(self, action, mutation=False, rebase=False, dba=False):
         with tempfile.TemporaryDirectory(prefix="scoutops-task-session-") as d:
             root = pathlib.Path(d).resolve()
             stage = root / "config" / ("account-release-" + "a" * 40)
@@ -69,9 +69,13 @@ class TaskCleanupSessionTest(unittest.TestCase):
                 obj.task_cleanup_rebase_options = opts
                 obj.task_cleanup_rebase_approval_sha = "9" * 64
                 obj.task_cleanup_approved_operation.update(rebaseApprovalSha256="9" * 64, rebaseOptions=opts)
+            if dba:
+                obj.task_cleanup_dba_rebase = True
+                obj.task_cleanup_dba_approval_sha = "8" * 64
+                obj.task_cleanup_approved_operation["dbaApprovalSha256"] = "8" * 64
             child = Child(mutation, rebase); calls = []
             def popen(command, **kw):
-                self.assertIn("--internal-approved-rebase-stdio" if rebase else "--internal-approved-mutation-stdio" if mutation else "--internal-verify-stdio", command)
+                self.assertIn("--internal-approved-dba-rebase-stdio" if dba else "--internal-approved-rebase-stdio" if rebase else "--internal-approved-mutation-stdio" if mutation else "--internal-verify-stdio", command)
                 self.assertEqual(kw["cwd"], str(stage / "backend"))
                 self.assertFalse(kw.get("shell", False))
                 self.assertTrue((stage / "backend/node_modules").is_symlink())
@@ -181,6 +185,24 @@ class TaskCleanupSessionTest(unittest.TestCase):
                 with f.method(f.obj, {}, "c" * 64, approval_sha="d" * 64): self.fail()
             self.assertEqual(f.calls, [])
         self.fixture(action, mutation=True, rebase=True)
+
+    def test_dba_session_dispatches_pinned_approval_and_retains_original_commands(self):
+        def action(f):
+            with f.method(f.obj, {}, "c" * 64, approval_sha="d" * 64) as session:
+                session.rebase_compatibility(); session.verify_retained(); session.purge_history()
+                session.begin_install(); session.verify_retained()
+            self.assertEqual(f.calls[0][-2:], ["9" * 64, "8" * 64])
+            self.assertFalse(f.child.terminated)
+            self.assertTrue(f.obj.task_cleanup_database_released)
+        self.fixture(action, mutation=True, rebase=True, dba=True)
+
+    def test_dba_pin_drift_after_precheck_refuses_before_child_process(self):
+        def action(f):
+            f.obj.task_cleanup_dba_approval_sha = "7" * 64
+            with self.assertRaisesRegex(RuntimeError, "dba_precheck_required"):
+                with f.method(f.obj, {}, "c" * 64, approval_sha="d" * 64): self.fail()
+            self.assertEqual(f.calls, [])
+        self.fixture(action, mutation=True, rebase=True, dba=True)
 
 
 if __name__ == "__main__":
