@@ -81,3 +81,14 @@ node --test tests/unit/task-dba-trigger-coordinator.test.mjs tests/unit/task-cle
 ## 契约收尾
 
 变化仅在发布工具的程序接口、OS探针及包闭包；生产配置、.env.example、OpenAPI、Vue和Python任务输入无变化，不新增依赖、端口、超时、重试或运行并发开关。本轮无需重启任何服务；将来正式迁移/发布的Node控制须另获本次具体批准。
+
+
+## 同一协调进程预留审批（2026-12-07，本地验证）
+
+核心审批的 boundary_sha256 包含真实协调器 PID 和新 pause_owner，DBA 审批再绑定核心摘要，维护审批再绑定 DBA 摘要。因此不能先伪造 PID 生成审批，也不能为通过上传前权限门禁改用另一协调进程。
+
+显式 DBA 动作可选用一对参数 --task-cleanup-dba-receipt-templates TEMPLATE_PATH 和 --task-cleanup-dba-receipt-templates-sha256 TEMPLATE_SHA，替代三个预先签发的 PID 相关审批摘要；不能与它们混传。原清理审批摘要仍须独立提供，普通动作和模板内容不能开启 DBA 动作。模板严格只有 source、manifest_sha256、definitions、preflight、cleanup_approval、rebase_approval_template、dba_approval_template、maintenance_approval_template 八项，取同一干净 main、真实全量核验、明确有效 UTC 窗口及独立批准事件。
+
+固定顺序：SSH 内存启动已提交版本的 baota-task-dba-reserved.py，建立原协调锁，绑定该进程实际 PID/新 pause_owner，独占写入六个受限审批/定义/预检文件并回读摘要；尚不上传、不暂停、不提权。客户端收到 dba_receipts_reserved 后，才进入原临时权限生命周期，执行只读身份门禁、旧版健康检查、独占上传。只有精确 execute 帧才让原进程暂存包、核对实际边界与预留摘要并调用原协调器。未执行时 EOF/过期只结束预留；已执行后的任何失败仍由外层临时权限 finally 撤权锁定，不能因此把未知迁移回执标为成功或自动重试。
+
+源代码通过 SSH 标准输入压缩传入，避免命令参数长度上限；模型模板绝不作为可执行源码。每 30 秒的同 PID 执行心跳仅为受控工具回执，不是新常驻服务、采集并发或业务超时参数。原 91 步、26 个触发器、两份未知日志、完整保全及删前门禁均不改变。此路径只增加运维 CLI，公开 API、OpenAPI、环境变量、Python 采集合同均不适用；实际发布仍按批准窗口执行，不能把本地传输模型测试当作正式库验收。

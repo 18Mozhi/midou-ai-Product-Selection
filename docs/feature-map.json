@@ -10887,5 +10887,24 @@
     ],
     "docs": ["docs/task-dba-sequential-rebase.md"],
     "contract": "26 exact compiler triggers via independently authorized existing non-root DBA,65 business steps,unchanged strict ordinary fence; two prior unknown logs immutable; no production approval/default/CLI, no global settings/grants, no Python/1688/concurrency change;real DBA reference not located in inspected project surfaces"
+  },
+  "taskDbaReservedCoordinator20261207": {
+    "scope": "local_validated_pending_formal_execution",
+    "files": [
+      "scripts/baota-task-dba-reserved.py",
+      "scripts/deploy-account-baota.py"
+    ],
+    "tests": [
+      "tests/unit/test_baota_task_dba_reserved.py"
+    ],
+    "docs": [
+      "docs/task-dba-sequential-rebase.md",
+      "docs/runbooks/account-production-coordinated-release.md"
+    ],
+    "cli": [
+      "--task-cleanup-dba-receipt-templates",
+      "--task-cleanup-dba-receipt-templates-sha256"
+    ],
+    "contract": "Explicit DBA action only; immutable committed coordinator binds actual PID/owner before scoped privilege lifecycle and upload; exact execute frame reuses that same process and checks staged manifest/live boundary. Original approval loaders, full preservation, unknown journals, 91 steps and finally locked-USAGE readback unchanged. No new API/env/service/concurrency/Python/1688 contract."
   }
 }

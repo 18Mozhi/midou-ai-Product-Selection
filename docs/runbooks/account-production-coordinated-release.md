@@ -64,3 +64,8 @@
 2026-12-06补充：已另行批准创建本项目专用锁定USAGE-only身份及0600引用；这不等于迁移临时提权。task-rebase-approved-session现提供独立DBA审批程序入口，连接器与双身份首DDL前门禁已接入本地回放。原CLI和Python正式协调器仍不选择此路径；仍须补齐显式分派、正式前重新确认及临时授权收尾，不能直接调用内部函数绕过发布规则。首门禁失败必须零业务DDL；审批、引用和两份未知日志每步固定，任何差异拒绝。详细审批字段与边界见docs/task-dba-sequential-rebase.md。
 
 最新用户授权保持安全设置，先核实专用身份并本地补齐双身份路径。新增createTaskCompatibilityDbaRebaseExecutor及task-dba-trigger-coordinator，按原91步顺序仅为26条触发器提供独立受控DBA能力，65条其他语句仍由原业务持锁连接执行；原普通fence不放宽，两个未知日志均逐字节绑定，can_purge=false。当前没有真实DBA认证或生产CLI接入授权，不临时开启全局信任、不授予业务SUPER、不执行正式迁移/删除/发布。契约、身份发现结果及验证范围见 docs/task-dba-sequential-rebase.md。
+
+
+### 同 PID 预留审批接入
+
+当审批绑定真实协调 PID 而上传前临时授权又依赖审批摘要时，必须使用 --task-cleanup-dba-rebase-node-only 配合 --task-cleanup-dba-receipt-templates 与其精确 SHA。baota-task-dba-reserved.py 先以已提交源码预留实际 PID/owner 和审批链，收到显式 execute 前不上传、停写或迁移；原权限生命周期、上传前检查及原协调器顺序不变。禁止伪造 PID、复用退出进程的审批或绕过预检，失败保留未知回执。格式、有效窗口、收尾及本地验证边界见 docs/task-dba-sequential-rebase.md。

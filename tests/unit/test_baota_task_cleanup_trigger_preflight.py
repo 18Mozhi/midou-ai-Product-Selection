@@ -91,6 +91,11 @@ class TriggerPreflightTests(unittest.TestCase):
     def test_formal_guard_precedes_publication_and_stop(self):
         source = SOURCE.read_text(encoding='utf-8')
         formal = source[source.index('def execute_task_cleanup('):source.index('\ndef main(')]
+        if 'with reserved_dba_coordinator(' in formal:
+            reserved = formal[formal.index('with reserved_dba_coordinator('):formal.index('            maintenance = (')]
+            self.assertLess(reserved.index('verify_task_cleanup_dba_capability('), reserved.index('transfer_exclusive('))
+            self.assertLess(reserved.index('transfer_exclusive('), reserved.index('session.execute()'))
+            formal = formal[formal.index('            maintenance = ('):]
         self.assertLess(formal.index('verify_task_cleanup_trigger_capability('), formal.index('transfer_exclusive('))
         self.assertNotIn('SET GLOBAL', module['TASK_CLEANUP_TRIGGER_PREFLIGHT'])
         self.assertNotIn('CREATE TRIGGER', module['TASK_CLEANUP_TRIGGER_PREFLIGHT'])
