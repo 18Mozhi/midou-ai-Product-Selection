@@ -1,4 +1,7 @@
-import test from "node:test";
+import nodeTest from "node:test";
+const observing = process.argv.includes("--observe-dba-intake");
+const observingBusiness = process.argv.includes("--observe-business-snapshot");
+const test = observing || observingBusiness ? () => {} : nodeTest;
 import assert from "node:assert/strict";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -142,6 +145,7 @@ function fixture(fault = {}) {
               version: "5.7.44-log",
               authenticated_as: fault.account ?? "product_scout@localhost",
               port: 3306,
+              cid: fault.cid ?? 7,
             },
           ],
         ];
@@ -153,10 +157,11 @@ function fixture(fault = {}) {
             { host: fault.foreign ? "127.0.0.1:49999" : "127.0.0.1:45040" },
           ],
         ];
+      if (fault.noTableSelect) throw Error("fixture_dba_table_select_denied");
       return [
         [
           {
-            schedules: 0,
+            schedules: fault.schedules ?? 0,
             rules: 0,
             waiting: 0,
             in_flight: 0,
@@ -172,18 +177,46 @@ function fixture(fault = {}) {
   return { read: readers.business, readDba: readers.dba, db, reads, queries };
 }
 
-test("explicit DBA collector pins a non-root account without changing the business collector", async () => {
-  const f = fixture({ account: "scoutops_dba_fixture@localhost" });
-  await assert.rejects(f.read(f.db), /probe_invalid/);
+function dbaFixture(businessFault = {}) {
+  const admin = fixture({ account: "scoutops_dba_fixture@localhost", noTableSelect: true });
+  const original = fixture(businessFault);
+  const options = {
+    expectedDbaAccount: "scoutops_dba_fixture@localhost",
+    businessConnection: original.db,
+    expectedBusinessConnectionId: 7,
+    expectedBusinessAccount: "product_scout@localhost",
+  };
+  return { admin, original, options };
+}
+
+test("DBA without SELECT reads intake from the exact original business connection", async () => {
+  const { admin, original, options } = dbaFixture({ schedules: 1 });
+  await assert.rejects(admin.read(admin.db), /probe_invalid/);
+  const result = await admin.readDba(admin.db, options);
+  assert.equal(result.python_count, 1);
+  assert.equal(result.intake.schedules, 1, "never fabricate zero intake");
+  assert.ok(admin.queries.every((sql) => !sql.includes("automatic_source_schedules")));
   assert.equal(
-    (await f.readDba(f.db, { expectedDbaAccount: "scoutops_dba_fixture@localhost" })).python_count,
+    original.queries.filter((sql) => sql.includes("automatic_source_schedules")).length,
     1,
   );
-  await assert.rejects(f.readDba(f.db, { expectedDbaAccount: "root@localhost" }), /probe_invalid/);
-  await assert.rejects(
-    f.readDba(f.db, { expectedDbaAccount: "other_fixture@localhost" }),
-    /probe_invalid/,
-  );
+});
+
+test("DBA collector rejects missing, replaced or wrong-identity original connection", async () => {
+  for (const fault of [{ cid: 8 }, { account: "root@localhost" }, { db: true }]) {
+    const { admin, options } = dbaFixture(fault);
+    await assert.rejects(admin.readDba(admin.db, options), /probe_invalid/);
+  }
+  const { admin, options } = dbaFixture();
+  for (const changed of [
+    { businessConnection: undefined },
+    { businessConnection: admin.db },
+    { expectedBusinessConnectionId: true },
+    { expectedBusinessAccount: "root@localhost" },
+    { expectedDbaAccount: "root@localhost" },
+    { expectedDbaAccount: "other_fixture@localhost" },
+  ])
+    await assert.rejects(admin.readDba(admin.db, { ...options, ...changed }), /probe_invalid/);
 });
 test("actual collector logic reads proc/file/SQL facts without writing or exposing credential material", async () => {
   const f = fixture(),
@@ -218,3 +251,44 @@ for (const fault of ["symlink", "pidDrift", "db"])
     const f = fixture({ [fault]: true });
     await assert.rejects(f.read(f.db));
   });
+
+if (observing) {
+  const { admin, original, options } = dbaFixture();
+  try {
+    const result = await admin.readDba(admin.db, options);
+    console.log(
+      JSON.stringify({
+        scope: "local_modeled_dual_identity_intake",
+        status: "original_business_connection_verified",
+        dba_table_reads: admin.queries.filter((sql) => sql.includes("automatic_source_schedules"))
+          .length,
+        business_table_reads: original.queries.filter((sql) =>
+          sql.includes("automatic_source_schedules"),
+        ).length,
+        observed_schedules: result.intake.schedules,
+        database_or_service_mutation: false,
+      }),
+    );
+  } catch (error) {
+    if (error.message !== "fixture_dba_table_select_denied") throw error;
+    console.log(
+      JSON.stringify({
+        scope: "local_modeled_dual_identity_intake",
+        status: "dba_table_select_denied",
+      }),
+    );
+  }
+}
+
+if (observingBusiness) {
+  const original = fixture();
+  const result = await original.read(original.db);
+  delete result.observed_at;
+  console.log(
+    JSON.stringify({
+      scope: "local_modeled_business_boundary",
+      observation: result,
+      queries: original.queries,
+    }),
+  );
+}

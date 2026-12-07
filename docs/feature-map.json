@@ -10890,21 +10890,29 @@
   },
   "taskDbaReservedCoordinator20261207": {
     "scope": "local_validated_pending_formal_execution",
+    "files": ["scripts/baota-task-dba-reserved.py", "scripts/deploy-account-baota.py"],
+    "tests": ["tests/unit/test_baota_task_dba_reserved.py"],
+    "docs": [
+      "docs/task-dba-sequential-rebase.md",
+      "docs/runbooks/account-production-coordinated-release.md"
+    ],
+    "cli": ["--task-cleanup-dba-receipt-templates", "--task-cleanup-dba-receipt-templates-sha256"],
+    "contract": "Explicit DBA action only; canonical fixed POSIX root on Windows and Linux; immutable committed coordinator binds actual PID/owner before scoped privilege lifecycle and upload; exact execute frame reuses that same process and checks staged manifest/live boundary. Original approval loaders, full preservation, unknown journals, 91 steps and finally locked-USAGE readback unchanged. No new API/env/service/concurrency/Python/1688 contract."
+  },
+  "taskDbaOriginalBusinessIntake20261207": {
     "files": [
-      "scripts/baota-task-dba-reserved.py",
-      "scripts/deploy-account-baota.py"
+      "scripts/task-cleanup-node-only-probe.mjs",
+      "scripts/lib/task-dba-trigger-coordinator.mjs"
     ],
     "tests": [
-      "tests/unit/test_baota_task_dba_reserved.py"
+      "tests/unit/task-cleanup-node-only-probe.test.mjs",
+      "tests/unit/task-dba-trigger-coordinator.test.mjs",
+      "tests/unit/task-rebase-approved-session.test.mjs"
     ],
     "docs": [
       "docs/task-dba-sequential-rebase.md",
       "docs/runbooks/account-production-coordinated-release.md"
     ],
-    "cli": [
-      "--task-cleanup-dba-receipt-templates",
-      "--task-cleanup-dba-receipt-templates-sha256"
-    ],
-    "contract": "Explicit DBA action only; canonical fixed POSIX root on Windows and Linux; immutable committed coordinator binds actual PID/owner before scoped privilege lifecycle and upload; exact execute frame reuses that same process and checks staged manifest/live boundary. Original approval loaders, full preservation, unknown journals, 91 steps and finally locked-USAGE readback unchanged. No new API/env/service/concurrency/Python/1688 contract."
+    "contract": "DBA identity/process observation uses SUPER/PROCESS/TRIGGER only, never business table SELECT. Intake remains on original held business connection after exact account/database/CID readback; no new connection, fabricated zeros, grant expansion or ordinary fence weakening. Internal producer/consumer only; formal revalidation still required."
   }
 }

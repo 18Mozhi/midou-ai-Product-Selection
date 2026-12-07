@@ -69,3 +69,5 @@
 ### 同 PID 预留审批接入
 
 当审批绑定真实协调 PID 而上传前临时授权又依赖审批摘要时，必须使用 --task-cleanup-dba-rebase-node-only 配合 --task-cleanup-dba-receipt-templates 与其精确 SHA。baota-task-dba-reserved.py 先以已提交源码预留实际 PID/owner 和审批链，收到显式 execute 前不上传、停写或迁移；原权限生命周期、上传前检查及原协调器顺序不变。禁止伪造 PID、复用退出进程的审批或绕过预检，失败保留未知回执。格式、有效窗口、收尾及本地验证边界见 docs/task-dba-sequential-rebase.md。
+
+专用 DBA 没有 SELECT，摄取全零事实由原持锁业务连接采样，显式绑定其账号及 CONNECTION_ID；DBA 连接仅采身份/PROCESSLIST。任何无法核实的原连接或非零计数均停止，不扩大临时权限。内部参数及验证见 docs/task-dba-sequential-rebase.md。

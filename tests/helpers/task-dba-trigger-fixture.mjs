@@ -257,8 +257,14 @@ export async function taskDbaFixture({
       if (actual !== db || state.open)
         throw Error("business fence cannot run with DBA session open");
     },
-    async observeDbaStopped(actual) {
+    async observeDbaStopped(actual, options) {
       if (actual !== admin) throw Error("wrong DBA observer connection");
+      if (
+        options.businessConnection !== db ||
+        options.expectedBusinessConnectionId !== 100 ||
+        options.expectedBusinessAccount !== cfg.businessAccount
+      )
+        throw Error("original business connection not pinned");
       return observation();
     },
     async connectDba() {

@@ -128,7 +128,7 @@ export function createSequentialTaskDbaTriggerCoordinator(policy, options) {
     businessCid = Number(i.cid);
     return { ...i, cid: Number(i.cid) };
   };
-  const dualFence = async (admin, original, context) => {
+  const dualFence = async (admin, original, context, businessConnection) => {
     const identity = await inspectTaskDbaIdentity(admin, {
       expectedAccount: cfg.dbaAccount,
       expectedServerUuid: cfg.serverUuid,
@@ -161,6 +161,9 @@ export function createSequentialTaskDbaTriggerCoordinator(policy, options) {
     const observation = await call.observeDbaStopped(admin, {
       expectedDbaAccount: cfg.dbaAccount,
       coordinatorPid: cfg.boundary.coordinatorPid,
+      businessConnection,
+      expectedBusinessConnectionId: original.cid,
+      expectedBusinessAccount: cfg.businessAccount,
     });
     assertTaskCleanupStoppedProcessBoundary(observation, cfg.boundary);
     fail(
@@ -231,7 +234,7 @@ export function createSequentialTaskDbaTriggerCoordinator(policy, options) {
           !admin || admin === db || typeof admin.end !== "function",
           "separate_dba_connection_required",
         );
-        await dualFence(admin, original, context);
+        await dualFence(admin, original, context, db);
         const closing = admin;
         admin = null; // Lost close acknowledgment is not an invitation to retry.
         await closing.end();
@@ -333,7 +336,7 @@ export function createSequentialTaskDbaTriggerCoordinator(policy, options) {
             typeof admin.end !== "function",
           "separate_dba_connection_required",
         );
-        const before = await dualFence(admin, original, context);
+        const before = await dualFence(admin, original, context, db);
         await audit({
           phase: "started",
           index,
@@ -342,7 +345,7 @@ export function createSequentialTaskDbaTriggerCoordinator(policy, options) {
         });
         attempted = true;
         await admin.query(dbaSql); // Exactly once, no retry/fallback, no SET/GRANT/business DML.
-        await dualFence(admin, original, context);
+        await dualFence(admin, original, context, db);
         await admin.end();
         admin = null;
         await business(db);

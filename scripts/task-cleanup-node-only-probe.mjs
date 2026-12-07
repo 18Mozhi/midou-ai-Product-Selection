@@ -21,17 +21,33 @@ export async function readTaskCleanupNodeBoundary(db, options = {}) {
 // Explicit DBA collector only. The normal business collector never accepts an identity override.
 export async function readTaskDbaNodeBoundary(
   db,
-  { coordinatorPid = null, expectedDbaAccount } = {},
+  {
+    coordinatorPid = null,
+    expectedDbaAccount,
+    businessConnection,
+    expectedBusinessConnectionId,
+    expectedBusinessAccount,
+  } = {},
 ) {
   if (
     !/^[a-zA-Z0-9_-]+@[a-zA-Z0-9_.:%-]+$/.test(expectedDbaAccount ?? "") ||
-    /^(root|product_scout)@/i.test(expectedDbaAccount)
+    /^(root|product_scout)@/i.test(expectedDbaAccount) ||
+    !businessConnection ||
+    businessConnection === db ||
+    typeof businessConnection.query !== "function" ||
+    !Number.isSafeInteger(expectedBusinessConnectionId) ||
+    expectedBusinessConnectionId <= 0 ||
+    !/^product_scout@[^@]+$/.test(expectedBusinessAccount ?? "")
   )
     error();
-  return readBoundary(db, { coordinatorPid }, expectedDbaAccount);
+  return readBoundary(db, { coordinatorPid }, expectedDbaAccount, {
+    businessConnection,
+    expectedBusinessConnectionId,
+    expectedBusinessAccount,
+  });
 }
 
-async function readBoundary(db, { coordinatorPid = null } = {}, expectedDbaAccount) {
+async function readBoundary(db, { coordinatorPid = null } = {}, expectedDbaAccount, business) {
   canonical(ROOT);
   canonical(ROOT + "/python");
   canonical(ROOT + "/config");
@@ -241,7 +257,21 @@ async function readBoundary(db, { coordinatorPid = null } = {}, expectedDbaAccou
     const m = /^(?:127\.0\.0\.1|localhost):(\d+)$/.exec(row.host);
     connections[(m && ports.get(Number(m[1]))) || "unattributed"]++;
   }
-  const [[intake]] = await db.query(`SELECT
+  // DBA has only SUPER/PROCESS/TRIGGER: do not grant SELECT or invent zero counts.
+  // Intake remains on the exact original, independently pinned business connection.
+  const intakeDb = business?.businessConnection ?? db;
+  if (expectedDbaAccount !== null) {
+    const [[original]] = await intakeDb.query(
+      "SELECT DATABASE() db,CURRENT_USER() authenticated_as,CONNECTION_ID() cid",
+    );
+    if (
+      original?.db !== "product_scout" ||
+      original.authenticated_as !== business.expectedBusinessAccount ||
+      Number(original.cid) !== business.expectedBusinessConnectionId
+    )
+      error();
+  }
+  const [[intake]] = await intakeDb.query(`SELECT
     (SELECT COUNT(*) FROM automatic_source_schedules WHERE is_enabled=1) schedules,
     (SELECT COUNT(*) FROM trend_monitoring_rules WHERE status='enabled') rules,
     (SELECT COUNT(*) FROM collection_tasks WHERE status IN ('queued','scheduled')) waiting,

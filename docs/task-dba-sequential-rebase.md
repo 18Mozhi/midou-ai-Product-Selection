@@ -94,3 +94,10 @@ node --test tests/unit/task-dba-trigger-coordinator.test.mjs tests/unit/task-cle
 源代码通过 SSH 标准输入压缩传入，避免命令参数长度上限；模型模板绝不作为可执行源码。每 30 秒的同 PID 执行心跳仅为受控工具回执，不是新常驻服务、采集并发或业务超时参数。原 91 步、26 个触发器、两份未知日志、完整保全及删前门禁均不改变。此路径只增加运维 CLI，公开 API、OpenAPI、环境变量、Python 采集合同均不适用；实际发布仍按批准窗口执行，不能把本地传输模型测试当作正式库验收。
 
 本地 Windows 预检中的 production_root 仍按服务器固定 POSIX 字符串 /www/wwwroot/ai选品 校验，不使用本机 Path 的反斜杠表示；不接受 Windows 路径或其他根目录，不放宽服务器文件权限。
+
+
+### DBA 不读取业务表（最小权限核对）
+
+专用账号仅获准 SUPER/PROCESS 与本库 TRIGGER，没有 SELECT。readTaskDbaNodeBoundary 只用专用连接读取自身身份及 PROCESSLIST；任务/规则/租约的七项真实摄取计数必须通过原持锁业务连接读取。顺序协调器显式传入该连接、先前核实的 CONNECTION_ID 与业务账号；采样器重新核对 DATABASE/CURRENT_USER/CONNECTION_ID，再读原七项 SQL。缺少连接、替换为 DBA、账号/库/CID 漂移立即拒绝，不新增连接，不授予 SELECT，也不伪造全零。
+
+普通业务采样器与全零断言不放宽；双身份阶段仍须同时证明唯一业务锁、恰好两条已归属会话、OS 停写、原 Python 身份及七项全零，26 次触发器连接均独立关闭。内部 producer 为 task-dba-trigger-coordinator，consumer 为 task-cleanup-node-only-probe；不新增公开 API、OpenAPI 字段、环境变量、并发或持久化结构。本地权限模型拒绝 DBA 业务表 SELECT，并验证非零计数仍如实返回及错误 CID/身份均拒绝；该模型不是正式 MySQL 迁移证据。
