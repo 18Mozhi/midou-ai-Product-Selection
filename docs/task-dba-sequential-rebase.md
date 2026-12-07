@@ -92,3 +92,5 @@ node --test tests/unit/task-dba-trigger-coordinator.test.mjs tests/unit/task-cle
 固定顺序：SSH 内存启动已提交版本的 baota-task-dba-reserved.py，建立原协调锁，绑定该进程实际 PID/新 pause_owner，独占写入六个受限审批/定义/预检文件并回读摘要；尚不上传、不暂停、不提权。客户端收到 dba_receipts_reserved 后，才进入原临时权限生命周期，执行只读身份门禁、旧版健康检查、独占上传。只有精确 execute 帧才让原进程暂存包、核对实际边界与预留摘要并调用原协调器。未执行时 EOF/过期只结束预留；已执行后的任何失败仍由外层临时权限 finally 撤权锁定，不能因此把未知迁移回执标为成功或自动重试。
 
 源代码通过 SSH 标准输入压缩传入，避免命令参数长度上限；模型模板绝不作为可执行源码。每 30 秒的同 PID 执行心跳仅为受控工具回执，不是新常驻服务、采集并发或业务超时参数。原 91 步、26 个触发器、两份未知日志、完整保全及删前门禁均不改变。此路径只增加运维 CLI，公开 API、OpenAPI、环境变量、Python 采集合同均不适用；实际发布仍按批准窗口执行，不能把本地传输模型测试当作正式库验收。
+
+本地 Windows 预检中的 production_root 仍按服务器固定 POSIX 字符串 /www/wwwroot/ai选品 校验，不使用本机 Path 的反斜杠表示；不接受 Windows 路径或其他根目录，不放宽服务器文件权限。

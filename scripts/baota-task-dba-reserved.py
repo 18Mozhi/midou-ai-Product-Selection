@@ -41,7 +41,7 @@ def validate_templates(templates, build, manifest_sha):
     first = templates['rebase_approval_template']
     for name, protocol, action in scopes:
         item = templates[name]
-        fail(item.get('protocol') != protocol or item.get('production_root') != str(ROOT) or
+        fail(item.get('protocol') != protocol or item.get('production_root') != ROOT.as_posix() or
              item.get('build_sha') != build or (action is not None and item.get('action') != action) or
              any(item.get(k) != first.get(k) for k in ('window_start', 'window_end')), 'approval_scope_invalid')
     try:

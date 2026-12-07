@@ -10905,6 +10905,6 @@
       "--task-cleanup-dba-receipt-templates",
       "--task-cleanup-dba-receipt-templates-sha256"
     ],
-    "contract": "Explicit DBA action only; immutable committed coordinator binds actual PID/owner before scoped privilege lifecycle and upload; exact execute frame reuses that same process and checks staged manifest/live boundary. Original approval loaders, full preservation, unknown journals, 91 steps and finally locked-USAGE readback unchanged. No new API/env/service/concurrency/Python/1688 contract."
+    "contract": "Explicit DBA action only; canonical fixed POSIX root on Windows and Linux; immutable committed coordinator binds actual PID/owner before scoped privilege lifecycle and upload; exact execute frame reuses that same process and checks staged manifest/live boundary. Original approval loaders, full preservation, unknown journals, 91 steps and finally locked-USAGE readback unchanged. No new API/env/service/concurrency/Python/1688 contract."
   }
 }

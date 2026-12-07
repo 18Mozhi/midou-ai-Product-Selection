@@ -21,7 +21,7 @@ BUILD, SHA = 'a' * 40, 'b' * 64
 
 
 def templates():
-    common = dict(production_root=str(M['ROOT']), build_sha=BUILD,
+    common = dict(production_root='/www/wwwroot/ai\u9009\u54c1', build_sha=BUILD,
                   window_start='2026-12-07T00:00:00Z', window_end='2026-12-13T15:00:00Z')
     names = [('cleanup_approval', 'task-cleanup-approval-v1', None),
              ('rebase_approval_template', 'task-rebase-approval-v2', 'task_compatibility_rebase'),
