@@ -2,7 +2,13 @@
 
 ## 当前范围
 
-本地实现，未发布、未重启、未连接正式库。六项采集管理目标仍保留：本阶段补全其他公开来源的持续检测和来源页布局；本平台 1688 Cookie/人工验证网关、其他模块布局及保全迁移/永久任务清理尚未完成，不能用本阶段替代全目标。
+来源巡检、采集管理页面、本平台 1688 操作入口及任务保全清理已随 `bcbb9986` 正式发布；真实 Cookie 读取、保存、绑定不由元数据握手替代验收，来源恢复仍按原门禁执行。六项目标的最终验收不能仅凭构建或页面加载签收。
+
+### 过期检查的提示顺序
+
+来源页 `reason` 必须先判定恢复证据是否过期，再选择来源专属操作提示。1688 即使还保留旧的 `runtime_recovery_gate_met=true`，也不能让“健康检查已通过”覆盖“上次检查已过期”；过期时不展示确认恢复入口。新鲜证据仍沿用原审计恢复说明，不改校验时限或门禁。
+
+定向验证：`node --test tests/unit/collection-source-health-freshness.test.mjs tests/integration/collection-source-monitor-ui.test.mjs`。同输入回放使用测试已有的 `SCOUTOPS_OWNED_SOURCE_CENTER` 指定独立 Vue 源码副本，运行 `node tests/unit/collection-source-health-freshness.test.mjs --observe-source-freshness`；它不发出来源检查、不连接业务库、不产生写入。此修复仅需前端发布，不需要 Node/Python 重启，也不修改环境变量、API、数据库、1688 状态或并发。
 
 ## 实测与安全边界
 
@@ -23,6 +29,7 @@
 ## 配置与运维交接
 
 `config/env.example` 中：
+
 - `PROVIDER_HEALTH_MONITOR_ENABLED=true`：现有正式 API 内启用观察；本地/测试进程不会自动启动。
 - `PROVIDER_HEALTH_MONITOR_POLL_MS=1000`：上一轮结束后等待时间，1000–60000 毫秒；不是采集队列并发。
 - `PROVIDER_HEALTH_MONITOR_INTERVAL_MS=300000`：每来源目标最小重测间隔，60000–86400000 毫秒；也是页面过期判定依据。

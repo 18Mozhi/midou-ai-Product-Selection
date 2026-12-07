@@ -10348,6 +10348,7 @@
     "testFiles": [
       "tests/unit/provider-health-monitor.test.mjs",
       "tests/integration/collection-source-monitor-ui.test.mjs",
+      "tests/unit/collection-source-health-freshness.test.mjs",
       "tests/m03-03/provider-adapter.test.mjs"
     ],
     "docs": ["docs/collection-source-observation.md"],

@@ -140,10 +140,10 @@ function reason(s: Source) {
   if (s.configuration_changed) return "配置变化后尚未完成新检查。";
   if (Date.parse(s.last_checked_at || "") > clock.value + 5000)
     return "检查时间晚于当前时间，不能当作有效通过。";
-  const known = source1688OperatorAction(s);
-  if (known) return `${known.title}：${known.instruction}`;
   if (s.runtime_circuit_state === "open" && s.runtime_recovery_gate_met && stale(s))
     return "上次检查已过期，请重新检查后再确认恢复。";
+  const known = source1688OperatorAction(s);
+  if (known) return `${known.title}：${known.instruction}`;
   if (s.runtime_circuit_state === "open" && s.runtime_recovery_gate_met)
     return "检查已通过，仍需按审计流程确认恢复；不会自动解除暂停。";
   const recent =

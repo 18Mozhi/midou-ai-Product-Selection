@@ -13,6 +13,7 @@ test("all sources are visible/searchable; actual-check age and monitor refresh s
     page,
     reads = 0,
     writes = 0,
+    source1688Fresh = false,
     deny = false,
     transient = false;
   const errors = [],
@@ -180,6 +181,16 @@ test("all sources are visible/searchable; actual-check age and monitor refresh s
       data[4].health_status = "ready";
       data[4].last_checked_at = new Date().toISOString();
       data[4].monitor_mode = "terms_required";
+      data[5] = {
+        ...row(6),
+        code: "1688_search",
+        name: "1688 搜索",
+        health_status: "ready",
+        last_checked_at: new Date(Date.now() - (source1688Fresh ? 0 : 600000)).toISOString(),
+        runtime_circuit_state: "open",
+        runtime_recovery_gate_met: true,
+        monitor_mode: "manual",
+      };
       if (reads > 1) {
         data[0].health_status = "ready";
         data[0].last_checked_at = new Date().toISOString();
@@ -228,6 +239,19 @@ test("all sources are visible/searchable; actual-check age and monitor refresh s
       .getByRole("article", { name: "公开来源 05", exact: true })
       .getByText("需确认来源授权", { exact: true })
       .waitFor();
+    const source1688 = page.getByRole("article", { name: "1688 搜索", exact: true });
+    await source1688
+      .getByText("上次检查已过期，请重新检查后再确认恢复。", { exact: true })
+      .waitFor();
+    assert.equal(await source1688.getByText(/健康检查已通过/).count(), 0);
+    assert.equal(await source1688.getByRole("link", { name: "确认恢复采集" }).count(), 0);
+    source1688Fresh = true;
+    await page.getByRole("button", { name: "刷新来源", exact: true }).click();
+    await source1688
+      .getByText("健康检查已通过：到采集调度按审计流程解除 1688 熔断。", { exact: true })
+      .waitFor();
+    assert.equal(await source1688.getByRole("link", { name: "确认恢复采集" }).count(), 1);
+    assert.equal(writes, 0);
     await page.getByRole("button", { name: "下一页", exact: true }).click();
     await page.getByRole("article", { name: "公开来源 24", exact: true }).waitFor();
     await page.getByLabel("查找采集来源").fill("公开来源 01");
