@@ -150,6 +150,7 @@ def coordinate_task_cleanup_release(steps, pristine_schema, schema_sha, changes,
     steps.journal_task_cleanup("task_cleanup_prepared")
     steps.claim_drain.pause()
     steps._panel("quiesce_node_only")
+    steps.preflight_task_cleanup_install(changes)
     with steps.task_cleanup_database_session(pristine_schema, schema_sha, approval_sha=approval_sha) as database:
         if rebase:
             database.rebase_compatibility()
@@ -180,6 +181,7 @@ def coordinate_completed_task_cleanup_release(steps, pristine_schema, schema_sha
         raise RuntimeError("task_cleanup_completed_explicit_action_required")
     steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha)
     steps.task_cleanup_boundary.adopt_stopped(owner, pause_sha)
+    steps.preflight_task_cleanup_install(changes)
     steps.verify_task_cleanup_baseline_journal()
     steps.journal_task_cleanup("task_cleanup_prepared")
     with steps.task_cleanup_database_session(pristine_schema, schema_sha, approval_sha=approval_sha) as database:
@@ -199,6 +201,42 @@ def coordinate_completed_task_cleanup_release(steps, pristine_schema, schema_sha
         migration_statements_run=0, task_cleanup_complete=True, collection_management_complete=False)
 
 
+def coordinate_purged_task_runtime_release(steps, pristine_schema, schema_sha, changes, release_sha, approval_sha, owner, pause_sha):
+    """An acknowledged purge is immutable: this action performs NO DDL or DML."""
+    if (getattr(steps, "task_cleanup_purged_runtime", False) is not True or
+            getattr(steps, "task_cleanup_completed", False) or getattr(steps, "task_cleanup_rebase", False)):
+        raise RuntimeError("task_cleanup_purged_runtime_explicit_action_required")
+    steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha)
+    steps.task_cleanup_boundary.adopt_stopped(owner, pause_sha)
+    steps.preflight_task_cleanup_install(changes)
+    steps.verify_task_cleanup_baseline_journal()
+    steps.journal_task_cleanup("task_cleanup_prepared")
+    with steps.task_cleanup_database_session(pristine_schema, schema_sha, approval_sha=approval_sha) as database:
+        proof = database.verify_purged_runtime()
+        database.begin_install()
+        installed = steps.install_task_cleanup_node_only(database, changes, steps.staged_manifest_sha)
+        identity = steps.complete_task_cleanup_node_identity(database, installed, release_sha)
+        database.verify_retained()
+    steps.journal_task_cleanup("task_cleanup_database_verified")
+    steps.verify_task_cleanup_approval(pristine_schema, schema_sha, changes, release_sha, approval_sha, fixed=True)
+    steps.activate_task_cleanup_node_only()
+    steps.journal_task_cleanup("runtime_ready")
+    return dict(status=True, phase="task_cleanup_runtime_ready", build_sha=steps.build_sha,
+        release_sha256=identity["release_sha256"], prior_purge_readback=proof,
+        migration_statements_run=0, execution_dml_run=0, task_cleanup_complete=True, collection_management_complete=False)
+
+
+def task_cleanup_audit_continuation(steps):
+    modes = [name for name in ("rebase", "completed", "purged_runtime")
+             if getattr(steps, "task_cleanup_" + name, False) is True]
+    if len(modes) > 1: raise RuntimeError("task_cleanup_conflicting_continuations")
+    return modes[0] if modes else None
+
+
+def task_cleanup_runtime_audit_prefix(steps):
+    return "task-purged-runtime-" if task_cleanup_audit_continuation(steps) == "purged_runtime" else ("task-completed-" if task_cleanup_audit_continuation(steps) == "completed" else "task-rebase-")
+
+
 def checked_task_cleanup_entry(steps, fixed=False):
     stage = steps.stage_path
     installer = steps.parts["install"]
@@ -213,7 +251,7 @@ def checked_task_cleanup_entry(steps, fixed=False):
             entry.resolve(strict=True) != entry or installer["sha256_file"](entry) != expected):
         raise RuntimeError("task_cleanup_session_candidate_unbound")
     if fixed:
-        installer["task_cleanup_node_inventory"](stage, steps.build_sha, steps.staged_manifest_sha)
+        installer["task_cleanup_node_inventory"](stage, steps.build_sha, steps.staged_manifest_sha, **({"live_owner":steps.task_cleanup_live_owner} if getattr(steps,"task_cleanup_purged_runtime",False) else {}))
     else:
         for name, digest in manifest["files"].items():
             if name.startswith("backend/"):
@@ -292,6 +330,7 @@ def coordinate_task_cleanup_node_runtime(steps, pristine_schema, schema_sha, cha
         raise RuntimeError("task_cleanup_runtime_boundary_required")
     steps.claim_drain.pause()
     steps._panel("quiesce_node_only")
+    steps.preflight_task_cleanup_install(changes)
     with steps.task_cleanup_database_session(pristine_schema, schema_sha) as database:
         database.verify_retained()  # Actual installed compatibility + preservation.
         installed = steps.install_task_cleanup_node_only(database, changes, steps.staged_manifest_sha)
@@ -354,7 +393,7 @@ class TaskCleanupProcess(CutoverProcess):
                 except (OSError, ValueError):
                     lines = []
                 if lines and len(lines[-1]) <= 200 and re.fullmatch(
-                        r"(?:(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|task_completed_|cleanup_|account_release_)[a-z0-9_]+|ER_[A-Z0-9_]+|ERR_[A-Z0-9_]+)", lines[-1]):
+                        r"(?:(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|task_completed_|task_purged_runtime_|cleanup_|account_release_)[a-z0-9_]+|ER_[A-Z0-9_]+|ERR_[A-Z0-9_]+)", lines[-1]):
                     raise RuntimeError("task_cleanup_child_" + lines[-1]) from error
             raise
 
@@ -385,6 +424,13 @@ class TaskCleanupProcess(CutoverProcess):
         if (result.get("completed_postcheck") is not True or result.get("executed_statements") != 0 or
                 result.get("completed_statements") != 91):
             raise RuntimeError("task_cleanup_completed_receipt_unverified")
+        return result
+
+    def verify_purged_runtime(self):
+        self.command("verify_purged_runtime")
+        result = self.receive("purged_runtime_verified", None)
+        if result.get("executed_statements") != 0 or result.get("executed_dml") != 0 or result.get("execution_tables_empty") != 9:
+            raise RuntimeError("task_cleanup_purged_runtime_receipt_unverified")
         return result
 
     def apply_compatibility(self):
@@ -512,20 +558,20 @@ class BaoTaRelease:
                 or not re.fullmatch(r"[a-z_]+", str(row["phase"]))
                 or not re.fullmatch(r"[a-f0-9]{40}", str(row["build_sha"]))
                 or not re.fullmatch(r"[a-f0-9]{64}", str(row["plan_sha"])) for row in rows) or
-                (not (getattr(self, "task_cleanup_rebase", False) or getattr(self, "task_cleanup_completed", False)) and
+                (task_cleanup_audit_continuation(self) is None and
                  rows[-1] != {"phase": "runtime_ready", "build_sha": self.previous, "plan_sha": self.plan})):
             raise RuntimeError("task_cleanup_baseline_runtime_not_ready")
         if getattr(self, "task_cleanup_journal_raw", raw) != raw:
             raise RuntimeError("task_cleanup_runtime_journal_changed")
-        if getattr(self, "task_cleanup_rebase", False) or getattr(self, "task_cleanup_completed", False):
-            expected = (getattr(self, "task_cleanup_completed_runtime_journal_sha", None) if getattr(self, "task_cleanup_completed", False)
+        if task_cleanup_audit_continuation(self) is not None:
+            expected = (getattr(self, "task_cleanup_completed_runtime_journal_sha", None) if task_cleanup_audit_continuation(self) in ("completed", "purged_runtime")
                         else getattr(self, "task_cleanup_rebase_options", {}).get("expectedRuntimeJournalSha256"))
             if not re.fullmatch(r"[a-f0-9]{64}", expected or "") or hashlib.sha256(raw).hexdigest() != expected:
                 raise RuntimeError("task_cleanup_rebase_runtime_journal_changed")
             final_row = (json.dumps(dict(phase="runtime_ready", build_sha=self.build_sha, plan_sha=self.plan)) + "\n").encode()
             if len(raw) + len(final_row) > 65536:
                 raise RuntimeError("task_cleanup_runtime_journal_capacity_exceeded")
-            path = ROOT / ("config/" + ("task-completed-" if getattr(self, "task_cleanup_completed", False) else "task-rebase-") + self.build_sha + "-runtime.jsonl")
+            path = ROOT / ("config/" + task_cleanup_runtime_audit_prefix(self) + self.build_sha + "-runtime.jsonl")
             if path.exists() or path.is_symlink():
                 raise RuntimeError("task_cleanup_rebase_runtime_log_exists")
             self.task_cleanup_journal_raw, self.task_cleanup_journal_step = raw, 0
@@ -541,7 +587,7 @@ class BaoTaRelease:
     def read_task_rebase_runtime_audit(self):
         import stat
         path = self.task_cleanup_rebase_runtime_path
-        if path != ROOT / ("config/" + ("task-completed-" if getattr(self, "task_cleanup_completed", False) else "task-rebase-") + self.build_sha + "-runtime.jsonl") or path.resolve(strict=True) != path:
+        if path != ROOT / ("config/" + task_cleanup_runtime_audit_prefix(self) + self.build_sha + "-runtime.jsonl") or path.resolve(strict=True) != path:
             raise RuntimeError("task_cleanup_rebase_runtime_path_invalid")
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as file:
@@ -597,7 +643,7 @@ class BaoTaRelease:
         self.phase = phase
 
     def journal_task_cleanup(self, phase):
-        if getattr(self, "task_cleanup_rebase", False) or getattr(self, "task_cleanup_completed", False):
+        if task_cleanup_audit_continuation(self) is not None:
             return self.journal_task_rebase_runtime(phase)
         phases = ("task_cleanup_prepared", "task_cleanup_database_verified", "runtime_ready")
         step = getattr(self, "task_cleanup_journal_step", -1)
@@ -776,6 +822,13 @@ try {
             fence()
         self.parts["install"]["install_fixed_runtime"](self.stage_path, self.build_sha, self.previous, database, proof)
 
+    def preflight_task_cleanup_install(self, changes):
+        boundary = getattr(self,"task_cleanup_boundary",None)
+        if boundary is None or boundary.identity is None: raise RuntimeError("task_cleanup_install_preflight_stopped_boundary_required")
+        options = {"live_owner":self.task_cleanup_live_owner} if getattr(self,"task_cleanup_purged_runtime",False) else {}
+        return self.parts["install"]["preflight_task_cleanup_node_install"](self.stage_path,self.build_sha,changes,
+            self.staged_manifest_sha,lambda:boundary.verify("after",boundary.identity),**options)
+
     def install_task_cleanup_node_only(self, database, changes, manifest_sha):
         # Never accept the legacy account session: it requires Python stopped.
         # The dedicated session must check the live boundary INLINE on its held
@@ -791,6 +844,7 @@ try {
         return self.parts["install"]["install_task_cleanup_node_only"](
             self.stage_path, self.build_sha, changes, manifest_sha,
             lambda: database.task_cleanup_fence(boundary.identity),
+            **({"live_owner": self.task_cleanup_live_owner} if getattr(self,"task_cleanup_purged_runtime",False) else {}),
         )
 
     def verify_task_cleanup_approval(self, pristine_schema, schema_sha, changes, release_sha, approval_sha, fixed=False):
@@ -821,6 +875,11 @@ try {
             if rebase or not re.fullmatch(r"[a-f0-9]{64}", getattr(self, "task_cleanup_completed_approval_sha", "")):
                 raise RuntimeError("task_cleanup_completed_approval_required")
             cli = ["--internal-check-completed-approval", self.build_sha, approval_sha, self.task_cleanup_completed_approval_sha]
+        purged_runtime = getattr(self,"task_cleanup_purged_runtime",False) is True and not fixed
+        if purged_runtime:
+            if rebase or completed or not re.fullmatch(r"[a-f0-9]{64}",getattr(self,"task_cleanup_purged_runtime_approval_sha","")):
+                raise RuntimeError("task_cleanup_purged_runtime_approval_required")
+            cli=["--internal-check-purged-runtime-approval",self.build_sha,approval_sha,self.task_cleanup_purged_runtime_approval_sha]
         modules = backend / "node_modules"
         linked = False
         try:
@@ -848,6 +907,8 @@ try {
         self.task_cleanup_approved_operation = {"approval_sha": approval_sha,
             "moduleChangesSha256": binding["moduleChangesSha256"], "releaseBeforeSha256": release_sha,
             "expectedSchemaSha256": schema_sha}
+        if purged_runtime:
+            self.task_cleanup_approved_operation["purgedRuntimeApprovalSha256"] = self.task_cleanup_purged_runtime_approval_sha
         if completed:
             self.task_cleanup_approved_operation["completedApprovalSha256"] = self.task_cleanup_completed_approval_sha
         if rebase:
@@ -887,6 +948,10 @@ try {
             if rebase or approved.get("completedApprovalSha256") != getattr(self, "task_cleanup_completed_approval_sha", None):
                 raise RuntimeError("task_cleanup_completed_precheck_required")
             cli = ["--internal-approved-completed-stdio", self.build_sha, approval_sha, approved["completedApprovalSha256"]]
+        if approval_sha is not None and getattr(self,"task_cleanup_purged_runtime",False) is True:
+            if rebase or approved.get("purgedRuntimeApprovalSha256") != getattr(self,"task_cleanup_purged_runtime_approval_sha",None):
+                raise RuntimeError("task_cleanup_purged_runtime_precheck_required")
+            cli=["--internal-approved-purged-runtime-stdio",self.build_sha,approval_sha,approved["purgedRuntimeApprovalSha256"]]
         modules = backend / "node_modules"
         if modules.exists() or modules.is_symlink():
             raise RuntimeError("task_cleanup_session_dependency_collision")
@@ -956,6 +1021,7 @@ try {
         self.task_cleanup_node_identity = self.parts["install"]["complete_task_cleanup_node_identity"](
             self.stage_path, self.build_sha, self.staged_manifest_sha, original_release_sha,
             lambda: database.task_cleanup_fence(boundary.identity),
+            **({"live_owner": self.task_cleanup_live_owner} if getattr(self,"task_cleanup_purged_runtime",False) else {}),
         )
         return self.task_cleanup_node_identity
 
@@ -965,7 +1031,7 @@ try {
                 getattr(self, "task_cleanup_database_released", False) is not True or
                 self.parts["install"]["sha256_file"](ROOT / "config/release.env") != identity.get("release_sha256") or
                 self.parts["install"]["task_cleanup_node_inventory"](self.stage_path, self.build_sha,
-                    self.staged_manifest_sha) != identity.get("backend_inventory_sha256")):
+                    self.staged_manifest_sha, **({"live_owner":self.task_cleanup_live_owner} if getattr(self,"task_cleanup_purged_runtime",False) else {})) != identity.get("backend_inventory_sha256")):
             raise RuntimeError("task_cleanup_activation_identity_unverified")
         result = self._panel("activate_node_only")
         if result.get("account_routes_verified") is not True:

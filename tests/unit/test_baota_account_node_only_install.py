@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 
 SCRIPTS = pathlib.Path(__file__).parents[2] / "scripts"
-INSTALL = runpy.run_path(str(SCRIPTS / "baota-account-runtime-install.py"))
+INSTALL = runpy.run_path(os.environ.get("SCOUTOPS_NODE_INSTALL_SOURCE") or str(SCRIPTS / "baota-account-runtime-install.py"))
 COORD = runpy.run_path(str(SCRIPTS / "baota-account-release-coordinator.py"))
 install = INSTALL["install_task_cleanup_node_only"]
 sha = lambda b: hashlib.sha256(b).hexdigest()
@@ -41,9 +41,39 @@ class NodeOnlyInstallTest(unittest.TestCase):
         # operations are real. Linux naturally has chmod700; Windows does not.
         mode = install.__globals__["stat"].S_IMODE
         def adjusted_mode(value):
-            return 0o700 if os.name == "nt" and value == stage.stat().st_mode else mode(value)
+            if os.name == "nt": return 0o700 if INSTALL["stat"].S_ISDIR(value) else 0o644
+            return mode(value)
         with patch.dict(install.__globals__, ROOT=root, check_mounts=lambda _: None), patch.object(os, "geteuid", return_value=0, create=True), patch.object(install.__globals__["stat"], "S_IMODE", side_effect=adjusted_mode):
             return install(stage, BUILD, changes, manifest, fence)
+
+    def test_readonly_preflight_pins_native_www_only_and_never_changes_bytes(self):
+        import sys
+        for fault in (None, "wrong_uid", "private_owner", "writable_parent", "foreign_unchanged_directory"):
+            with tempfile.TemporaryDirectory(prefix="scoutops-owner-preflight-") as temporary:
+                root=pathlib.Path(temporary).resolve();stage,changes,manifest=self.fixture(root)
+                (root/"backend/unchanged").mkdir()
+                method=INSTALL["preflight_task_cleanup_node_install"];real=INSTALL["canonical_directory"]
+                def metadata(path):
+                    st=real(path)
+                    uid=1001 if path==root/"backend" or (fault=="private_owner" and path==root/"config") else 0
+                    if fault=="foreign_unchanged_directory" and path==root/"backend/unchanged":uid=666
+                    return types.SimpleNamespace(st_dev=st.st_dev,st_uid=uid,st_gid=1001 if uid else 0,st_mode=0o40777 if fault=="writable_parent" and path==root/"backend" else 0o40700)
+                owner=dict(user="www",uid=666 if fault=="wrong_uid" else 1001,gid=1001)
+                fakepwd=types.SimpleNamespace(getpwnam=lambda name:types.SimpleNamespace(pw_name=name,pw_uid=1001,pw_gid=1001))
+                fakegrp=types.SimpleNamespace(getgrnam=lambda name:types.SimpleNamespace(gr_name=name,gr_gid=1001))
+                with patch.dict(method.__globals__,ROOT=root,canonical_directory=metadata,check_mounts=lambda _:None), patch.object(os,"geteuid",return_value=0,create=True), patch.dict(sys.modules,pwd=fakepwd,grp=fakegrp):
+                    with self.assertRaisesRegex(RuntimeError,"directory_untrusted"):
+                        method(stage,BUILD,changes,manifest,lambda:None)
+                    if fault:
+                        with self.assertRaises(RuntimeError):method(stage,BUILD,changes,manifest,lambda:None,owner)
+                    else:
+                        mode=INSTALL["stat"].S_IMODE
+                        with patch.object(INSTALL["stat"],"S_IMODE",side_effect=lambda value:(0o700 if INSTALL["stat"].S_ISDIR(value) else 0o644) if os.name=="nt" else mode(value)):
+                            result=method(stage,BUILD,changes,manifest,lambda:None,owner)
+                        self.assertEqual(result,{"status":"node_install_preflight_verified","files":1,"writes":0})
+                self.assertEqual((root/"backend"/REL).read_bytes(),b"old\n")
+                self.assertEqual((stage/"backend"/REL).read_bytes(),b"new\n")
+                self.assertFalse((root/"config"/("task-node-install-"+BUILD+".jsonl")).exists())
 
     def test_real_overlay_and_new_module_preserve_other_surfaces(self):
         for new in (False, True):
@@ -150,5 +180,25 @@ class NodeOnlyInstallTest(unittest.TestCase):
             self.assertNotIn('"phase": "installed"', journal)
 
 
+def observe_owner():
+    import sys, inspect
+    fixture=NodeOnlyInstallTest()
+    with tempfile.TemporaryDirectory(prefix="scoutops-owner-observe-") as temporary:
+        root=pathlib.Path(temporary).resolve();stage,changes,manifest=fixture.fixture(root)
+        real=INSTALL["canonical_directory"];mode=INSTALL["stat"].S_IMODE
+        def metadata(path):
+            info=real(path);live=path==root/"backend" or root/"backend" in path.parents
+            return types.SimpleNamespace(st_dev=info.st_dev,st_uid=1001 if live else 0,st_gid=1001 if live else 0,st_mode=0o40700)
+        fakepwd=types.SimpleNamespace(getpwnam=lambda name:types.SimpleNamespace(pw_name=name,pw_uid=1001,pw_gid=1001))
+        fakegrp=types.SimpleNamespace(getgrnam=lambda name:types.SimpleNamespace(gr_name=name,gr_gid=1001))
+        with patch.dict(install.__globals__,ROOT=root,canonical_directory=metadata,check_mounts=lambda _:None),patch.object(os,"geteuid",return_value=0,create=True),patch.dict(sys.modules,pwd=fakepwd,grp=fakegrp),patch.object(INSTALL["stat"],"S_IMODE",side_effect=lambda value:(0o700 if INSTALL["stat"].S_ISDIR(value) else 0o644) if os.name=="nt" else mode(value)):
+            options={"live_owner":dict(user="www",uid=1001,gid=1001)} if "live_owner" in inspect.signature(install).parameters else {}
+            try:result=install(stage,BUILD,changes,manifest,lambda:None,**options)["status"]
+            except RuntimeError as error:result=str(error)
+        observed=dict(scope="local_pinned_owner_install_model",result=result,live_bytes=(root/"backend"/REL).read_text().strip(),can_publish=False)
+    print(json.dumps(observed))
+
 if __name__ == "__main__":
-    unittest.main()
+    import sys
+    if "--observe-owner" in sys.argv: observe_owner()
+    else: unittest.main()

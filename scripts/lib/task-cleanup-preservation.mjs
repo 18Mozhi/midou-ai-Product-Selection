@@ -124,6 +124,49 @@ export async function captureTaskCompatibilityPreservation(db, options = {}) {
   return capturePreservation(db, options, options.stage);
 }
 
+// Read-only reconstruction of ORIGINAL retained fields after an acknowledged purge.
+// Historical link bytes stand in for deliberately detached active FKs; execution
+// tables are still captured as actually empty, never fabricated or restored.
+export async function capturePurgedTaskOriginalPreservation(db, options = {}) {
+  return capturePreservation(db, options, "after_purge");
+}
+
+export function comparePurgedTaskOriginalPreservation(before, after) {
+  if (before?.compatibility_phase !== "before" || after?.compatibility_phase !== "after_purge")
+    throw Error("cleanup_purged_original_phase_invalid");
+  // Reuse strict complete-snapshot shape validation, without claiming that removed
+  // execution rows survived. Self-validation does not compare historical rows.
+  compareTaskCompatibilityPreservation(before, { ...before, compatibility_phase: "after" });
+  compareTaskCompatibilityPreservation(
+    { ...after, compatibility_phase: "before" },
+    { ...after, compatibility_phase: "after" },
+  );
+  if (
+    taskExecutionTables.some(
+      (table) => after.execution_rows[table] !== 0 || after.tables[table].rows !== 0,
+    )
+  )
+    throw Error("cleanup_purged_original_execution_rows_remain");
+  const retained = (snapshot) => ({
+    identity_sha256: snapshot.identity_sha256,
+    all_tables: snapshot.all_tables,
+    tables: Object.fromEntries(
+      Object.entries(snapshot.tables).filter(([name]) => !taskExecutionTables.includes(name)),
+    ),
+    files: snapshot.files,
+  });
+  if (json(retained(before)) !== json(retained(after)))
+    throw Error("cleanup_purged_original_mismatch");
+  return {
+    status: "matched",
+    scope: "original_retained_fields_reconstructed_from_historical_links",
+    execution_tables_empty: taskExecutionTables.length,
+    tables: Object.keys(retained(after).tables).length,
+    verified_files: after.files.verified,
+    can_purge: false,
+  };
+}
+
 // The only adopted prefix supported by the separately approved rebase engine.
 // No caller-provided column allowlist; the normal before/after paths stay strict.
 export async function captureTaskRebasePreservation(db, options = {}) {
@@ -223,7 +266,7 @@ async function capturePreservation(
         added.some(
           (name) =>
             installed.some((c) => c.Field === name) !==
-            (compatibilityStage === "after" ||
+            (["after", "after_purge"].includes(compatibilityStage) ||
               (compatibilityStage === "rebase_before" &&
                 table === "automatic_source_schedules" &&
                 name === "historical_last_task_id")),
@@ -232,7 +275,7 @@ async function capturePreservation(
         throw Error("compatibility_preservation_column_stage_invalid:" + table);
       const links = retainedTaskLinks.filter((x) => x[0] === table);
       if (
-        compatibilityStage === "after" &&
+        ["after", "after_purge"].includes(compatibilityStage) &&
         links.some(([, name]) => installed.find((c) => c.Field === name)?.Null !== "YES")
       )
         throw Error("compatibility_preservation_nullable_shape_invalid:" + table);
@@ -282,9 +325,11 @@ async function capturePreservation(
         )
           throw Error("cleanup_preservation_backfill_required:" + table);
         const [[row]] = await db.query(
-          compatibilityStage === "rebase_before"
-            ? `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (CAST(${quote(field)} AS BINARY) <=> CAST(${quote(historical)} AS BINARY))`
-            : `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${compatibilityStage ? quote(field) : `COALESCE(${quote(field)},${quote(historical)})`} <=> ${quote(historical)})`,
+          compatibilityStage === "after_purge"
+            ? `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE ${quote(field)} IS NOT NULL`
+            : compatibilityStage === "rebase_before"
+              ? `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (CAST(${quote(field)} AS BINARY) <=> CAST(${quote(historical)} AS BINARY))`
+              : `SELECT COUNT(*) mismatches FROM ${quote(table)} WHERE NOT (${compatibilityStage ? quote(field) : `COALESCE(${quote(field)},${quote(historical)})`} <=> ${quote(historical)})`,
         );
         if (Number(row?.mismatches) !== 0)
           throw Error("cleanup_preservation_history_conflict:" + table);
@@ -294,7 +339,8 @@ async function capturePreservation(
         .sort()
         .map((field) => {
           const value =
-            !compatibilityStage && links.some((x) => x[1] === field)
+            (!compatibilityStage || compatibilityStage === "after_purge") &&
+            links.some((x) => x[1] === field)
               ? `COALESCE(t.${quote(field)},t.${quote("historical_" + field)})`
               : `t.${quote(field)}`;
           return `HEX(CAST(${value} AS BINARY))`;

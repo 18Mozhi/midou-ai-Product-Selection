@@ -29,6 +29,7 @@ class Steps:
         self.event("lock")
         try: yield self
         finally: self.event("unlock")
+    def preflight_task_cleanup_install(self,changes): self.event("install_preflight")
     def verify_pristine(self): self.event("pristine")
     def apply_compatibility(self): self.event("compatibility")
     def verify_retained(self): self.event("retained")
@@ -46,7 +47,7 @@ class TaskCleanupReleaseTest(unittest.TestCase):
 
     def test_full_real_coordinator_order_never_uses_legacy_installer_or_python(self):
         steps = Steps(); result = self.run_steps(steps)
-        self.assertEqual(steps.events, ["approval_precheck", "baseline_journal", "task_cleanup_prepared", "pause", "quiesce_node_only", "lock", "pristine",
+        self.assertEqual(steps.events, ["approval_precheck", "baseline_journal", "task_cleanup_prepared", "pause", "quiesce_node_only", "install_preflight", "lock", "pristine",
             "compatibility", "retained", "purge", "install_intent", "install", "identity", "retained", "unlock",
             "task_cleanup_database_verified", "approval_fixed", "activate_own_resume", "runtime_ready"])
         self.assertTrue(result["task_cleanup_complete"])

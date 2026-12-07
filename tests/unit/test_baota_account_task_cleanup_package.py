@@ -25,7 +25,7 @@ IDENTITY = dict(local_sha=BUILD, remote_sha=BUILD, remote_branch="main", reposit
 NAMES = ["apps/backend/dist/server.js", "apps/worker/dist/index.js", "package-lock.json",
     "scripts/collection-claim-maintenance.mjs", "scripts/serve-task-cleanup-node-only.mjs",
     "scripts/task-cleanup-node-only-probe.mjs", "scripts/lib/task-cleanup-approved-policy.mjs",
-    "scripts/lib/task-rebase-approved-session.mjs", "scripts/lib/task-completed-compatibility.mjs", "scripts/lib/task-completed-approved-session.mjs", "scripts/lib/task-complete-definitions.mjs",
+    "scripts/lib/task-rebase-approved-session.mjs", "scripts/lib/task-completed-compatibility.mjs", "scripts/lib/task-completed-approved-session.mjs", "scripts/lib/task-purged-runtime-approved-session.mjs", "scripts/lib/task-complete-definitions.mjs",
     "scripts/lib/task-definition-projection.mjs", "scripts/lib/task-compatibility-runner.mjs", "scripts/lib/task-dba-trigger-coordinator.mjs",
     "scripts/lib/task-dba-credential-connector.mjs",
     "scripts/lib/task-dba-identity.mjs", "scripts/lib/task-dba-capability-preflight.mjs",

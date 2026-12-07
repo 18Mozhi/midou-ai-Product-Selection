@@ -43,6 +43,8 @@ const {
   compareTaskCompatibilityPreservation: compareCompatibility,
   taskCompatibilityAddedColumns: addedColumns,
   withTaskCleanupPreservationTransaction: preservingTransaction,
+  capturePurgedTaskOriginalPreservation: capturePurgedOriginal,
+  comparePurgedTaskOriginalPreservation: comparePurgedOriginal,
 } = await import(
   "data:text/javascript;base64," +
     Buffer.from(code + "\n//# sourceURL=scoutops-cleanup-preservation-fixture.mjs\n").toString(
@@ -951,4 +953,36 @@ for (const [name, sql] of [
       );
       assert.equal(x.deletes(), deletes);
     }),
+  );
+
+for (const fault of [null, "historical ID", "retained bytes", "file bytes", "execution returned"])
+  test(
+    "post-purge original-field reconstruction " +
+      (fault ?? "matches without inventing execution rows"),
+    async () =>
+      fixture(async (f) => {
+        beforeCompatibility(f);
+        const before = await captureCompatibility(f.db, { ...f.options, stage: "before" });
+        installCompatibility(f);
+        f.removeTasks();
+        for (const [table, field] of retainedTaskLinks)
+          f.sql.exec(`UPDATE ${table} SET ${field}=NULL`);
+        if (fault === "historical ID")
+          f.sql.exec("UPDATE raw_evidence SET historical_collection_task_id='wrong'");
+        if (fault === "retained bytes") f.sql.exec("UPDATE business_audit SET message='changed'");
+        if (fault === "execution returned")
+          f.sql.exec("INSERT INTO collection_tasks(id) VALUES('unexpected')");
+        const after = await capturePurgedOriginal(f.db, f.options);
+        if (fault === "file bytes") after.files.sha256 = "0".repeat(64);
+        if (fault)
+          assert.throws(() => comparePurgedOriginal(before, after), /cleanup_purged_original_/);
+        else {
+          const proof = comparePurgedOriginal(before, after);
+          assert.equal(proof.execution_tables_empty, 9);
+          assert.equal(proof.can_purge, false);
+          assert.equal(after.tables.collection_tasks.rows, 0);
+          assert.equal(before.tables.collection_tasks.rows, 1);
+          assert.equal(proof.verified_files, 1);
+        }
+      }),
   );

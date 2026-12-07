@@ -128,6 +128,53 @@ async function* commands(...actions) {
 const serve = (f, stream, policy) =>
   serveTaskCleanupSession(f.db, stream, (x) => f.sent.push(x), f.options, policy);
 
+if (process.argv.includes("--observe-purged-runtime")) {
+  const available =
+    taskCleanupInternalMode([
+      "node",
+      "entry",
+      "--internal-approved-purged-runtime-stdio",
+      "build",
+      "cleanup",
+      "runtime",
+    ]) === "purgedRuntime";
+  const f = fixture();
+  f.db.purged = true;
+  if (available)
+    await serve(
+      f,
+      commands("verify_purged_runtime", "begin_install", "verify_retained", "release"),
+      {
+        applyCompatibility: false,
+        purgeHistory: false,
+        runtimeInstall: true,
+        audit: async () => {},
+        attachPurgedRuntimeVerifier: async () => ({
+          checkAuthorization: async () => {},
+          checkDefinitions: async () => {},
+          verify: async () => ({
+            status: "purged_runtime_state_verified",
+            executed_statements: 0,
+            executed_dml: 0,
+            execution_tables_empty: 9,
+            can_delete: false,
+            snapshot: { digest: f.db.digest, remaining: 0 },
+          }),
+        }),
+      },
+    );
+  console.log(
+    JSON.stringify({
+      scope: "local_purged_runtime_session_model",
+      available,
+      actions: f.db.actions,
+      ddl: f.db.queries.filter((q) => /^(ALTER|CREATE|DROP)/.test(q.sql)).length,
+      dml: f.db.queries.filter((q) => /^(DELETE|UPDATE|INSERT)/.test(q.sql)).length,
+      can_publish: false,
+    }),
+  );
+  process.exit(0);
+}
 if (process.argv.includes("--observe-completed")) {
   const available =
     taskCleanupInternalMode([
@@ -704,4 +751,56 @@ test("completed CLI selected by exact arity only, and never grants legacy rebase
     ]),
     null,
   );
+});
+
+test("explicit acknowledged-purge runtime path cannot execute compatibility or delete", async () => {
+  const f = fixture();
+  f.db.failOwnership = true;
+  f.db.purged = true;
+  const policy = {
+    applyCompatibility: false,
+    purgeHistory: false,
+    runtimeInstall: true,
+    audit: async () => {},
+    attachPurgedRuntimeVerifier: async () => ({
+      checkAuthorization: async () => {},
+      checkDefinitions: async () => {},
+      verify: async () => ({
+        status: "purged_runtime_state_verified",
+        executed_statements: 0,
+        executed_dml: 0,
+        execution_tables_empty: 9,
+        can_delete: false,
+        snapshot: { digest: f.db.digest, remaining: 0 },
+      }),
+    }),
+  };
+  await serve(
+    f,
+    commands(
+      "verify_purged_runtime",
+      "begin_install",
+      "assert_fence",
+      "verify_retained",
+      "release",
+    ),
+    policy,
+  );
+  assert.deepEqual(f.db.actions, ["verify_after_purge"]);
+  assert.equal(f.db.ownershipChecks, undefined); // Original retained-byte proof replaces a checker whose task parents were intentionally deleted.
+  assert.equal(f.sent[1].executed_dml, 0);
+  assert.equal(f.sent.at(-1).status, "released");
+  for (const action of [
+    "verify_pristine",
+    "apply_compatibility",
+    "rebase_compatibility",
+    "verify_retained",
+    "purge",
+    "begin_install",
+  ]) {
+    const other = fixture();
+    other.db.purged = true;
+    await assert.rejects(serve(other, commands(action), policy));
+    assert.deepEqual(other.db.actions, []);
+  }
 });

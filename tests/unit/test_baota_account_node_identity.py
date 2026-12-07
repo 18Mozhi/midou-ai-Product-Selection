@@ -44,7 +44,7 @@ class NodeIdentityTest(unittest.TestCase):
             (stage / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
             mode = INSTALL["stat"].S_IMODE
             def adjusted_mode(value):
-                return 0o700 if os.name == "nt" and INSTALL["stat"].S_ISDIR(value) else mode(value)
+                return (0o700 if INSTALL["stat"].S_ISDIR(value) else 0o644) if os.name == "nt" else mode(value)
             with patch.dict(complete.__globals__, ROOT=root), patch.object(os, "geteuid", return_value=0, create=True), patch.object(os, "chown", create=True), patch.object(INSTALL["stat"], "S_IMODE", side_effect=adjusted_mode):
                 action(types.SimpleNamespace(root=root, stage=stage, release=release, raw=raw,
                     manifest=manifest, digest=sha((stage / "manifest.json").read_bytes())))
@@ -109,11 +109,12 @@ class NodeIdentityTest(unittest.TestCase):
                 try: yield self
                 finally: events.append("unlock")
             def verify_retained(self): events.append("retained")
+            def preflight_task_cleanup_install(self,*args): events.append("install_preflight")
             def install_task_cleanup_node_only(self, *args): events.append("install"); return {"status": "installed"}
             def complete_task_cleanup_node_identity(self, *args): events.append("identity"); return {"release_sha256": "d" * 64}
             def activate_task_cleanup_node_only(self): events.append("activate-own-resume")
         result = COORD["coordinate_task_cleanup_node_runtime"](Steps(), {}, "e" * 64, {}, "f" * 64)
-        self.assertEqual(events, ["pause", "quiesce_node_only", "lock", "retained", "install", "identity", "retained", "unlock", "activate-own-resume"])
+        self.assertEqual(events, ["pause", "quiesce_node_only", "install_preflight", "lock", "retained", "install", "identity", "retained", "unlock", "activate-own-resume"])
         self.assertFalse(result["task_cleanup_complete"])
 
     def test_real_coordinator_completion_and_activation_require_released_session(self):

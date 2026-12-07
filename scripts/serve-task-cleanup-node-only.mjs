@@ -38,6 +38,11 @@ import {
   verifyCompletedTaskAuthorization,
 } from "./lib/task-completed-approved-session.mjs";
 
+import {
+  createApprovedPurgedRuntimeVerifier,
+  verifyPurgedRuntimeAuthorization,
+} from "./lib/task-purged-runtime-approved-session.mjs";
+
 export function taskCleanupInternalMode(argv) {
   if (argv.length === 3 && argv[2] === "--internal-verify-stdio") return "verify";
   if (argv.length === 5 && argv[2] === "--internal-check-approval") return "check";
@@ -50,6 +55,10 @@ export function taskCleanupInternalMode(argv) {
   if (argv.length === 6 && argv[2] === "--internal-check-completed-approval")
     return "completedCheck";
   if (argv.length === 6 && argv[2] === "--internal-approved-completed-stdio") return "completed";
+  if (argv.length === 6 && argv[2] === "--internal-check-purged-runtime-approval")
+    return "purgedRuntimeCheck";
+  if (argv.length === 6 && argv[2] === "--internal-approved-purged-runtime-stdio")
+    return "purgedRuntime";
   return null;
 }
 export function taskRebaseSessionOptions(binding, build, approvalSha256) {
@@ -195,8 +204,21 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
     attachCompleted !== null && (allowApply || !allowPurge || rebase !== null),
     "completed_scope_required",
   );
+  const attachPurgedRuntime =
+    typeof policy.attachPurgedRuntimeVerifier === "function"
+      ? policy.attachPurgedRuntimeVerifier.bind(policy)
+      : null;
+  const runtimeOnly = attachPurgedRuntime !== null && policy.runtimeInstall === true;
+  reject(
+    attachPurgedRuntime !== null &&
+      (!runtimeOnly || allowApply || allowPurge || rebase !== null || attachCompleted !== null),
+    "purged_runtime_scope_required",
+  );
   reject(rebase !== null && (!allowApply || !allowPurge), "rebase_cleanup_scope_required");
-  reject((allowApply || allowPurge) && typeof policy.audit !== "function", "audit_required");
+  reject(
+    (allowApply || allowPurge || runtimeOnly) && typeof policy.audit !== "function",
+    "audit_required",
+  );
   const compiled = await compileAccountRetirementProduction(binding.accountPlanSha);
   await assertAccountProductionTarget(db);
   const [[lease]] = await db.query("SELECT GET_LOCK(?,0) acquired", [LOCK]);
@@ -235,6 +257,7 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
   let failure = null;
   try {
     const completed = attachCompleted === null ? null : await attachCompleted(fence);
+    const purgedRuntime = attachPurgedRuntime === null ? null : await attachPurgedRuntime(fence);
     reject(
       completed !== null &&
         (typeof completed?.verify !== "function" ||
@@ -243,20 +266,55 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
     );
     if (completed !== null && typeof completed.checkAuthorization === "function")
       completedAuthorization = completed.checkAuthorization;
+    if (purgedRuntime !== null) {
+      reject(
+        typeof purgedRuntime.verify !== "function" ||
+          typeof purgedRuntime.checkDefinitions !== "function" ||
+          typeof purgedRuntime.checkAuthorization !== "function",
+        "purged_runtime_verifier_required",
+      );
+      completedAuthorization = purgedRuntime.checkAuthorization;
+    }
     await fence();
-    const [[cutover]] = await db.query(
-      "SELECT source_run_id FROM account_ownership_cutover WHERE slot='current' AND contract_version=25",
-    );
-    const ownership = await verifyAccountRuntimeOwnership(db, cutover?.source_run_id, {
-      assertWritersStopped: fence,
-    });
-    reject(ownership.status !== "runtime_ownership_verified", "runtime_ownership_unverified");
-    await fence();
+    if (purgedRuntime === null) {
+      const [[cutover]] = await db.query(
+        "SELECT source_run_id FROM account_ownership_cutover WHERE slot='current' AND contract_version=25",
+      );
+      const ownership = await verifyAccountRuntimeOwnership(db, cutover?.source_run_id, {
+        assertWritersStopped: fence,
+      });
+      reject(ownership.status !== "runtime_ownership_verified", "runtime_ownership_unverified");
+      await fence();
+    }
     await send({ status: "fenced" });
     for await (const cmd of commands) {
       reject(!cmd || !same(Object.keys(cmd), ["action"]), "command_invalid");
       await fence();
-      if (
+      if (cmd.action === "verify_purged_runtime" && phase === "opened" && purgedRuntime !== null) {
+        await policy.audit({ phase: "purged_runtime_intent", schema_sha256: plan.schema_sha256 });
+        const result = await purgedRuntime.verify(db);
+        reject(
+          result?.status !== "purged_runtime_state_verified" ||
+            result.executed_statements !== 0 ||
+            result.executed_dml !== 0 ||
+            result.execution_tables_empty !== 9 ||
+            result.can_delete !== false ||
+            !result.snapshot,
+          "purged_runtime_unverified",
+        );
+        verifyTaskCleanupResult(result.snapshot, result.snapshot);
+        snapshot = result.snapshot;
+        purged = true;
+        phase = "purged";
+        finalVerified = false;
+        await policy.audit({ phase: "purged_runtime_verified", schema_sha256: plan.schema_sha256 });
+        await send({
+          status: "purged_runtime_verified",
+          executed_statements: 0,
+          executed_dml: 0,
+          execution_tables_empty: 9,
+        });
+      } else if (
         cmd.action === "verify_completed_compatibility" &&
         phase === "opened" &&
         completed !== null
@@ -307,7 +365,8 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
         cmd.action === "verify_pristine" &&
         phase === "opened" &&
         rebase === null &&
-        completed === null
+        completed === null &&
+        purgedRuntime === null
       ) {
         const result = await runTaskCompatibility(db, common);
         reject(result.status !== "verified_pristine_only", "pristine_unverified");
@@ -335,8 +394,12 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
           phase,
         )
       ) {
-        reject(completed !== null && phase === "opened", "completed_receipt_required");
+        reject(
+          (completed !== null || purgedRuntime !== null) && phase === "opened",
+          "completed_receipt_required",
+        );
         if (completed !== null) await completed.checkDefinitions(db);
+        if (purgedRuntime !== null) await purgedRuntime.checkDefinitions(db);
         const result = await runCollectionTaskHistoryPurge(db, {
           ...common,
           mode: purged ? "verify_after_purge" : "verify",
@@ -358,6 +421,7 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
         mutated = true;
         finalVerified = false;
         if (completed !== null) await completed.checkDefinitions(db);
+        if (purgedRuntime !== null) await purgedRuntime.checkDefinitions(db);
         const result = await runCollectionTaskHistoryPurge(db, { ...common, mode: "purge" });
         reject(
           result?.verification?.status !== "matched" ||
@@ -373,11 +437,12 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
         cmd.action === "begin_install" &&
         phase === "purged" &&
         !installIntent &&
-        (allowApply || completed !== null) &&
-        allowPurge
+        (allowApply || completed !== null || runtimeOnly) &&
+        (allowPurge || runtimeOnly)
       ) {
         await policy.audit({ phase: "node_install_intent", schema_sha256: plan.schema_sha256 });
         installIntent = true;
+        if (runtimeOnly) mutated = true;
         finalVerified = false;
         phase = "installing";
         await send({ status: "install_intent_recorded" });
@@ -396,7 +461,8 @@ export async function serveTaskCleanupSession(db, commands, send, options, polic
       } else if (cmd.action === "release" && (!mutated || finalVerified)) {
         reject(snapshot !== null && !finalVerified, "final_readback_required");
         reject(
-          (allowApply || allowPurge) && (!purged || !installIntent || !finalVerified),
+          (allowApply || allowPurge || runtimeOnly) &&
+            (!purged || !installIntent || !finalVerified),
           "operation_incomplete",
         );
         if (mutated)
@@ -459,13 +525,22 @@ async function main() {
       rebaseExecution.dbaApprovalSha256 = process.argv[6];
     }
     const isCompleted = mode === "completed" || mode === "completedCheck";
+    const isPurgedRuntime = mode === "purgedRuntime" || mode === "purgedRuntimeCheck";
     if (
       mode === "check" ||
       mode === "rebaseCheck" ||
       mode === "dbaRebaseCheck" ||
-      mode === "completedCheck"
+      mode === "completedCheck" ||
+      mode === "purgedRuntimeCheck"
     ) {
       await verifyTaskCleanupAuthorization(process.argv[3], process.argv[4], baseBinding);
+      if (isPurgedRuntime)
+        await verifyPurgedRuntimeAuthorization(
+          process.argv[3],
+          process.argv[5],
+          boundaryBinding,
+          process.argv[4],
+        );
       if (isCompleted)
         await verifyCompletedTaskAuthorization(
           process.argv[3],
@@ -480,13 +555,32 @@ async function main() {
       );
       return;
     }
-    if (mode === "mutate" || mode === "rebase" || mode === "dbaRebase" || mode === "completed") {
+    if (
+      mode === "mutate" ||
+      mode === "rebase" ||
+      mode === "dbaRebase" ||
+      mode === "completed" ||
+      mode === "purgedRuntime"
+    ) {
       policy = await createApprovedTaskCleanupPolicy(
         process.argv[3],
         process.argv[4],
         baseBinding,
-        isCompleted ? { compatibilityMode: "completed" } : undefined,
+        isPurgedRuntime
+          ? { compatibilityMode: "purged_runtime" }
+          : isCompleted
+            ? { compatibilityMode: "completed" }
+            : undefined,
       );
+      if (isPurgedRuntime) {
+        const factory = await createApprovedPurgedRuntimeVerifier(
+          process.argv[3],
+          process.argv[5],
+          boundaryBinding,
+          process.argv[4],
+        );
+        policy.attachPurgedRuntimeVerifier = factory.attach;
+      }
       if (isCompleted) {
         const factory = await createApprovedCompletedTaskVerifier(
           process.argv[3],
@@ -555,7 +649,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } catch (error) {
     const reason = String(error?.message ?? "");
     process.stderr.write(
-      (/^(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|task_completed_|cleanup_)[a-z0-9_]+$/.test(
+      (/^(?:task_cleanup_session_|task_cleanup_approval_|task_compatibility_|task_purge_|task_rebase_|task_definition_|task_completed_|task_purged_runtime_|cleanup_)[a-z0-9_]+$/.test(
         reason,
       )
         ? reason

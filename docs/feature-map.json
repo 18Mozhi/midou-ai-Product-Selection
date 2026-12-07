@@ -10958,5 +10958,29 @@
       "docs/task-completed-postcheck-continuation.md"
     ],
     "contract": "Explicit CLI before bodies; same actual reserved PID; exact185 immutable receipts and91 verified original SQL digests; execute0 DDL; original interrupted/unknown journals preserved; dedicated identity stays locked USAGE; fresh four stopped-boundary samples and original before/full after preservation; failed gate forbids purge. Post-purge checks require nine empty tables, detached active links, original mandatory historical IDs, exact schema and full retained row/file fingerprints. No Python/1688/concurrency/security changes or backups."
+  },
+  "taskPurgedRuntimeOwnerResume20261207": {
+    "scope": "acknowledged purge;runtime-only;zero DDL/DML/deletion",
+    "files": [
+      "scripts/baota-account-runtime-install.py",
+      "scripts/baota-account-release-coordinator.py",
+      "scripts/baota-task-purged-runtime-reserved.py",
+      "scripts/deploy-account-baota.py",
+      "scripts/serve-task-cleanup-node-only.mjs",
+      "scripts/lib/task-purged-runtime-approved-session.mjs",
+      "scripts/lib/task-cleanup-approved-policy.mjs",
+      "scripts/lib/task-cleanup-preservation.mjs"
+    ],
+    "tests": [
+      "tests/unit/test_baota_account_node_only_install.py",
+      "tests/unit/test_baota_task_purged_runtime.py",
+      "tests/unit/task-purged-runtime-approved-session.test.mjs",
+      "tests/unit/task-cleanup-preservation.test.mjs",
+      "tests/unit/task-cleanup-node-only-session.test.mjs"
+    ],
+    "docs": [
+      "docs/task-purged-runtime-resume.md"
+    ],
+    "contract": "Exact existing native www UID/GID,not arbitrary owner bypass;root/config/private stage remain root-strict;preserve owners/modes. Read-only install preflight before irreversible DB action. New same-PID runtime-only authority adopts exact prior committed purge audit;no DDL,DML,purge capability. Actual nine empty tables,all224raw definitions,215 original retained table fields reconstructed read-only via historical IDs,all evidence files,full current retained baseline/readback. Original unknown/intent logs untouched;only Node activation after gates;frontend/six goals separate."
   }
 }

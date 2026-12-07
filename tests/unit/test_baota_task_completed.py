@@ -15,10 +15,10 @@ class Tests(unittest.TestCase):
     def test_actual_coordinator_never_replays_or_regrants(self):
         s=Steps();result=self.run_steps(s)
         self.assertEqual(result['migration_statements_run'],0)
-        self.assertEqual(s.events,['approval_precheck','adopt_four_stopped','baseline_journal','task_cleanup_prepared','lock','completed_postcheck','retained','purge','install_intent','install','identity','retained','unlock','task_cleanup_database_verified','approval_fixed','activate_own_resume','runtime_ready'])
+        self.assertEqual(s.events,['approval_precheck','adopt_four_stopped','install_preflight','baseline_journal','task_cleanup_prepared','lock','completed_postcheck','retained','purge','install_intent','install','identity','retained','unlock','task_cleanup_database_verified','approval_fixed','activate_own_resume','runtime_ready'])
         self.assertFalse(result['collection_management_complete'])
     def test_failed_postchecks_never_delete_or_activate(self):
-        for fault in ['approval_precheck','adopt_four_stopped','baseline_journal','completed_postcheck','retained']:
+        for fault in ['approval_precheck','adopt_four_stopped','install_preflight','baseline_journal','completed_postcheck','retained']:
             s=Steps(fault)
             with self.assertRaisesRegex(RuntimeError,fault):self.run_steps(s)
             self.assertNotIn('purge',s.events);self.assertNotIn('activate_own_resume',s.events)

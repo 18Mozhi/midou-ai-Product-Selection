@@ -16,16 +16,51 @@ PYTHON = "/www/server/pyporject_evn/versions/3.12.13/bin/python3.12"
 TASK_CLEANUP_PUBLIC_ASSETS = frozenset({"config/route-catalog.json", "config/env.example", "docs/openapi.yaml"})
 
 
-def task_cleanup_node_inventory(stage, build_sha, manifest_sha):
+def verified_task_runtime_owner(live_owner):
+    if live_owner is None: return None
+    import pwd, grp
+    account, group = pwd.getpwnam("www"), grp.getgrnam("www")
+    if (not isinstance(live_owner, dict) or set(live_owner) != {"user","uid","gid"} or
+            live_owner != {"user":"www","uid":account.pw_uid,"gid":group.gr_gid} or
+            account.pw_gid != group.gr_gid or account.pw_uid <= 0):
+        raise RuntimeError("task_cleanup_node_install_runtime_owner_unverified")
+    return account.pw_uid, group.gr_gid
+
+
+def assert_task_live_package_metadata(live_owner=None):
+    owner = verified_task_runtime_owner(live_owner)
+    def trusted(info):
+        return (info.st_uid == os.geteuid() or owner is not None and (info.st_uid,info.st_gid) == owner) and not stat.S_IMODE(info.st_mode) & 0o022
+    def unreadable(_): raise RuntimeError("task_cleanup_node_install_unreadable")
+    for base, directories, files in os.walk(ROOT / "backend", followlinks=False, onerror=unreadable):
+        base=pathlib.Path(base)
+        if not trusted(canonical_directory(base)): raise RuntimeError("task_cleanup_node_install_parent_untrusted")
+        if base == ROOT / "backend" and "node_modules" in directories:
+            if not trusted(canonical_directory(base/"node_modules")): raise RuntimeError("task_cleanup_node_install_parent_untrusted")
+            directories.remove("node_modules") # Existing dependency contents are not rewritten by this publisher.
+        for name in directories:
+            if not trusted(canonical_directory(base/name)): raise RuntimeError("task_cleanup_node_install_parent_untrusted")
+        for name in files:
+            file=base/name
+            if file.is_symlink() or file.resolve(strict=True)!=file or file.stat().st_nlink!=1 or not trusted(file.stat()):
+                raise RuntimeError("task_cleanup_node_install_file_unsafe")
+
+
+def task_cleanup_node_inventory(stage, build_sha, manifest_sha, live_owner=None):
     """Read-only whole backend identity, not inference from release.env."""
     if (not re.fullmatch(r"[a-f0-9]{40}", build_sha or "") or
             stage != ROOT / "config" / ("account-release-" + build_sha) or
             sha256_file(stage / "manifest.json") != manifest_sha):
         raise RuntimeError("task_cleanup_identity_manifest_changed")
+    runtime_owner = verified_task_runtime_owner(live_owner)
     for directory in (ROOT, ROOT / "config", stage, ROOT / "backend"):
         metadata = canonical_directory(directory)
-        if metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) & 0o022:
+        allowed = metadata.st_uid == os.geteuid()
+        if directory == ROOT / "backend" and runtime_owner is not None:
+            allowed = allowed or (metadata.st_uid,metadata.st_gid) == runtime_owner
+        if not allowed or stat.S_IMODE(metadata.st_mode) & 0o022:
             raise RuntimeError("task_cleanup_identity_untrusted_parent")
+    assert_task_live_package_metadata(live_owner)
     manifest = json.loads((stage / "manifest.json").read_text(encoding="utf-8"))
     expected = {k[len("backend/"):]: v for k, v in manifest.get("files", {}).items()
                 if k.startswith("backend/")}
@@ -55,7 +90,7 @@ def task_cleanup_node_inventory(stage, build_sha, manifest_sha):
     return hashlib.sha256(json.dumps(actual, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def complete_task_cleanup_node_identity(stage, build_sha, manifest_sha, original_release_sha, fence):
+def complete_task_cleanup_node_identity(stage, build_sha, manifest_sha, original_release_sha, fence, live_owner=None):
     """Update existing public release identity only after complete Node readback.
 
     No backup; a private exclusive temporary NEW config is atomically consumed.
@@ -63,7 +98,7 @@ def complete_task_cleanup_node_identity(stage, build_sha, manifest_sha, original
     """
     if not callable(fence) or not re.fullmatch(r"[a-f0-9]{64}", original_release_sha or ""):
         raise RuntimeError("task_cleanup_identity_binding_invalid")
-    inventory_sha = task_cleanup_node_inventory(stage, build_sha, manifest_sha)
+    inventory_sha = task_cleanup_node_inventory(stage, build_sha, manifest_sha, live_owner)
     release = ROOT / "config/release.env"
     if (sha256_file(release) != original_release_sha or release.stat().st_nlink != 1 or
             release.stat().st_uid != os.geteuid()):
@@ -118,7 +153,7 @@ def complete_task_cleanup_node_identity(stage, build_sha, manifest_sha, original
             fence()
             if sha256_file(release) != original_release_sha or hashlib.sha256(raw).hexdigest() != original_release_sha:
                 raise RuntimeError("task_cleanup_identity_original_changed")
-            if task_cleanup_node_inventory(stage, build_sha, manifest_sha) != inventory_sha:
+            if task_cleanup_node_inventory(stage, build_sha, manifest_sha, live_owner) != inventory_sha:
                 raise RuntimeError("task_cleanup_identity_backend_changed")
             with incoming.open("xb") as file:
                 created = True
@@ -136,7 +171,7 @@ def complete_task_cleanup_node_identity(stage, build_sha, manifest_sha, original
             if sha256_file(release) != target_sha:
                 raise RuntimeError("task_cleanup_identity_readback_failed")
             fence()
-            if task_cleanup_node_inventory(stage, build_sha, manifest_sha) != inventory_sha:
+            if task_cleanup_node_inventory(stage, build_sha, manifest_sha, live_owner) != inventory_sha:
                 raise RuntimeError("task_cleanup_identity_backend_changed")
             record("identity_installed")
         finally:
@@ -205,7 +240,7 @@ def cleanup_task_cleanup_candidate(stage, upload, build, manifest_sha, archive_s
     return {"status": "node_candidate_removed", "build_sha": build}
 
 
-def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fence):
+def _prepare_task_cleanup_node_install(stage, build_sha, changes, manifest_sha, fence, live_owner=None):
     """Internal Node overlay; no backup, dependency install, Python or restart.
 
     fence is the future dedicated held-lock session's synchronous callback. It
@@ -222,12 +257,16 @@ def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fenc
     fail(stage != ROOT / "config" / ("account-release-" + build_sha), "stage_invalid")
     fail(not callable(fence) or not isinstance(changes, dict) or not changes or
          any(not isinstance(name, str) for name in changes), "plan_invalid")
+    runtime_owner = verified_task_runtime_owner(live_owner)
+    def trusted(info, live=False):
+        return (info.st_uid == os.geteuid() or
+                (live and runtime_owner is not None and (info.st_uid, info.st_gid) == runtime_owner)) and not stat.S_IMODE(info.st_mode) & 0o022
     device = canonical_directory(ROOT).st_dev
-    for path in (ROOT / "config", stage, ROOT / "backend", stage / "backend"):
+    for path in (ROOT, ROOT / "config", stage, ROOT / "backend", stage / "backend"):
         info = canonical_directory(path)
-        fail(info.st_dev != device or info.st_uid != os.geteuid() or
-             stat.S_IMODE(info.st_mode) & 0o022, "directory_untrusted")
+        fail(info.st_dev != device or not trusted(info, path == ROOT / "backend"), "directory_untrusted")
     fail(stat.S_IMODE(stage.stat().st_mode) != 0o700, "stage_not_private")
+    assert_task_live_package_metadata(live_owner)
     manifest_path = stage / "manifest.json"
     fail(sha256_file(manifest_path) != manifest_sha, "manifest_changed")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -253,13 +292,12 @@ def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fenc
             parents = [base / parent for parent in reversed(file.parent.relative_to(base).parents)]
             for parent in [*parents, file.parent]:
                 info = canonical_directory(parent)
-                fail(info.st_dev != device or info.st_uid != os.geteuid() or
-                     stat.S_IMODE(info.st_mode) & 0o022, "parent_untrusted")
+                fail(info.st_dev != device or not trusted(info, base == ROOT / "backend"), "parent_untrusted")
             if file == live and spec["before"] is None:
                 fail(file.exists() or file.is_symlink(), "new_file_collision")
                 continue
             fail(file.resolve(strict=True) != file or file.stat().st_dev != device or
-                 file.stat().st_nlink != 1, "file_unsafe")
+                 file.stat().st_nlink != 1 or not trusted(file.stat(), base == ROOT / "backend"), "file_unsafe")
         fail((spec["before"] is not None and sha256_file(live) != spec["before"]) or
              sha256_file(incoming) != spec["after"], "file_drift")
         return live, incoming
@@ -267,6 +305,20 @@ def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fenc
     # Freeze approved values before calling a foreign fence callback.
     changes = {name: dict(spec) if isinstance(spec, dict) else spec for name, spec in changes.items()}
     pairs = [(name, *checked_pair(name, changes[name])) for name in sorted(changes)]
+    return changes, pairs, checked_pair
+
+
+def preflight_task_cleanup_node_install(stage, build_sha, changes, manifest_sha, fence, live_owner=None):
+    """Read-only exact installer checks BEFORE any irreversible database action."""
+    _, pairs, _ = _prepare_task_cleanup_node_install(stage, build_sha, changes, manifest_sha, fence, live_owner)
+    fence()
+    return {"status": "node_install_preflight_verified", "files": len(pairs), "writes": 0}
+
+
+def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fence, live_owner=None):
+    changes, pairs, checked_pair = _prepare_task_cleanup_node_install(stage, build_sha, changes, manifest_sha, fence, live_owner)
+    def fail(condition, reason):
+        if condition: raise RuntimeError("task_cleanup_node_install_" + reason)
     journal = ROOT / "config" / ("task-node-install-" + build_sha + ".jsonl")
     # Exclusive journal refuses a second attempt even after partial installation.
     # Metadata only, never original modules or business content.
@@ -283,7 +335,9 @@ def install_task_cleanup_node_only(stage, build_sha, changes, manifest_sha, fenc
         for name, live, incoming in pairs:
             fence()  # Actual lock, schema/preservation, Node0, same Python/owner.
             checked_pair(name, changes[name])
-            incoming.chmod(stat.S_IMODE(live.stat().st_mode) if changes[name]["before"] else 0o644)
+            metadata = live.stat() if changes[name]["before"] else live.parent.stat()
+            incoming.chmod(stat.S_IMODE(metadata.st_mode) if changes[name]["before"] else 0o644)
+            if os.name == "posix": os.chown(incoming, metadata.st_uid, metadata.st_gid)
             with incoming.open("r+b") as source:
                 os.fsync(source.fileno())
             record({"phase": "replace_intent", "path": name})

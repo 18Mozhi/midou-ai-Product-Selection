@@ -125,8 +125,12 @@ export async function createApprovedTaskCleanupPolicy(
   binding,
   { compatibilityMode = "apply" } = {},
 ) {
-  fail(!["apply", "completed"].includes(compatibilityMode), "compatibility_mode_invalid");
-  const completed = compatibilityMode === "completed";
+  fail(
+    !["apply", "completed", "purged_runtime"].includes(compatibilityMode),
+    "compatibility_mode_invalid",
+  );
+  const runtimeOnly = compatibilityMode === "purged_runtime";
+  const completed = compatibilityMode === "completed" || runtimeOnly;
   const verified = await verifyTaskCleanupAuthorization(build, approvalSha, binding);
   fail(
     digest(await readFile(ROOT + "/config/release.env")) !== binding.releaseBeforeSha256,
@@ -173,6 +177,8 @@ export async function createApprovedTaskCleanupPolicy(
         ROOT + "/config/task-cleanup-" + build + "-compatibility.jsonl",
       );
     const phases = new Set([
+      "purged_runtime_intent",
+      "purged_runtime_verified",
       "completed_postcheck_intent",
       "completed_postcheck_verified",
       "rebase_intent",
@@ -187,7 +193,8 @@ export async function createApprovedTaskCleanupPolicy(
     ]);
     return {
       applyCompatibility: !completed,
-      purgeHistory: true,
+      purgeHistory: !runtimeOnly,
+      runtimeInstall: runtimeOnly,
       journal,
       check,
       async audit(record) {
