@@ -5,6 +5,21 @@ const reject = (condition) => {
   if (condition) throw Error("task_definition_projection_unsupported_or_drifted");
 };
 const nameOf = (line) => line.match(/^  (?:CONSTRAINT |(?:UNIQUE )?KEY )?`([^`]+)`/)?.[1];
+// This fixed MySQL5.7 COPY/MODIFY vector re-emits affected single-column
+// secondary indexes at the end of their UNIQUE/plain group. Preserve every
+// clause byte; never sort/ignore indexes to make a raw definition match.
+function reemitModifiedIndexes(state, column) {
+  const moved = state.keys.filter(
+    (line) => line.match(/^  (?:UNIQUE )?KEY `[^`]+` \(`([a-z_]+)`\)$/)?.[1] === column,
+  );
+  state.keys = state.keys.filter((line) => !moved.includes(line));
+  for (const line of moved) {
+    const nextPlain = line.startsWith("  UNIQUE KEY ")
+      ? state.keys.findIndex((key) => key.startsWith("  KEY "))
+      : -1;
+    state.keys.splice(nextPlain < 0 ? state.keys.length : nextPlain, 0, line);
+  }
+}
 const asciiType = (spec) => {
   const m =
     /^(CHAR\(36\)|VARCHAR\(128\)) CHARACTER SET ascii(?: COLLATE (ascii_general_ci|ascii_bin))? NULL$/.exec(
@@ -104,7 +119,10 @@ export function projectTaskCompleteDefinitions({
         const index = state.columns.findIndex((l) => nameOf(l) === c[2]);
         reject(c[1] === "ADD" ? index !== -1 : index === -1);
         if (c[1] === "ADD") state.columns.push(line);
-        else state.columns[index] = line;
+        else {
+          state.columns[index] = line;
+          reemitModifiedIndexes(state, c[2]);
+        }
         continue;
       }
       c = /^DROP FOREIGN KEY `([^`]+)`$/.exec(clause);

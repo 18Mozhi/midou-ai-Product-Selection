@@ -101,3 +101,14 @@ node --test tests/unit/task-dba-trigger-coordinator.test.mjs tests/unit/task-cle
 专用账号仅获准 SUPER/PROCESS 与本库 TRIGGER，没有 SELECT。readTaskDbaNodeBoundary 只用专用连接读取自身身份及 PROCESSLIST；任务/规则/租约的七项真实摄取计数必须通过原持锁业务连接读取。顺序协调器显式传入该连接、先前核实的 CONNECTION_ID 与业务账号；采样器重新核对 DATABASE/CURRENT_USER/CONNECTION_ID，再读原七项 SQL。缺少连接、替换为 DBA、账号/库/CID 漂移立即拒绝，不新增连接，不授予 SELECT，也不伪造全零。
 
 普通业务采样器与全零断言不放宽；双身份阶段仍须同时证明唯一业务锁、恰好两条已归属会话、OS 停写、原 Python 身份及七项全零，26 次触发器连接均独立关闭。内部 producer 为 task-dba-trigger-coordinator，consumer 为 task-cleanup-node-only-probe；不新增公开 API、OpenAPI 字段、环境变量、并发或持久化结构。本地权限模型拒绝 DBA 业务表 SELECT，并验证非零计数仍如实返回及错误 CID/身份均拒绝；该模型不是正式 MySQL 迁移证据。
+
+
+## MySQL 5.7 后验校验修正与已完成语句边界
+
+原四条溯源断言把外层行别名用于相关子查询的 JOIN ON，MySQL 5.7 会报 Unknown column，即使列实际存在。现在每个子查询用同表主键行 proof_e/proof_l/proof_s/proof_a 作为内部锚点，仅在 WHERE 以主键关联外层；所有账号、归属原因、父任务/子查询、文件大小/哈希与历史编号谓词均保留，浏览器证据的 LEFT JOIN 语义不变。不是忽略异常、增加列或把非零结果当通过；修正后的断言仍必须得到零差异。
+
+固定 COPY/MODIFY 向量下，MySQL 5.7 会将受 MODIFY 影响的单列二级索引重新输出至各自 UNIQUE/普通索引组末尾。离线投影按该窄规则保留原索引语句字节与分组，复合索引、主键、无关表、列/外键/表选项不变；完整定义仍逐字节比较，不排序或归一化实际 SHOW CREATE 来放行。固定全部 96 条前向语句的摘要保持不变；这次只有读取断言和离线预期修正，没有新的迁移语句。
+
+若原日志已逐项记录全部 91 条剩余语句 verified，随后 interrupted 且 uncertain_step=null，不得重新调用原续跑入口。保持旧日志和 rebase_begin.before 原始全量指纹不变；未来只可经独立、显式的已完成语句后验协调路径验证日志链、原语句摘要、真实全量定义、归属以及原 before 对当前 after 的全部行/证据文件保全，再决定清理和发布。本次检查器修正不提供该执行授权或伪造 complete；can_resume/can_purge 仍 false，临时 DBA 权限必须已撤销锁定。
+
+本地回放：node --test tests/unit/task-postcheck-mysql57-compatibility.test.mjs；--observe 只输出离线 SQL 作用域/索引顺序观察，不连接数据库或控制服务。SCOUTOPS_POSTCHECK_SOURCE_ROOT 仅用于该测试的原版/修改版/回退副本比较，不是生产环境变量。无公开 API/OpenAPI、数据库结构、运行配置、并发或依赖变更；正式部署仍需单独走已批准的协调门禁。

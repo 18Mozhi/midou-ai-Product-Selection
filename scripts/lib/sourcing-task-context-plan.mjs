@@ -57,11 +57,12 @@ export function sourcingContextPlan(schema) {
       .join(", ")};`,
     assertion: `SELECT COUNT(*) mismatches FROM sourcing_searches s WHERE s.collection_task_id IS NULL OR ${comparison};`,
     ownershipAssertion: `SELECT COUNT(*) mismatches FROM sourcing_searches s WHERE NOT EXISTS (
-      SELECT 1 FROM collection_tasks st
+      SELECT 1 FROM sourcing_searches proof_s
+           JOIN collection_tasks st ON st.id=proof_s.collection_task_id
       JOIN account_ownership_cutover scut ON scut.slot='current' AND scut.contract_version=25
-      JOIN account_owned_records search_owner ON search_owner.source_table='sourcing_searches' AND search_owner.source_id=s.id AND search_owner.account_id=st.account_id
+      JOIN account_owned_records search_owner ON search_owner.source_table='sourcing_searches' AND search_owner.source_id=proof_s.id AND search_owner.account_id=st.account_id
       JOIN account_owned_records task_owner ON task_owner.source_table='collection_tasks' AND task_owner.source_id=st.id AND task_owner.account_id=st.account_id
-      WHERE st.id=s.collection_task_id AND s.historical_collection_task_id=st.id
+      WHERE proof_s.id=s.id AND st.id=proof_s.collection_task_id AND proof_s.historical_collection_task_id=st.id
         AND (search_owner.reason='exclusive_owner' OR (search_owner.reason IN ('shared','unassigned') AND st.account_id=scut.primary_account_id))
         AND (task_owner.reason='exclusive_owner' OR (task_owner.reason IN ('shared','unassigned') AND st.account_id=scut.primary_account_id)));`,
     snapshot(event) {

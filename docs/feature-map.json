@@ -10914,5 +10914,24 @@
       "docs/runbooks/account-production-coordinated-release.md"
     ],
     "contract": "DBA identity/process observation uses SUPER/PROCESS/TRIGGER only, never business table SELECT. Intake remains on original held business connection after exact account/database/CID readback; no new connection, fabricated zeros, grant expansion or ordinary fence weakening. Internal producer/consumer only; formal revalidation still required."
+  },
+  "taskMysql57PostcheckScopeAndProjection20261207": {
+    "scope": "local_postcheck_fix_not_a_resume_or_purge_entry",
+    "files": [
+      "scripts/lib/collection-task-provenance-plan.mjs",
+      "scripts/lib/sourcing-task-context-plan.mjs",
+      "scripts/lib/browser-evidence-preservation.mjs",
+      "scripts/lib/task-definition-projection.mjs"
+    ],
+    "tests": [
+      "tests/unit/task-postcheck-mysql57-compatibility.test.mjs",
+      "tests/unit/task-definition-projection.test.mjs",
+      "tests/unit/browser-evidence-preservation.test.mjs"
+    ],
+    "docs": [
+      "docs/task-dba-sequential-rebase.md",
+      "docs/runbooks/account-production-coordinated-release.md"
+    ],
+    "contract": "Four ownership proofs use a local same-PK row and WHERE-only outer correlation for MySQL57; all original lineage/account/file predicates and LEFT JOIN meaning remain. Exact COPY/MODIFY single-column secondary index emission is projected, never normalized away. All96 forward SQL bytes unchanged; no replay, new DDL, resume/purge authorization, settings or permission changes. Completed verified receipts with null uncertainty require separate explicit postcheck continuation and original before/full after preservation."
   }
 }

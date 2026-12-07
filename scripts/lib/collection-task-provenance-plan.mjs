@@ -375,32 +375,34 @@ export function buildTaskProvenancePlan(schema) {
          OR NOT (e.collection_task_id <=> e.historical_collection_task_id)
          OR NOT (e.collection_subquery_id <=> e.historical_collection_subquery_id)
          OR NOT EXISTS (
-           SELECT 1 FROM collection_tasks et
+           SELECT 1 FROM raw_evidence proof_e
+           JOIN collection_tasks et ON et.id=proof_e.collection_task_id
            JOIN collection_subqueries eq ON eq.task_id=et.id
-             AND eq.id=e.collection_subquery_id AND eq.provider_id=e.provider_id
+             AND eq.id=proof_e.collection_subquery_id AND eq.provider_id=proof_e.provider_id
            JOIN account_ownership_cutover cut ON cut.slot='current' AND cut.contract_version=25
            ${[
-             ["raw_evidence", "e.id", "eo"],
+             ["raw_evidence", "proof_e.id", "eo"],
              ["collection_tasks", "et.id", "to_"],
              ["collection_subqueries", "eq.id", "qo"],
            ]
              .map(
                ([table, id, alias]) => `JOIN account_owned_records ${alias}
              ON ${alias}.source_table='${table}' AND ${alias}.source_id=${id}
-             AND ${alias}.account_id=e.account_id
+             AND ${alias}.account_id=proof_e.account_id
              AND (${alias}.reason='exclusive_owner' OR
-               (${alias}.reason IN ('shared','unassigned') AND e.account_id=cut.primary_account_id))`,
+               (${alias}.reason IN ('shared','unassigned') AND proof_e.account_id=cut.primary_account_id))`,
              )
              .join("\n")}
-           WHERE et.id=e.collection_task_id AND et.account_id=e.account_id);`,
+           WHERE proof_e.id=e.id AND et.id=proof_e.collection_task_id AND et.account_id=proof_e.account_id);`,
       `SELECT COUNT(*) mismatches FROM collection_task_evidence_links l
-       WHERE NOT EXISTS (SELECT 1 FROM collection_tasks lt
-         JOIN collection_subqueries lq ON lq.id=l.collection_subquery_id AND lq.task_id=lt.id AND lq.provider_id=l.provider_id
-         JOIN normalized_records n ON n.id=l.normalized_record_id AND n.raw_evidence_id=l.raw_evidence_id AND n.provider_id=l.provider_id
+       WHERE NOT EXISTS (SELECT 1 FROM collection_task_evidence_links proof_l
+           JOIN collection_tasks lt ON lt.id=proof_l.collection_task_id
+         JOIN collection_subqueries lq ON lq.id=proof_l.collection_subquery_id AND lq.task_id=lt.id AND lq.provider_id=proof_l.provider_id
+         JOIN normalized_records n ON n.id=proof_l.normalized_record_id AND n.raw_evidence_id=proof_l.raw_evidence_id AND n.provider_id=proof_l.provider_id
          JOIN raw_evidence e ON e.id=n.raw_evidence_id AND e.provider_id=n.provider_id AND e.account_id=n.account_id AND e.history_chain=n.history_chain
          JOIN account_ownership_cutover cut ON cut.slot='current' AND cut.contract_version=25
          ${[
-           ["collection_task_evidence_links", "l.id", "lo"],
+           ["collection_task_evidence_links", "proof_l.id", "lo"],
            ["normalized_records", "n.id", "no_"],
            ["raw_evidence", "e.id", "eo"],
            ["collection_tasks", "lt.id", "to_"],
@@ -415,7 +417,7 @@ export function buildTaskProvenancePlan(schema) {
              AND (${alias}.reason='exclusive_owner' OR (${alias}.reason IN ('shared','unassigned') AND e.account_id=cut.primary_account_id))`,
            )
            .join("\n")}
-         WHERE lt.id=l.collection_task_id AND lt.account_id=e.account_id);`,
+         WHERE proof_l.id=l.id AND lt.id=proof_l.collection_task_id AND lt.account_id=e.account_id);`,
       sourcingContext.ownershipAssertion,
       browserEvidencePrePurgeAssertion,
     ],
