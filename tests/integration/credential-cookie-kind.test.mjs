@@ -228,7 +228,7 @@ for (const flow of ["generic", "amazon-login", "other-login", "amazon-browser"])
           await page.getByText(/没有连接到浏览器助手/).waitFor();
           assert.equal(writes.length, 0);
           assert.equal(
-            await page.getByRole("link", { name: "下载浏览器助手 1.0.4", exact: true }).count(),
+            await page.getByRole("link", { name: "下载浏览器助手 1.0.5", exact: true }).count(),
             1,
           );
           await page.evaluate(() => {
@@ -253,7 +253,7 @@ for (const flow of ["generic", "amazon-login", "other-login", "amazon-browser"])
                       ok: true,
                       data: {
                         protocol: 1,
-                        version: "1.0.4",
+                        version: "1.0.5",
                         cookie_permission_flow: "extension_popup",
                       },
                     },
@@ -269,7 +269,7 @@ for (const flow of ["generic", "amazon-login", "other-login", "amazon-browser"])
                   data: ping
                     ? {
                         protocol: 1,
-                        version: window.__ownedHelperOld ? "1.0.2" : "1.0.4",
+                        version: window.__ownedHelperOld ? "1.0.2" : "1.0.5",
                         cookie_permission_flow: window.__ownedHelperOld
                           ? "extension_icon"
                           : "extension_popup",

@@ -87,7 +87,7 @@ test("helper readiness never requests permission or reads cookies", async () => 
     r = await f.send("bridge.ping");
   assert.equal(r.ok, true);
   assert.equal(r.data.cookie_permission_flow, "extension_popup");
-  assert.equal(r.data.version, "1.0.4");
+  assert.equal(r.data.version, "1.0.5");
   assert.deepEqual(f.calls, []);
 });
 test("worker restart cannot lose a popup permission plan; reading remains a separate manual action", async () => {

@@ -1,4 +1,4 @@
-# 管理员浏览器 Cookie 助手（1.0.4）
+# 管理员浏览器 Cookie 助手（1.0.5）
 
 ## 使用顺序
 
@@ -18,7 +18,7 @@
 
 后台区分未连接、旧版、需刷新、未授权、已连接但响应超时。正常 Cookie 读取仍保留原 15 秒上限；连接预检为 1.5 秒，不改变采集任务超时、重试、并发、数据库或来源启停。页面仍检查同窗口/同 origin/同请求编号；来源切换、关闭、过期结果及保存/绑定门禁不放宽。
 
-内部消息合同：`bridge.ping` 返回 protocol=1、version=1.0.4、cookie_permission_flow=extension_popup；普通页面仍使用原 request_id/action/payload 信封。授权窗向当前标签页的顶层内容桥发送 `SCOUTOPS_COOKIE_PERMISSION_INTENT`，只取得 `{ok,target_origin}`；再向后台发送 `SCOUTOPS_COOKIE_PERMISSION_PLAN`，payload 为 `{tab_id,target_origin}`，成功 data 为 `{origin,origins}`。两处都验证本扩展授权窗身份，后台另核对实际标签页 URL。原 `cookies.read` 载荷和 Cookie 返回格式不变；不是后端 HTTP API，也不新增后端字段或环境配置。
+内部消息合同：`bridge.ping` 返回 protocol=1、version=1.0.5、cookie_permission_flow=extension_popup；普通页面仍使用原 request_id/action/payload 信封。授权窗向当前标签页的顶层内容桥发送 `SCOUTOPS_COOKIE_PERMISSION_INTENT`，只取得 `{ok,target_origin}`；再向后台发送 `SCOUTOPS_COOKIE_PERMISSION_PLAN`，payload 为 `{tab_id,target_origin}`，成功 data 为 `{origin,origins}`。两处都验证本扩展授权窗身份，后台另核对实际标签页 URL。原 `cookies.read` 载荷和 Cookie 返回格式不变；不是后端 HTTP API，也不新增后端字段或环境配置。
 
 ## 打包与验证
 
@@ -39,3 +39,9 @@
 本地验证：`node --test tests/unit/browser-helper-live-context.test.mjs tests/unit/browser-helper-permission-flow.test.mjs tests/integration/browser-helper-popup.test.mjs tests/integration/credential-login-layout.test.mjs tests/integration/credential-cookie-kind.test.mjs`。布局测试实际加载生产 CSS，在 1280、1024、768、390、320 宽度和短窗口检查按钮尺寸、无重叠、无横向溢出及页脚可见；旧测试丢弃 CSS，无法发现按钮被挤到 14px 的问题。VM／拦截测试不是 Chrome 真实权限或真实 Cookie 实采验收。
 
 生效需要一起更新平台前端和助手 1.0.4，并刷新平台页面；只更新网页不能替换 Chrome 已加载的旧内容脚本。无需重启 Node/Python、不改配置或数据库。发布仅走既有前端协调入口；不自动授权、读取、保存、绑定或恢复来源。正式结果以发布回执及上线核验为准。
+
+## 1.0.5：前台不是平台页时继续识别正确后台
+
+修复 1.0.4 只绑定 `active/currentWindow` 的限制：优先核对当前有效的平台表单；没有有效来源时，仅查询现有三个桥接主机匹配的打开页面，并在消息前再核对精确 HTTPS/本地开发 origin 与端口。不会查询所有网站，不向非平台标签页发消息，不读取 Cookie 或新增来源权限。只有一个有效表单时显示该来源；多个有效表单时先禁用授权、明确列出供选择，不按最近时间、标签页顺序或来源名称猜测。选择后再次读取其当前意图，再由现有 Worker 核对真实标签页及原权限计划。来源切换/断连/导航失败均不申请权限；仍须原生按钮明确确认，授权不会自动读取、保存或绑定。
+
+此版本需要网页下载入口与助手 ZIP 同版静态发布，无需 Node/Python 重启或数据库变更。网站不能自动替换 Chrome 已加载的旧插件。新增 `browser-helper-tab-resolution.test.mjs` 同输入回放与 popup 背景页面、多页面显式选择回归；前台非平台的旧失败不得冒称用户操作有误。新版窗口中若没有任何本平台页面才提示“未找到本平台页面”。
