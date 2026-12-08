@@ -1,20 +1,29 @@
 const grant = document.getElementById("grant");
 const status = document.getElementById("status");
 let plan = null;
+const refresh = document.getElementById("refresh");
 
 async function loadIntent() {
+  plan = null;
+  grant.disabled = true;
+  refresh.disabled = true;
+  document.getElementById("origins").replaceChildren();
+  document.getElementById("source").textContent = "正在读取当前后台所选来源…";
   try {
     const [tab] = await chrome.tabs.query({
       active: true,
       currentWindow: true,
     });
     if (!Number.isInteger(tab?.id)) throw new Error("no_tab");
+    const origin = new URL(String(tab.url || "")).origin;
+    if (!["https://midouai.medouai.com", "http://127.0.0.1:5173", "http://localhost:5173"].includes(origin))
+      throw new Error("wrong_tab");
     const intent = await chrome.tabs.sendMessage(
       tab.id,
       { type: "SCOUTOPS_COOKIE_PERMISSION_INTENT" },
       { frameId: 0 },
-    );
-    if (!intent?.ok) throw new Error("no_intent");
+    ).catch(() => { throw new Error("bridge_missing"); });
+    if (!intent?.ok) throw new Error(intent?.error || "no_intent");
     const result = await chrome.runtime.sendMessage({
       type: "SCOUTOPS_COOKIE_PERMISSION_PLAN",
       payload: { tab_id: tab.id, target_origin: intent.target_origin },
@@ -41,12 +50,24 @@ async function loadIntent() {
     status.textContent = allowed
       ? "此来源已授权，请回后台手动读取。"
       : "这是你刚在后台点击读取的来源。确认无误后再授权。";
-  } catch {
-    document.getElementById("source").textContent = "暂无待授权来源";
+  } catch (error) {
+    const code = error?.message;
+    document.getElementById("source").textContent =
+      code === "wrong_tab" ? "当前标签页不是本平台" :
+      code === "bridge_missing" ? "当前页面尚未连接助手" :
+      code === "browser_cookie_intent_missing" || code === "no_intent" ? "暂无待授权来源" :
+      "来源核对未完成";
     status.textContent =
-      "请回本平台刷新页面，选好来源并点击读取，再打开助手。更新助手后也需刷新页面。";
+      code === "wrong_tab" ? "请切回本平台的网页登录弹窗，再打开助手。不会读取其他标签页。" :
+      code === "bridge_missing" ? "更新助手后请刷新本平台页面；本次没有请求权限或读取 Cookie。" :
+      code === "browser_cookie_intent_missing" || code === "no_intent" ?
+      "请在本平台打开配置网页登录，选择来源及“从当前浏览器读取”，再点击重新读取来源；无需先读取 Cookie。" :
+      "无法安全确认来源，请重新读取来源；不会申请未知来源权限。";
+  } finally {
+    refresh.disabled = false;
   }
 }
+refresh.addEventListener("click", loadIntent);
 
 grant.addEventListener("click", () => {
   if (!plan || grant.disabled) return;

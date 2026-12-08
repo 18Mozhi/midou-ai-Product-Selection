@@ -135,7 +135,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   const operation =
     request.action === "bridge.ping"
-      ? Promise.resolve({ protocol: 1, version: "1.0.3", cookie_permission_flow: "extension_popup" })
+      ? Promise.resolve({ protocol: 1, version: "1.0.4", cookie_permission_flow: "extension_popup" })
       : request.action === "cookies.read"
       ? readCookies(request.payload, sender.tab?.id)
       : request.action === "erp.products.read"

@@ -87,7 +87,7 @@ test("helper readiness never requests permission or reads cookies", async () => 
     r = await f.send("bridge.ping");
   assert.equal(r.ok, true);
   assert.equal(r.data.cookie_permission_flow, "extension_popup");
-  assert.equal(r.data.version, "1.0.3");
+  assert.equal(r.data.version, "1.0.4");
   assert.deepEqual(f.calls, []);
 });
 test("worker restart cannot lose a popup permission plan; reading remains a separate manual action", async () => {
@@ -172,7 +172,9 @@ function bridge() {
     window,
     chrome,
     location: { origin: "https://midouai.medouai.com" },
-    document: { querySelector: () => marker },
+    document: {
+      querySelector: (selector) => (selector.includes("scoutops-browser-bridge") ? marker : null),
+    },
     URL,
     Date: { now: () => time },
   });

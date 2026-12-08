@@ -29,6 +29,7 @@ import "../credential-assets.css";
 import "../credential-login.css";
 import "../credential-assets-c.css";
 import "../credential-assets-page-c.css";
+import "../credential-login-dialog.css";
 type State = "loading" | "ready" | "empty" | "error" | "expired" | "forbidden" | "blocked";
 type EditorKind = "asset" | "rotate" | "profile" | "login";
 type LoginSaveStage = "idle" | "asset" | "profile" | "partial" | "unknown";
@@ -639,7 +640,7 @@ async function acquireBrowserCookies() {
             : error instanceof Error && error.message === "browser_cookie_permission_required"
               ? "助手已连接，但尚未获得当前来源权限。请点击 Chrome 工具栏中的“ai选品浏览器助手”图标，在授权窗口核对来源并点击“确认授权此来源”，再回后台点读取；授权不会读取 Cookie。"
               : error instanceof Error && error.message === "browser_helper_upgrade_required"
-                ? "当前助手版本过旧。请下载 1.0.3 或更新版本，在扩展程序中重新加载，并刷新本平台页面。"
+                ? "当前助手版本过旧。请下载 1.0.4 或更新版本，在扩展程序中重新加载，并刷新本平台页面。"
                 : error instanceof Error && error.message === "browser_helper_reload_required"
                   ? "助手刚更新或已失去连接，请先刷新本平台页面再读取。"
                   : "浏览器助手未能完成读取。请确认来源权限后重新读取；不会自动重试或保存 Cookie。";
@@ -1079,7 +1080,7 @@ onActivated(() => {
 });
 </script>
 <template>
-  <section class="credential-center" :aria-busy="refreshing">
+  <section data-scoutops-cookie-context="v1" class="credential-center" :aria-busy="refreshing">
     <header>
       <div>
         <p v-if="!simplified">平台安全资料库</p>
@@ -1624,14 +1625,17 @@ onActivated(() => {
           v-if="editor === 'login'"
           ref="editorPanel"
           class="credential-editor login-editor"
+          :data-scoutops-cookie-target="
+            loginMode === 'browser' ? loginProvider?.target_url : undefined
+          "
           :aria-busy="writeBusy || loginMaterialBusy"
           @keydown.tab="trapEditorFocus"
           @submit.prevent="saveLogin"
         >
           <header>
             <div>
-              <p>配置网页登录</p>
-              <h3 id="credential-login-editor-title">导入已经登录的浏览器档案</h3>
+              <p>登录 Cookie 与浏览器档案</p>
+              <h3 id="credential-login-editor-title">配置网页登录</h3>
             </div>
             <button
               type="button"
@@ -1643,18 +1647,6 @@ onActivated(() => {
             </button>
           </header>
           <div class="login-material-scroll">
-            <aside class="login-guide">
-              <strong>支持哪些格式？</strong>
-              <p>
-                首选 Cookie JSON、Playwright storageState JSON 或 Netscape cookies.txt；也可上传专用
-                Chromium 的 .tar.gz 档案。公开页面不要求登录，可直接匿名测试。
-              </p>
-              <ol>
-                <li>“从当前浏览器读取”只读取当前所选来源域名。</li>
-                <li>Cookie 不在页面回显，保存后立即从页面内存清除。</li>
-                <li>完整浏览器档案仅用于确实依赖浏览器状态的网站。</li>
-              </ol>
-            </aside>
             <div class="credential-fields">
               <label
                 >需要登录的来源<select
@@ -1699,49 +1691,54 @@ onActivated(() => {
               >
             </div>
             <aside v-if="loginProvider" class="login-provider-status">
-              <div>
+              <div class="login-source-summary">
                 <strong>{{ loginProvider.name }}</strong>
                 <span v-if="loginIsAmazon">Cookie 保存后仍需在 Amazon 采集会话中明确绑定</span>
                 <span v-else-if="loginNeedsAuthentication">该来源需要登录状态</span>
                 <span v-else>该来源是公开页面，可不登录直接测试</span>
               </div>
-              <button type="button" :disabled="loginControlsLocked" @click="openLoginPage">
-                打开{{ loginNeedsAuthentication ? "登录" : "来源" }}页面 ↗
-              </button>
-              <button
-                v-if="loginMode === 'browser'"
-                type="button"
-                :disabled="loginControlsLocked"
-                @click="acquireBrowserCookies"
-              >
-                {{ loginMaterialBusy ? "读取中…" : "从当前浏览器读取 Cookie" }}
-              </button>
-              <section
-                v-if="loginMode === 'browser'"
-                class="browser-helper-setup"
-                aria-label="浏览器助手连接"
-              >
-                <strong>浏览器读取需要助手</strong>
+              <div class="login-source-actions">
+                <button type="button" :disabled="loginControlsLocked" @click="openLoginPage">
+                  打开{{ loginNeedsAuthentication ? "登录" : "来源" }}页面 ↗
+                </button>
+                <button
+                  v-if="loginMode === 'browser'"
+                  type="button"
+                  :disabled="loginControlsLocked"
+                  @click="acquireBrowserCookies"
+                >
+                  {{ loginMaterialBusy ? "读取中…" : "从当前浏览器读取 Cookie" }}
+                </button>
+              </div>
+            </aside>
+            <section
+              v-if="loginProvider && loginMode === 'browser'"
+              class="browser-helper-setup"
+              aria-label="浏览器助手连接"
+            >
+              <div class="browser-helper-heading">
+                <strong>浏览器助手</strong>
+                <a
+                  href="/browser-helper/scoutops-browser-helper.zip"
+                  download="scoutops-browser-helper.zip"
+                  >下载浏览器助手 1.0.4</a
+                >
+              </div>
+              <p>打开助手即可核对当前所选来源；授权不会读取 Cookie，读取后也不会自动保存。</p>
+              <details>
+                <summary>安装与来源授权帮助</summary>
                 <ol>
                   <li>
-                    <a
-                      href="/browser-helper/scoutops-browser-helper.zip"
-                      download="scoutops-browser-helper.zip"
-                      >下载浏览器助手 1.0.3</a
-                    >并解压。
+                    下载并解压助手，在 Chrome 扩展管理中加载含 manifest.json
+                    的目录；已有助手则更新后刷新本平台页面。
                   </li>
+                  <li>保持此弹窗打开，在助手窗口核对来源后确认授权；无需先尝试读取 Cookie。</li>
                   <li>
-                    在 Chrome 的“扩展程序 →
-                    管理扩展程序”开启开发者模式，选择“加载已解压的扩展程序”，选中含 manifest.json 的
-                    scoutops-browser-helper 文件夹，然后刷新本平台页面。
-                  </li>
-                  <li>
-                    点击读取；若提示缺少来源权限，点击助手图标，在窗口中确认来源授权，再回后台读取。Cookie
-                    不回显，仍需你确认保存和绑定。
+                    授权后回此弹窗点击读取，再确认加密保存；Amazon 保存后仍需显式绑定采集会话。
                   </li>
                 </ol>
-              </section>
-            </aside>
+              </details>
+            </section>
             <p
               v-if="message"
               role="status"
@@ -1755,6 +1752,17 @@ onActivated(() => {
             >
               {{ message }}
             </p>
+            <details class="login-guide">
+              <summary>支持格式与安全说明</summary>
+              <p>
+                支持 Cookie JSON、Playwright storageState JSON 和 Netscape
+                cookies.txt；完整浏览器档案使用 .tar.gz，Amazon 仅接受 Cookie。
+              </p>
+              <p>
+                只读取所选来源，不回显
+                Cookie；取消或保存后清除页面材料。公开页面可使用原匿名会话，不会自动切换。
+              </p>
+            </details>
           </div>
           <footer>
             <button type="button" :disabled="writeBusy" @click="closeEditor()">取消</button

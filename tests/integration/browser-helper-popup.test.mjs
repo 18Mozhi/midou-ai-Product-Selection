@@ -4,7 +4,7 @@ import { readFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 
-for (const mode of ["grant", "deny", "missing", "error"])
+for (const mode of ["grant", "deny", "missing", "error", "wrong-tab", "disconnected"])
   test(`permission popup ${mode} uses an explicit button without reading Cookie`, async () => {
     let browser;
     try {
@@ -30,13 +30,24 @@ for (const mode of ["grant", "deny", "missing", "error"])
       await page.addInitScript(
         ({ mode }) => {
           window.__calls = [];
+          window.__missingIntent = mode === "missing";
           window.chrome = {
             tabs: {
-              query: async () => [{ id: 7 }],
-              sendMessage: async () =>
-                mode === "missing"
+              query: async () => [
+                {
+                  id: 7,
+                  url:
+                    mode === "wrong-tab"
+                      ? "https://www.amazon.com"
+                      : "https://midouai.medouai.com/platform-admin/credentials",
+                },
+              ],
+              sendMessage: async () => {
+                if (mode === "disconnected") throw Error("receiving end does not exist");
+                return window.__missingIntent
                   ? { ok: false }
-                  : { ok: true, target_origin: "https://www.amazon.com" },
+                  : { ok: true, target_origin: "https://www.amazon.com" };
+              },
             },
             runtime: {
               sendMessage: async () => ({
@@ -72,9 +83,24 @@ for (const mode of ["grant", "deny", "missing", "error"])
         name: "确认授权此来源",
         exact: true,
       });
-      if (mode === "missing") {
+      if (mode === "wrong-tab" || mode === "disconnected") {
+        await page
+          .getByRole("heading", {
+            name: mode === "wrong-tab" ? "当前标签页不是本平台" : "当前页面尚未连接助手",
+            exact: true,
+          })
+          .waitFor();
+        assert.equal(await button.isDisabled(), true);
+        assert.deepEqual(await page.evaluate(() => window.__calls), []);
+      } else if (mode === "missing") {
         await page.getByRole("heading", { name: "暂无待授权来源" }).waitFor();
         assert.equal(await button.isDisabled(), true);
+        await page.evaluate(() => {
+          window.__missingIntent = false;
+        });
+        await page.getByRole("button", { name: "重新读取来源", exact: true }).click();
+        await page.getByRole("heading", { name: "https://www.amazon.com", exact: true }).waitFor();
+        assert.deepEqual(await page.evaluate(() => window.__calls), []);
       } else {
         await page.getByRole("heading", { name: "https://www.amazon.com", exact: true }).waitFor();
         await page.waitForFunction(() => !document.getElementById("grant").disabled);

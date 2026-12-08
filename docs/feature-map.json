@@ -10566,6 +10566,7 @@
   "browserCookieHelperPermissionPopup20261201": {
     "sourceFiles": [
       "apps/web/src/components/CredentialAssetCenter.vue",
+      "apps/web/src/credential-login-dialog.css",
       "browser-helper/scoutops-browser-helper/manifest.json",
       "browser-helper/scoutops-browser-helper/content-bridge.js",
       "browser-helper/scoutops-browser-helper/service-worker.js",
@@ -10576,13 +10577,15 @@
     ],
     "testFiles": [
       "tests/unit/browser-helper-permission-flow.test.mjs",
+      "tests/unit/browser-helper-live-context.test.mjs",
+      "tests/integration/credential-login-layout.test.mjs",
       "tests/unit/browser-helper-contract.test.mjs",
       "tests/integration/browser-helper-popup.test.mjs",
       "tests/integration/credential-cookie-kind.test.mjs",
       "tests/integration/amazon-cookie-session-ui.test.mjs"
     ],
     "docs": ["docs/browser-helper-cookie-workflow.md"],
-    "contract": "Local helper1.0.3:1500ms no-secret handshake separates absent/old/reload/permission/15s-read-timeout states;document-local5min origin-only intent survives worker restart without storage and can only be read by own permission popup.Plan rechecks real trusted tab and exact HTTPS origin;only explicit popup button requests unchanged optional origin permissions,no Cookie read/save on authorization.Read/save/Amazon binding remain separate manual actions.Package6 reviewed files exact to source;no token or Cookie echo,new permissions,whitelist,proxy,DB,concurrency,restart,source recovery or dead-letter replay.Synthetic VM and browser DOM tests not native Chrome permission or real user acceptance;no publication."
+    "contract": "Local helper1.0.4:current open login form supplies live HTTPS origin metadata before Cookie read;file mode/cancel/navigation invalidate it,old pages retain5min legacy compatibility.Popup distinguishes wrong tab,missing bridge and missing selection with manual refresh;no scanning other tabs.Login-only single-column real-CSS layout keeps source actions and help separate with visible footer at320/390/768/1024/1280 widths.1500ms no-secret handshake separates absent/old/reload/permission/15s-read-timeout states;document-local5min origin-only intent survives worker restart without storage and can only be read by own permission popup.Plan rechecks real trusted tab and exact HTTPS origin;only explicit popup button requests unchanged optional origin permissions,no Cookie read/save on authorization.Read/save/Amazon binding remain separate manual actions.Package6 reviewed files exact to source;no token or Cookie echo,new permissions,whitelist,proxy,DB,concurrency,restart,source recovery or dead-letter replay.Synthetic VM and browser DOM tests not native Chrome permission or real user acceptance;no publication."
   },
   "collectionTaskProgressLayout20261201": {
     "sourceFiles": ["apps/web/src/components/CollectionTaskCenter.vue"],
@@ -10955,9 +10958,7 @@
       "tests/unit/task-cleanup-node-only-session.test.mjs",
       "tests/unit/test_baota_task_completed.py"
     ],
-    "docs": [
-      "docs/task-completed-postcheck-continuation.md"
-    ],
+    "docs": ["docs/task-completed-postcheck-continuation.md"],
     "contract": "Explicit CLI before bodies; same actual reserved PID; exact185 immutable receipts and91 verified original SQL digests; execute0 DDL; original interrupted/unknown journals preserved; dedicated identity stays locked USAGE; fresh four stopped-boundary samples and original before/full after preservation; failed gate forbids purge. Post-purge checks require nine empty tables, detached active links, original mandatory historical IDs, exact schema and full retained row/file fingerprints. No Python/1688/concurrency/security changes or backups."
   },
   "taskPurgedRuntimeOwnerResume20261207": {
@@ -10979,9 +10980,7 @@
       "tests/unit/task-cleanup-preservation.test.mjs",
       "tests/unit/task-cleanup-node-only-session.test.mjs"
     ],
-    "docs": [
-      "docs/task-purged-runtime-resume.md"
-    ],
+    "docs": ["docs/task-purged-runtime-resume.md"],
     "contract": "Exact existing native www UID/GID,not arbitrary owner bypass;root/config/private stage remain root-strict;preserve owners/modes. Read-only install preflight before irreversible DB action. New same-PID runtime-only authority adopts exact prior committed purge audit;no DDL,DML,purge capability. Actual nine empty tables,all224raw definitions,215 original retained table fields reconstructed read-only via historical IDs,all evidence files,full current retained baseline/readback. Original unknown/intent logs untouched;only Node activation after gates;frontend/six goals separate."
   }
 }
