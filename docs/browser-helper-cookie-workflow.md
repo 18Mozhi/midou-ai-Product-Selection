@@ -1,4 +1,4 @@
-# 管理员浏览器 Cookie 助手（本地候选 1.0.4）
+# 管理员浏览器 Cookie 助手（1.0.4）
 
 ## 使用顺序
 
@@ -8,7 +8,7 @@
 4. 打开 Chrome 工具栏的助手图标，在窗口核对**来源和权限范围**，点击“确认授权此来源”。此步不读取或保存 Cookie。
 5. 回后台手动再次读取。读取结果不展示 Cookie 值，也不自动保存；仍须管理员确认加密保存，以及 Amazon 会话的显式绑定。
 
-拒绝或未完成授权不会自动重试。没有待授权来源时先回后台重新点击读取。来源意图只在当前页面保留来源 origin，五分钟过期；刷新/关闭页面即丢失，不写存储、不保存 URL 查询参数或 Cookie。
+拒绝或未完成授权不会自动重试。没有待授权来源时，核对当前本平台弹窗已选择来源及浏览器模式，再在助手点击“重新读取来源”。1.0.4 优先核对当前打开表单，刷新后重新打开表单即可识别；旧页面兼容路径的来源 origin 意图五分钟过期，不写存储、不保存 URL 查询参数或 Cookie。
 
 ## 修复边界
 
@@ -18,7 +18,7 @@
 
 后台区分未连接、旧版、需刷新、未授权、已连接但响应超时。正常 Cookie 读取仍保留原 15 秒上限；连接预检为 1.5 秒，不改变采集任务超时、重试、并发、数据库或来源启停。页面仍检查同窗口/同 origin/同请求编号；来源切换、关闭、过期结果及保存/绑定门禁不放宽。
 
-内部消息合同：`bridge.ping` 返回 protocol=1、version=1.0.3、cookie_permission_flow=extension_popup；普通页面仍使用原 request_id/action/payload 信封。授权窗向当前标签页的顶层内容桥发送 `SCOUTOPS_COOKIE_PERMISSION_INTENT`，只取得 `{ok,target_origin}`；再向后台发送 `SCOUTOPS_COOKIE_PERMISSION_PLAN`，payload 为 `{tab_id,target_origin}`，成功 data 为 `{origin,origins}`。两处都验证本扩展授权窗身份，后台另核对实际标签页 URL。原 `cookies.read` 载荷和 Cookie 返回格式不变；不是后端 HTTP API，也不新增后端字段或环境配置。
+内部消息合同：`bridge.ping` 返回 protocol=1、version=1.0.4、cookie_permission_flow=extension_popup；普通页面仍使用原 request_id/action/payload 信封。授权窗向当前标签页的顶层内容桥发送 `SCOUTOPS_COOKIE_PERMISSION_INTENT`，只取得 `{ok,target_origin}`；再向后台发送 `SCOUTOPS_COOKIE_PERMISSION_PLAN`，payload 为 `{tab_id,target_origin}`，成功 data 为 `{origin,origins}`。两处都验证本扩展授权窗身份，后台另核对实际标签页 URL。原 `cookies.read` 载荷和 Cookie 返回格式不变；不是后端 HTTP API，也不新增后端字段或环境配置。
 
 ## 打包与验证
 
@@ -38,4 +38,4 @@
 
 本地验证：`node --test tests/unit/browser-helper-live-context.test.mjs tests/unit/browser-helper-permission-flow.test.mjs tests/integration/browser-helper-popup.test.mjs tests/integration/credential-login-layout.test.mjs tests/integration/credential-cookie-kind.test.mjs`。布局测试实际加载生产 CSS，在 1280、1024、768、390、320 宽度和短窗口检查按钮尺寸、无重叠、无横向溢出及页脚可见；旧测试丢弃 CSS，无法发现按钮被挤到 14px 的问题。VM／拦截测试不是 Chrome 真实权限或真实 Cookie 实采验收。
 
-生效需要一起更新平台前端和助手 1.0.4，并刷新平台页面；只更新网页不能替换 Chrome 已加载的旧内容脚本。无需重启 Node/Python、不改配置或数据库。当前仅本地验证，不自动发布、授权、读取、保存、绑定或恢复来源。
+生效需要一起更新平台前端和助手 1.0.4，并刷新平台页面；只更新网页不能替换 Chrome 已加载的旧内容脚本。无需重启 Node/Python、不改配置或数据库。发布仅走既有前端协调入口；不自动授权、读取、保存、绑定或恢复来源。正式结果以发布回执及上线核验为准。

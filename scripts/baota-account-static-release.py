@@ -12,6 +12,18 @@ from uuid import uuid4
 HELPER = "browser-helper/scoutops-browser-helper.zip"
 STABLE = {"favicon.svg", "midou-logo.jpg", "lucide-LICENSE.txt",
           "browser-helper/scoutops-browser-helper.zip"}
+HELPER_SOURCES = {"browser-helper/scoutops-browser-helper/" + name for name in
+                  ("manifest.json", "service-worker.js", "content-bridge.js", "permissions.html", "permissions.js", "permissions.css")}
+HELPER_SOURCES.add("apps/web/public/" + HELPER)
+
+
+def validate_static_changes(changed):
+    tooling = {"scripts/deploy-account-baota.py", "scripts/baota-account-static-release.py"}
+    if (not any(p.startswith("apps/web/src/") for p in changed) or
+            any(not p.startswith(("apps/web/src/", "docs/", "tests/")) and
+                p not in tooling and p not in HELPER_SOURCES for p in changed)):
+        raise RuntimeError("frontend_contains_non_static_changes")
+
 
 
 def allowed(name):
@@ -87,12 +99,15 @@ def verify_same_version_files(root, proof):
             raise RuntimeError("frontend_same_version_stable_changed")
 
 
-def install(root, uploaded, digest, build, previous, panel, check_public, required_node=None, same_version=None):
+def install(root, uploaded, digest, build, previous, panel, check_public, required_node=None, same_version=None, helper_sha=None):
     import fcntl
     import os
     import stat
 
     front = root / "frontend"
+    if helper_sha is not None and (same_version is not None or not re.fullmatch(r"[a-f0-9]{64}", str(helper_sha))):
+        raise RuntimeError("frontend_helper_digest_invalid")
+    expected_helper = same_version["helper_sha256"] if same_version else helper_sha
     if same_version is not None and (required_node is not None or build != previous):
         raise RuntimeError("frontend_same_version_identity_invalid")
     for p in (root, front, root / "config", root / "runtime", root / "runtime/tmp", front / "assets"):
@@ -144,12 +159,12 @@ def install(root, uploaded, digest, build, previous, panel, check_public, requir
         data = uploaded.read_bytes()
         if hashlib.sha256(data).hexdigest() != digest:
             raise RuntimeError("frontend_upload_digest_changed")
-        files, refs = read_bundle(data, same_version["helper_sha256"] if same_version else None)
+        files, refs = read_bundle(data, expected_helper)
         for name, content in files.items():
             target = front / name
             if target.resolve().parent != front / Path(name).parent or target.is_symlink():
                 raise RuntimeError("frontend_target_invalid")
-            if name != "index.html" and not (name == HELPER and same_version is not None) and target.exists():
+            if name != "index.html" and not (name == HELPER and expected_helper is not None) and target.exists():
                 if not target.is_file() or target.read_bytes() != content:
                     raise RuntimeError("frontend_existing_asset_differs:" + name)
 
@@ -168,19 +183,23 @@ def install(root, uploaded, digest, build, previous, panel, check_public, requir
 
         for name, content in files.items():
             target = front / name
-            if name != "index.html" and (not target.exists() or (name == HELPER and same_version is not None)):
+            if name != "index.html" and (not target.exists() or (name == HELPER and expected_helper is not None)):
                 publish(target, content)
         if any((front / n).read_bytes() != b for n, b in files.items() if n != "index.html"):
             raise RuntimeError("frontend_asset_readback_failed")
         index = files["index.html"]
         publish(front / "index.html", index)
-        check_release(index, {n: files[n] for n in refs})
+        public_assets = {n: files[n] for n in refs}
+        if expected_helper is not None:
+            public_assets[HELPER] = files[HELPER]
+        check_release(index, public_assets)
         if hashlib.sha256(live_env.read_bytes()).hexdigest() != before:
             raise RuntimeError("frontend_runtime_changed")
         if same_version is not None:
             verify_same_version_files(root, same_version)
         return {"status": True, "frontend_sha": build, "runtime_sha": previous,
-                "index_sha256": hashlib.sha256(index).hexdigest(), "verified_assets": len(files) - 1}
+                "index_sha256": hashlib.sha256(index).hexdigest(), "verified_assets": len(files) - 1,
+                "helper_sha256": expected_helper}
 
 
 def expected_scheduler_backpressure(path, now):
@@ -299,6 +318,8 @@ def deploy_static(repo, previous, deploy, ssh_connection, transfer, collection=N
     deploy["verify_production_sha_history"](repo, previous, build)
     required_node = None
     same_version = None
+    helper_sha = None
+    ship_helper = False
     if collection is None and build == previous:
         # Node was already published from this exact clean main. Do not infer
         # its files from BUILD_SHA alone; require the complete emitted payload.
@@ -314,14 +335,19 @@ def deploy_static(repo, previous, deploy, ssh_connection, transfer, collection=N
         required_node = required_collection_modules(collection)
     else:
         changed = git("diff", "--name-only", previous, build).splitlines()
-        tooling = {"scripts/deploy-account-baota.py", "scripts/baota-account-static-release.py"}
-        if (not any(p.startswith("apps/web/src/") for p in changed) or
-                any(not p.startswith(("apps/web/src/", "docs/", "tests/")) and p not in tooling for p in changed)):
-            raise RuntimeError("frontend_contains_non_static_changes")
+        validate_static_changes(changed)
+        ship_helper = any(p in HELPER_SOURCES for p in changed)
     subprocess.run([deploy["local_npm_executable"](), "run", "build:web"], cwd=repo, check=True)
     if git("rev-parse", "HEAD") != build or git("status", "--porcelain"):
         raise RuntimeError("frontend_source_changed_during_build")
     dist = repo / "apps/web/dist"
+    if ship_helper:
+        # Reuse the source-exact archive verifier; a digest alone is not provenance.
+        subprocess.run([deploy["local_node_executable"](), "--input-type=module", "-e",
+                        "import {assertBrowserHelperArchive} from './scripts/browser-helper-archive.mjs';await assertBrowserHelperArchive('./apps/web/public/browser-helper/scoutops-browser-helper.zip');"], cwd=repo, check=True)
+        helper_sha = hashlib.sha256((dist / HELPER).read_bytes()).hexdigest()
+        if helper_sha != hashlib.sha256((repo / "apps/web/public" / HELPER).read_bytes()).hexdigest():
+            raise RuntimeError("frontend_helper_dist_source_mismatch")
     if same_version is not None:
         import runpy
         package = runpy.run_path(str(repo / "scripts/account-release-package.py"))
@@ -341,7 +367,7 @@ def deploy_static(repo, previous, deploy, ssh_connection, transfer, collection=N
                     name = path.relative_to(dist).as_posix()
                     if not allowed(name):
                         raise RuntimeError("frontend_dist_unexpected:" + name)
-                    if name not in STABLE or (same_version is not None and name == HELPER):
+                    if name not in STABLE or ((same_version is not None or helper_sha is not None) and name == HELPER):
                         tar.add(path, arcname=name, recursive=False)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         root = deploy["PROJECT_ROOT"]
@@ -360,15 +386,15 @@ def deploy_static(repo, previous, deploy, ssh_connection, transfer, collection=N
             try:
                 transfer(ssh, archive, upload, own_upload)
                 text = Path(__file__).read_text(encoding="utf-8")
-                source = "code=" + repr(text) + "\nargs=" + repr((root, upload, digest, build, previous, required_node, same_version)) + r'''
+                source = "code=" + repr(text) + "\nargs=" + repr((root, upload, digest, build, previous, required_node, same_version, helper_sha)) + r'''
 import json,sys
 from pathlib import Path
 sys.path[:0]=['/www/server/panel','/www/server/panel/class']
 import public
 module={'__name__':'scoutops_static'}
 exec(compile(code,'scoutops_static','exec'),module)
-root,upload,digest,build,previous,required_node,same_version=args
-result=module['install'](Path(root),Path(upload),digest,build,previous,public,module['remote_check'],required_node,same_version)
+root,upload,digest,build,previous,required_node,same_version,helper_sha=args
+result=module['install'](Path(root),Path(upload),digest,build,previous,public,module['remote_check'],required_node,same_version,helper_sha)
 print('SCOUTOPS_RESULT='+json.dumps(result))
 '''
                 if same_version is None:

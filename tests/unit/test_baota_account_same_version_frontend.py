@@ -188,7 +188,8 @@ class SameVersionFrontendTest(unittest.TestCase):
             def execute(ssh, source, python):
                 events.append("stdin_install")
                 values = ast.literal_eval(ast.parse(source).body[1].value)
-                root, uploaded, digest, build, previous, overlay, proof = values
+                root, uploaded, digest, build, previous, overlay, proof, helper_digest = values
+                self.assertIsNone(helper_digest)
                 self.assertIsNone(overlay)
                 self.assertEqual(proof, f.proof)
                 return STATIC["install"](Path(root), Path(uploaded), digest, build, previous, f.panel,
