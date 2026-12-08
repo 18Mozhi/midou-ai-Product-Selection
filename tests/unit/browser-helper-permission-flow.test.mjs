@@ -87,7 +87,7 @@ test("helper readiness never requests permission or reads cookies", async () => 
     r = await f.send("bridge.ping");
   assert.equal(r.ok, true);
   assert.equal(r.data.cookie_permission_flow, "extension_popup");
-  assert.equal(r.data.version, "1.0.5");
+  assert.equal(r.data.version, "1.0.6");
   assert.deepEqual(f.calls, []);
 });
 test("worker restart cannot lose a popup permission plan; reading remains a separate manual action", async () => {
@@ -97,7 +97,10 @@ test("worker restart cannot lose a popup permission plan; reading remains a sepa
   f.reset();
   const plan = await f.plan("https://www.amazon.com");
   assert.equal(plan.ok, true);
-  assert.deepEqual(JSON.parse(JSON.stringify(plan.data.origins)), ["https://www.amazon.com/*"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(plan.data.origins)), [
+    "https://www.amazon.com/*",
+    "https://amazon.com/*",
+  ]);
   assert.equal(
     f.calls.some(([name]) => ["request", "read"].includes(name)),
     false,

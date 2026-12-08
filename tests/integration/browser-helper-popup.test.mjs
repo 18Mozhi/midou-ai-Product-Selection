@@ -87,7 +87,7 @@ for (const mode of [
                 ok: true,
                 data: {
                   origin: "https://www.amazon.com",
-                  origins: ["https://www.amazon.com/*"],
+                  origins: ["https://www.amazon.com/*", "https://amazon.com/*"],
                 },
               }),
             },
@@ -180,7 +180,7 @@ for (const mode of [
           .waitFor();
         assert.deepEqual(await page.evaluate(() => window.__calls), [
           {
-            input: { origins: ["https://www.amazon.com/*"] },
+            input: { origins: ["https://www.amazon.com/*", "https://amazon.com/*"] },
             activeGesture: true,
           },
         ]);

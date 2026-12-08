@@ -6,6 +6,7 @@ const BRIDGE_ORIGINS = new Set([
   "http://localhost:5173",
 ]);
 const COOKIE_PARENT_DOMAIN_PERMISSIONS = new Map([
+  ["www.amazon.com", "https://amazon.com/*"],
   ["s.1688.com", "https://*.1688.com/*"],
 ]);
 
@@ -135,7 +136,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   const operation =
     request.action === "bridge.ping"
-      ? Promise.resolve({ protocol: 1, version: "1.0.5", cookie_permission_flow: "extension_popup" })
+      ? Promise.resolve({ protocol: 1, version: "1.0.6", cookie_permission_flow: "extension_popup" })
       : request.action === "cookies.read"
       ? readCookies(request.payload, sender.tab?.id)
       : request.action === "erp.products.read"

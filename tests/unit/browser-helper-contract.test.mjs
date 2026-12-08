@@ -75,7 +75,7 @@ test("browser helper is restricted to ai选品 origins and never returns ERP tok
   assert.doesNotMatch(worker, /return\s+\{[^}]*token/s);
   assert.match(bridge, /scoutops-browser-bridge/);
   assert.match(credentialCenter, /error\.message === "browser_cookie_empty"/);
-  assert.match(credentialCenter, /当前浏览器没有这个来源可用的 Cookie/);
+  assert.match(credentialCenter, /当前浏览器未读取到这个来源可用的 Cookie/);
 });
 
 test("published browser helper archive exactly matches the reviewed extension source", async () => {

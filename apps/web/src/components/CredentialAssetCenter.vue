@@ -632,15 +632,15 @@ async function acquireBrowserCookies() {
       return;
     message.value =
       error instanceof Error && error.message === "browser_cookie_empty"
-        ? "当前浏览器没有这个来源可用的 Cookie。请先在刚打开的来源页面完成登录，再重新读取。"
+        ? "当前浏览器未读取到这个来源可用的 Cookie；这不代表未登录。请核对来源域名、浏览器档案及完整域名权限；不会自动保存或绑定。"
         : error instanceof Error && error.message === "browser_helper_unavailable"
           ? "没有连接到浏览器助手。请下载并解压助手，在 Chrome 扩展程序中加载解压后的目录，再刷新本平台页面。"
           : error instanceof Error && error.message === "browser_helper_response_timeout"
             ? "助手已连接，但读取未在 15 秒内完成。请检查 Chrome 的来源授权提示，再手动重新读取；不会自动重试或保存。"
             : error instanceof Error && error.message === "browser_cookie_permission_required"
-              ? "助手已连接，但尚未获得当前来源权限。请点击 Chrome 工具栏中的“ai选品浏览器助手”图标，在授权窗口核对来源并点击“确认授权此来源”，再回后台点读取；授权不会读取 Cookie。"
+              ? "助手已连接，但来源 Cookie 权限尚未完整授权。请在助手窗口核对列出的精确域名并确认授权，再回后台点读取；授权不会读取 Cookie。"
               : error instanceof Error && error.message === "browser_helper_upgrade_required"
-                ? "当前助手版本过旧。请下载 1.0.5 或更新版本，在扩展程序中重新加载，并刷新本平台页面。"
+                ? "当前助手版本过旧。请下载 1.0.6 或更新版本，在扩展程序中重新加载，并刷新本平台页面。"
                 : error instanceof Error && error.message === "browser_helper_reload_required"
                   ? "助手刚更新或已失去连接，请先刷新本平台页面再读取。"
                   : "浏览器助手未能完成读取。请确认来源权限后重新读取；不会自动重试或保存 Cookie。";
@@ -1721,7 +1721,7 @@ onActivated(() => {
                 <a
                   href="/browser-helper/scoutops-browser-helper.zip"
                   download="scoutops-browser-helper.zip"
-                  >下载浏览器助手 1.0.5</a
+                  >下载浏览器助手 1.0.6</a
                 >
               </div>
               <p>打开助手即可核对当前所选来源；授权不会读取 Cookie，读取后也不会自动保存。</p>
