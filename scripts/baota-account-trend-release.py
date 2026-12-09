@@ -678,7 +678,7 @@ def restart_identity_valid(before, after, python_transport=False):
 
 
 def install(root, expected_runtime, expected_module, build, encoded, digest, scheduler=None, rollback=False,
-            report_action=None, amazon_modules=None, collection=None, admin_ai=None, pre_repair_available=None):
+            report_action=None, amazon_modules=None, collection=None, admin_ai=None, pre_repair_available=None, amazon_region=None):
     root = Path(root)
     if root != Path("/www/wwwroot/ai选品"):
         raise RuntimeError("trend_project_mismatch")
@@ -693,6 +693,12 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
     import urllib.request
 
     global MODULE_PHASE
+    if amazon_region is not None and (
+            expected_runtime != "bcbb9986c5bf5ea58fe8368ca10f646b2d168e14"
+            or expected_module or encoded or digest or scheduler is not None or rollback
+            or report_action is not None or amazon_modules is not None or collection is not None
+            or admin_ai is not None or pre_repair_available is not None):
+        raise RuntimeError("amazon_region_release_scope_invalid")
     if pre_repair_available is not None and admin_ai is None:
         raise RuntimeError("trend_pre_repair_health_scope_invalid")
     if admin_ai is not None and (expected_runtime != REPORT_RUNTIME_BASE or scheduler is not None
@@ -793,7 +799,9 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
             result["python"] = sorted(result.get("python", []))
             return result
 
-        if admin_ai is not None:
+        if amazon_region is not None:
+            replacements, protected_modules = prepare_amazon_region(root, amazon_region, read_file)
+        elif admin_ai is not None:
             replacements, protected_modules = prepare_admin_ai(root, admin_ai, read_file)
         elif amazon_modules is not None:
             folders = [root / AMAZON_DIR, root / AMAZON_DIR / "bootstrap"]
@@ -821,7 +829,7 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
             raise RuntimeError("trend_baseline_not_ready")
         staged, replaced = {}, []
         # Keep original bytes only in memory, to unwind a partial write before restart.
-        originals = {path: (None if (collection == "administrator_cookie" or admin_ai is not None) and not path.exists() else read_file(path, 131072)) for path in replacements} if amazon_modules is not None or admin_ai is not None else {}
+        originals = {path: (None if (collection == "administrator_cookie" or admin_ai is not None) and not path.exists() else read_file(path, 131072)) for path in replacements} if amazon_modules is not None or admin_ai is not None or amazon_region is not None else {}
         try:
             for path, (incoming, _, _) in replacements.items():
                 is_new = (collection == "administrator_cookie" or admin_ai is not None) and not path.exists()
@@ -842,7 +850,7 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
                 MODULE_PHASE = "installing"
             MODULE_PHASE = "installed"
         except Exception:
-            for path in reversed(replaced) if amazon_modules is not None or admin_ai is not None else ():
+            for path in reversed(replaced) if amazon_modules is not None or admin_ai is not None or amazon_region is not None else ():
                 if originals[path] is None:
                     path.unlink()
                     continue
@@ -856,7 +864,7 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
                     os.fchmod(stream.fileno(), metadata.st_mode & 0o777)
                     os.fsync(stream.fileno())
                 os.replace(scratch, path)
-            if amazon_modules is not None or admin_ai is not None:
+            if amazon_modules is not None or admin_ai is not None or amazon_region is not None:
                 MODULE_PHASE = "not_installed"
             raise
         finally:
@@ -865,7 +873,7 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
                     os.unlink(scratch)
 
         def modules_match():
-            return all(read_file(path, 131072 if amazon_modules is not None or admin_ai is not None else 65536) == item[0] for path, item in replacements.items())
+            return all(read_file(path, 131072 if amazon_modules is not None or admin_ai is not None or amazon_region is not None else 65536) == item[0] for path, item in replacements.items())
 
         if not modules_match():
             raise RuntimeError("trend_module_readback_failed")
@@ -893,7 +901,9 @@ def install(root, expected_runtime, expected_module, build, encoded, digest, sch
             raise RuntimeError("trend_unexpected_runtime_change")
         receipt = {"status": True, "overlay_sha": build, "runtime_base_sha": expected_runtime,
                    "restarted": "ai选品-python" if python_transport else "ai选品", "node_before": pids, "node_after": after}
-        if admin_ai is not None:
+        if amazon_region is not None:
+            receipt.update(amazon_region_source=build, modules={str(path.relative_to(root)): {"previous": item[1], "installed": item[2]} for path, item in replacements.items()})
+        elif admin_ai is not None:
             receipt.update(admin_ai_source=build, modules={str(path.relative_to(root / "backend")): {"previous": item[1], "installed": item[2]} for path, item in replacements.items()})
         elif amazon_modules is not None:
             receipt.update(modules={str(path.relative_to(root / ("python" if python_transport else "backend" if collection is not None else AMAZON_DIR))): {"previous": item[1], "installed": item[2]}

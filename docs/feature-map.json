@@ -17,7 +17,23 @@
       "docs/amazon-administrator-cookie.md",
       "docs/openapi.yaml"
     ],
-    "contract": "Approved10001 observation ZIP;bound administrator Cookie proves identity,prepares only mismatching current collection session through existing provider modal/CSRF LOCATION_INPUT chain,then rereads exact original URL and strictly proves ZIP.Same context and original saved credential unchanged;no address-book/address-ID writes,no anonymous-cache reuse,one attempt,no new permissions/proxy/TLS relaxation.No Cookie/profile identity fallback;captcha/login/HTTP/origin and dual-transport same-product gates retained.Only postal wait TimeoutError becomes nonretryable amazon_delivery_postal_unverified,not a network or Cookie expiry claim.No production config/release/restart/1688/concurrency/DB/replay action."
+    "contract": "Approved10001 observation ZIP;bound administrator Cookie proves identity,prepares only mismatching current collection session through existing provider modal/CSRF LOCATION_INPUT chain,then rereads exact original URL and strictly proves ZIP.Same context and original saved credential unchanged;no address-book/address-ID writes,no anonymous-cache reuse,one attempt,no new permissions/proxy/TLS relaxation.No Cookie/profile identity fallback;captcha/login/HTTP/origin and dual-transport same-product gates retained.Only postal wait TimeoutError becomes nonretryable amazon_delivery_postal_unverified,not a network or Cookie expiry claim.Production region publication is separately bound by the pinned release scope below;no1688/concurrency/DB/replay action.",
+    "release": {
+      "command": "--amazon-region-only",
+      "runtimeBase": "bcbb9986c5bf5ea58fe8368ca10f646b2d168e14",
+      "sourceFiles": [
+        "scripts/deploy-account-baota.py",
+        "scripts/baota-amazon-region-release.py",
+        "scripts/baota-account-trend-release.py"
+      ],
+      "testFiles": [
+        "tests/unit/test_baota_amazon_region_release.py"
+      ],
+      "docs": [
+        "docs/amazon-region-release.md"
+      ],
+      "scope": "Pinned five modules, existing ZIP key10001 and Vue assets only; original owner pause/four zeros/project lock/BaoTa Node restart; Python/helper/1688/DB/concurrency/replay unchanged; exact source SHA overlay receipt separate from runtime base; formal dual-transport gate before audited recovery."
+    }
   },
   "platformAdminCleanLayout": {
     "sourceFiles": [
