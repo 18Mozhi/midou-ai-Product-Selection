@@ -839,6 +839,7 @@ def main():
     action.add_argument("--task-cleanup-node-only", action="store_true")
     action.add_argument("--task-cleanup-rebase-node-only", action="store_true")
     action.add_argument("--task-cleanup-dba-rebase-node-only", action="store_true")
+    action.add_argument("--amazon-intake-only", action="store_true")
     action.add_argument("--amazon-region-only", action="store_true")
     action.add_argument("--amazon-cookie-session", action="store_true")
     action.add_argument("--amazon-cookie-session-frontend", action="store_true")
@@ -935,6 +936,18 @@ def main():
     parser.add_argument("--task-cleanup-dba-receipt-templates-sha256")
     scripts = pathlib.Path(__file__).resolve().parent
     args = parser.parse_args()
+    if args.amazon_intake_only:
+        region = runpy.run_path(str(pathlib.Path(__file__).resolve().parent / "baota-amazon-intake-release.py"))
+        allowed = {"amazon_intake_only", "expected_previous_sha", "expected_module_sha256"}
+        if (any(value for key, value in vars(args).items() if key not in allowed)
+                or args.expected_previous_sha != region["BASE"]
+                or args.expected_module_sha256 != region["BEFORE"][region["ENGINE"]]):
+            parser.error("Amazon intake release requires exact current runtime and engine; no other actions")
+        print(json.dumps(region["publish"](pathlib.Path(__file__).resolve().parent.parent,
+            runpy.run_path(str(pathlib.Path(__file__).resolve().parent / "deploy-baota.py")),
+            project_ssh, transfer_exclusive)))
+        return
+
     if args.amazon_region_only:
         region = runpy.run_path(str(pathlib.Path(__file__).resolve().parent / "baota-amazon-region-release.py"))
         allowed = {"amazon_region_only", "expected_previous_sha", "expected_module_sha256"}

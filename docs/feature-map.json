@@ -24,7 +24,21 @@
       "docs/collection-automatic-intake-control.md",
       "docs/openapi.yaml"
     ],
-    "contract": "LOCAL ONLY. Explicit all/amazon_product enable intent; UI defaults Amazon; current locked source policy intersects same-account historical cursors. Original rule keywords and exact paused versions; source status/terms/circuit/ownership/capacity/lease gates unchanged. No pending wave before Amazon enable. Source-ID final guards, no1688 task/sourcing graph/fake empty result, no history/deadletter recovery scans in Amazon-only mode. Existing pending-wave backpressure retained. MySQL57 column migration0198 is a separate future production gate;missing schema fails closed. No production operation,restart,concurrency/Cookie/source-state change in this task. No rollback to unscoped old Worker while restricted intake is enabled."
+    "contract": "LOCAL ONLY. Explicit all/amazon_product enable intent; UI defaults Amazon; current locked source policy intersects same-account historical cursors. Original rule keywords and exact paused versions; source status/terms/circuit/ownership/capacity/lease gates unchanged. No pending wave before Amazon enable. Source-ID final guards, no1688 task/sourcing graph/fake empty result, no history/deadletter recovery scans in Amazon-only mode. Existing pending-wave backpressure retained. MySQL57 column migration0198 is a separate future production gate;missing schema fails closed. No production operation,restart,concurrency/Cookie/source-state change in this task. No rollback to unscoped old Worker while restricted intake is enabled.",
+    "release": {
+      "cli": "--amazon-intake-only",
+      "sourceFiles": [
+        "scripts/deploy-account-baota.py",
+        "scripts/baota-account-trend-release.py",
+        "scripts/baota-amazon-intake-release.py",
+        "scripts/amazon-intake-migration.mjs"
+      ],
+      "testFiles": [
+        "tests/unit/test_baota_amazon_intake_release.py",
+        "tests/unit/amazon-intake-migration.test.mjs"
+      ],
+      "contract": "Explicit8-module pinned overlay and original0198migration; original owner drain/lock/BaoTa Node restart,old6rows/schema exact preservation,existing migration ledger;no Python/env/concurrency/1688/model-service/backup/replay changes;automatic intake remains disabled until separate original UI action."
+    }
   },
   "amazonAdministratorPostalProof20261209": {
     "sourceFiles": [
