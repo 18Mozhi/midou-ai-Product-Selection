@@ -32,17 +32,28 @@ const context = {
   traceId: "test",
   idempotencyKey: "stable-key",
 };
-const body = { enabled: true, reason: "管理员开启采集", resume_operation_id: id(2) };
+const body = {
+  enabled: true,
+  reason: "管理员开启采集",
+  resume_operation_id: id(2),
+  intake_scope: "all",
+};
 function fixture({
   changedSchedule = false,
   changedRule = false,
   auditFailure = false,
   noReceipt = false,
+  activeTasks = 0,
+  sourceReady = true,
+  nativeMode = true,
+  ruleMarket = "US",
 } = {}) {
   let state = { schedules: 0, rules: 0, audits: 0 },
     saved,
     prior;
-  const sql = [];
+  const sql = [],
+    parameters = [];
+  let intakeScope = "all";
   const c = {
     release() {},
     destroy() {},
@@ -55,6 +66,17 @@ function fixture({
     },
     async query(q, p = []) {
       sql.push(q);
+      if (q.startsWith("SHOW COLUMNS FROM collection_tasks"))
+        return [
+          (nativeMode ? ["account_id"] : ["organization_id", "workspace_id"]).map((Field) => ({
+            Field,
+          })),
+        ];
+      parameters.push(p);
+      if (q.startsWith("SELECT COUNT(*) n FROM automatic_source_schedules")) return [[{ n: 0 }]];
+      if (q.startsWith("SELECT COUNT(*) n FROM collection_tasks")) return [[{ n: activeTasks }]];
+      if (q.startsWith("SELECT p.id,p.markets_json FROM providers"))
+        return [sourceReady ? [{ id: id(9), markets_json: ["US"] }] : []];
       if (q.includes("GET_LOCK")) return [[{ acquired: 1 }]];
       if (q.includes("RELEASE_LOCK")) return [[{ released: 1 }]];
       if (q === "START TRANSACTION READ ONLY") return [[]];
@@ -70,13 +92,22 @@ function fixture({
       }
       if (q.startsWith("SELECT (SELECT COUNT"))
         return [
-          [{ enabled_schedules: state.schedules, enabled_rules: state.rules, waiting_tasks: 0 }],
+          [
+            {
+              enabled_schedules: state.schedules,
+              enabled_rules: state.rules,
+              waiting_tasks: 0,
+              intake_scopes: state.schedules ? intakeScope : null,
+            },
+          ],
         ];
       if (q.startsWith("SELECT id FROM users")) return [[{ id: id(1) }]];
       if (q.startsWith("SELECT s.id")) return [changedSchedule ? [] : [{ id: id(3) }]];
-      if (q.startsWith("SELECT r.id")) return [changedRule ? [] : [{ id: id(4) }]];
+      if (q.startsWith("SELECT r.id"))
+        return [changedRule ? [] : [{ id: id(4), market: ruleMarket }]];
       if (q.startsWith("UPDATE automatic_source")) {
         state.schedules++;
+        intakeScope = p[0];
         return [{ affectedRows: 1 }];
       }
       if (q.startsWith("UPDATE trend_monitoring")) {
@@ -102,6 +133,8 @@ function fixture({
     service: new CollectionIntakeService({ getConnection: async () => c }),
     sql,
     state: () => state,
+    parameters,
+    scope: () => intakeScope,
   };
 }
 test("enable restores only audited schedules and exact paused rule versions, never creates or replays tasks", async () => {
@@ -239,3 +272,39 @@ for (const opts of [{ deny: true }, { rehearsal: true }])
       await f.app.close();
     }
   });
+
+test("Amazon-only enable is scoped, audited and creates no task or provider write", async () => {
+  const f = fixture();
+  const result = await f.service.update({ ...body, intake_scope: "amazon_product" }, context);
+  assert.equal(result.intake_scope, "amazon_product");
+  assert.equal(f.scope(), "amazon_product");
+  assert.equal((await f.service.read()).intake_scope, "amazon_product");
+  assert.equal(result.replayed_tasks, 0);
+  assert.equal(result.recovered_sources, 0);
+  assert.ok(f.sql.some((s) => s.includes("JSON_LENGTH(r.include_keywords_json)>0")));
+  assert.ok(!f.sql.some((s) => /^(INSERT INTO collection|UPDATE providers|DELETE|ALTER)/.test(s)));
+  await assert.rejects(
+    f.service.update(body, context),
+    (e) => e.code === "collection_intake_idempotency_conflict",
+  );
+});
+for (const options of [
+  { activeTasks: 1 },
+  { sourceReady: false },
+  { nativeMode: false },
+  { ruleMarket: "CN" },
+])
+  test("Amazon-only preflight rejects safely " + JSON.stringify(options), async () => {
+    const f = fixture(options);
+    await assert.rejects(f.service.update({ ...body, intake_scope: "amazon_product" }, context));
+    assert.deepEqual(f.state(), { schedules: 0, rules: 0, audits: 0 });
+  });
+test("enable never silently interprets a missing scope as all sources", async () => {
+  const f = fixture();
+  const { intake_scope, ...missing } = body;
+  await assert.rejects(
+    f.service.update(missing, context),
+    (e) => e.code === "collection_intake_scope_invalid",
+  );
+  assert.equal(f.sql.length, 0);
+});

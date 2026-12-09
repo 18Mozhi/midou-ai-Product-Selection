@@ -4263,6 +4263,7 @@ paths:
                     required:
                       [
                         automatic_enabled,
+                        intake_scope,
                         enabled_schedules,
                         enabled_rules,
                         waiting_tasks,
@@ -4272,6 +4273,7 @@ paths:
                       ]
                     properties:
                       automatic_enabled: { type: boolean }
+                      intake_scope: { type: string, enum: [disabled, all, amazon_product, mixed] }
                       enabled_schedules: { type: integer, minimum: 0 }
                       enabled_rules: { type: integer, minimum: 0 }
                       waiting_tasks: { type: integer, minimum: 0 }
@@ -4282,7 +4284,7 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
     post:
       summary: Explicit audited administrator enable or disable of automatic collection
-      description: Requires platform:superadmin, exact configured Origin and Idempotency-Key. False disables existing schedules, pauses enabled rules and cancels queued/scheduled tasks only after existing work drains. True requires the current nonempty shutdown resume_operation_id and restores only that receipt's schedule IDs and exact paused rule versions with active owners; changed/deleted rows reject atomically. Same actor/key replays its receipt; changed intent is a conflict. Rehearsal writes fail closed. Never changes concurrency, source circuits, Cookie, schema or evidence; never replays dead letters or deletes task history. This is not the separately gated permanent purge.
+      description: Requires platform:superadmin, exact configured Origin and Idempotency-Key. False disables existing schedules, pauses enabled rules and cancels queued/scheduled tasks only after existing work drains. True additionally requires explicit intake_scope (all or amazon_product); omitted scope is rejected. Amazon-only requires no unfinished task wave, no enabled schedule, original nonempty keyword rules and an enabled approved non-circuit-open Amazon source. Its fresh automatic tasks are source-isolated and historical recovery scans remain off. True requires the current nonempty shutdown resume_operation_id and restores only that receipt's schedule IDs and exact paused rule versions with active owners; changed/deleted rows reject atomically. Same actor/key replays its receipt; changed intent is a conflict. Rehearsal writes fail closed. Never changes concurrency, source circuits, Cookie, schema or evidence; never replays dead letters or deletes task history. This is not the separately gated permanent purge.
       security: [{ HttpOnlySession: [] }]
       parameters:
         - { name: Origin, in: header, required: true, schema: { type: string } }
@@ -4300,8 +4302,14 @@ paths:
               type: object
               additionalProperties: false
               required: [enabled, reason]
+              oneOf:
+                - properties: { enabled: { enum: [true] } }
+                  required: [resume_operation_id, intake_scope]
+                - properties: { enabled: { enum: [false] } }
+                  not: { required: [intake_scope] }
               properties:
                 enabled: { type: boolean }
+                intake_scope: { type: string, enum: [all, amazon_product], description: Required for enable; forbidden for disable. }
                 reason: { type: string, minLength: 2, maxLength: 500 }
                 resume_operation_id:
                   {
@@ -4326,6 +4334,7 @@ paths:
                     properties:
                       operation_id: { type: string, format: uuid }
                       automatic_enabled: { type: boolean }
+                      intake_scope: { type: string, enum: [all, amazon_product] }
                       reason: { type: string }
                       replayed: { type: boolean }
                       enabled_schedules: { type: integer }

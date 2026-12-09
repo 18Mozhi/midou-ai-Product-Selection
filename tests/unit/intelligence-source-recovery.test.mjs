@@ -32,7 +32,13 @@ function setup(options = {}) {
   let now = new Date("2026-10-18T00:00:00Z");
   let replay = options.replay ?? false;
   const original = options.accountOnly
-    ? {id:task.id, account_id:"owner", priority:task.priority, trace_id:task.trace_id, created_by:task.created_by}
+    ? {
+        id: task.id,
+        account_id: "owner",
+        priority: task.priority,
+        trace_id: task.trace_id,
+        created_by: task.created_by,
+      }
     : task;
   const c = {
     beginTransaction: async () => calls.push(["begin"]),
@@ -40,7 +46,8 @@ function setup(options = {}) {
     rollback: async () => calls.push(["rollback"]),
     release: () => calls.push(["release"]),
     query: async (sql, values = []) => {
-      if (sql.startsWith("SELECT control_schedule.id")) return [[{id:"owned-enabled-intake"}]];
+      if (sql.startsWith("SELECT control_schedule.id"))
+        return [[{ id: "owned-enabled-intake", intake_scope: "all" }]];
       calls.push([sql, values]);
       assert.equal((sql.match(/\?/g) ?? []).length, values.length, sql);
       if (sql.startsWith("SELECT p.id,p.version"))
@@ -57,14 +64,29 @@ function setup(options = {}) {
                 },
               ],
         ];
-      if (sql.startsWith("SELECT COUNT(*) count") || sql.startsWith("SELECT (SELECT COUNT(*) FROM collection_tasks backlog")) return [[{ count: options.backlog ?? 0 }]];
+      if (
+        sql.startsWith("SELECT COUNT(*) count") ||
+        sql.startsWith("SELECT (SELECT COUNT(*) FROM collection_tasks backlog")
+      )
+        return [[{ count: options.backlog ?? 0 }]];
       if (sql.startsWith("SHOW COLUMNS FROM normalized_records"))
-        return [(options.native ? ["account_id"] : ["organization_id","workspace_id"]).map(Field => ({ Field }))];
+        return [
+          (options.native ? ["account_id"] : ["organization_id", "workspace_id"]).map((Field) => ({
+            Field,
+          })),
+        ];
       if (sql.startsWith("SHOW COLUMNS FROM collection_tasks"))
-        return [(options.accountOnly ? ["account_id"] : ["organization_id","workspace_id"]).map(Field => ({ Field }))];
+        return [
+          (options.accountOnly ? ["account_id"] : ["organization_id", "workspace_id"]).map(
+            (Field) => ({ Field }),
+          ),
+        ];
       if (sql.startsWith("SHOW COLUMNS FROM trend_topics"))
-        return [(options.topicFields ?? ["account_id"]).map(Field => ({ Field }))];
-      if (sql.startsWith("SELECT t.id,t.organization_id") || sql.startsWith("SELECT t.id,t.account_id"))
+        return [(options.topicFields ?? ["account_id"]).map((Field) => ({ Field }))];
+      if (
+        sql.startsWith("SELECT t.id,t.organization_id") ||
+        sql.startsWith("SELECT t.id,t.account_id")
+      )
         return [
           [
             {
@@ -82,9 +104,13 @@ function setup(options = {}) {
       if (sql.startsWith("SELECT * FROM collection_subqueries"))
         return [options.queries ?? [query]];
       if (sql.startsWith("SELECT s.source_id FROM account_owned_records"))
-        return [options.foreignSubqueryOrEvent ? [] : [{source_id:query.id}]];
+        return [options.foreignSubqueryOrEvent ? [] : [{ source_id: query.id }]];
       if (sql.startsWith("SELECT n.id"))
-        return [options.provenance === false ? [] : [{ id: sourceId, account_id: "owner", reason: "exclusive_owner" }]];
+        return [
+          options.provenance === false
+            ? []
+            : [{ id: sourceId, account_id: "owner", reason: "exclusive_owner" }],
+        ];
       if (sql.startsWith("INSERT INTO collection_tasks")) {
         replay = true;
         return [{ affectedRows: 1 }];
@@ -115,36 +141,44 @@ function setup(options = {}) {
 }
 
 test("account-only recovery keeps the original task reference and rejects foreign audit lineage", async () => {
-  for (const foreignSubqueryOrEvent of [false,true]) {
-    const {recovery,calls}=setup({native:true,accountOnly:true,foreignSubqueryOrEvent});
-    assert.equal(await recovery.processOnce(),foreignSubqueryOrEvent?0:1);
-    const [candidate]=calls.find(([sql])=>sql.startsWith("SELECT t.id,t.account_id"));
-    assert.match(candidate,/sub_owner.account_id=t.account_id/);
-    assert.match(candidate,/event_owner.account_id=t.account_id/);
-    assert.match(candidate,/BINARY origin.request_id=BINARY t.request_id AND BINARY origin.trace_id=BINARY t.trace_id/);
-    assert.match(candidate,/origin.account_id=n.account_id AND t.account_id=n.account_id/);
-    const [checkSql,args]=calls.find(([sql])=>sql.startsWith("SELECT s.source_id FROM account_owned_records"));
-    assert.match(checkSql,/a.account_id=s.account_id/);
-    assert.match(checkSql,/BINARY original.request_id=BINARY e.request_id AND BINARY original.trace_id=BINARY e.trace_id/);
-    assert.deepEqual(args,[task.id,query.id,"owner"]);
-    const writes=calls.filter(([sql])=>sql.startsWith("INSERT"));
-    if(foreignSubqueryOrEvent)assert.equal(writes.length,0);
+  for (const foreignSubqueryOrEvent of [false, true]) {
+    const { recovery, calls } = setup({ native: true, accountOnly: true, foreignSubqueryOrEvent });
+    assert.equal(await recovery.processOnce(), foreignSubqueryOrEvent ? 0 : 1);
+    const [candidate] = calls.find(([sql]) => sql.startsWith("SELECT t.id,t.account_id"));
+    assert.match(candidate, /sub_owner.account_id=t.account_id/);
+    assert.match(candidate, /event_owner.account_id=t.account_id/);
+    assert.match(
+      candidate,
+      /BINARY origin.request_id=BINARY t.request_id AND BINARY origin.trace_id=BINARY t.trace_id/,
+    );
+    assert.match(candidate, /origin.account_id=n.account_id AND t.account_id=n.account_id/);
+    const [checkSql, args] = calls.find(([sql]) =>
+      sql.startsWith("SELECT s.source_id FROM account_owned_records"),
+    );
+    assert.match(checkSql, /a.account_id=s.account_id/);
+    assert.match(
+      checkSql,
+      /BINARY original.request_id=BINARY e.request_id AND BINARY original.trace_id=BINARY e.trace_id/,
+    );
+    assert.deepEqual(args, [task.id, query.id, "owner"]);
+    const writes = calls.filter(([sql]) => sql.startsWith("INSERT"));
+    if (foreignSubqueryOrEvent) assert.equal(writes.length, 0);
     else {
-      assert.match(writes[0][0],/^INSERT INTO collection_tasks \(id,account_id,/);
-      assert.deepEqual(writes[0][1].slice(1,3),["owner",task.priority]);
-      assert.equal(writes[0][1][5],task.id);
-      assert.equal(writes[0][1][8],task.trace_id);
-      const [ledger]=writes.at(-1)[1];
-      assert.equal(ledger.length,4);
-      assert.ok(ledger.every(row=>row[2]==="owner"&&row[3]==="exclusive_owner"));
+      assert.match(writes[0][0], /^INSERT INTO collection_tasks \(id,account_id,/);
+      assert.deepEqual(writes[0][1].slice(1, 3), ["owner", task.priority]);
+      assert.equal(writes[0][1][5], task.id);
+      assert.equal(writes[0][1][8], task.trace_id);
+      const [ledger] = writes.at(-1)[1];
+      assert.equal(ledger.length, 4);
+      assert.ok(ledger.every((row) => row[2] === "owner" && row[3] === "exclusive_owner"));
     }
-    for(const [sql] of calls.filter(([s])=>!s.startsWith("SHOW COLUMNS")))
-      assert.doesNotMatch(sql,/organization_id|workspace_id|JOIN organizations|JOIN workspaces/);
+    for (const [sql] of calls.filter(([s]) => !s.startsWith("SHOW COLUMNS")))
+      assert.doesNotMatch(sql, /organization_id|workspace_id|JOIN organizations|JOIN workspaces/);
   }
 });
 
 test("0190 and 0191 recover only a proven owner and register the child graph atomically", async () => {
-  for (const topicFields of [["account_id"], ["organization_id","workspace_id"]]) {
+  for (const topicFields of [["account_id"], ["organization_id", "workspace_id"]]) {
     const { recovery, calls } = setup({ native: true, topicFields });
     assert.equal(await recovery.processOnce(), 1);
     const candidate = calls.find(([sql]) => sql.startsWith("SELECT t.id,t.organization_id"));
@@ -159,12 +193,30 @@ test("0190 and 0191 recover only a proven owner and register the child graph ato
         assert.doesNotMatch(sql, /st.organization_id|st.workspace_id/);
       } else assert.match(sql, /st.organization_id=origin.organization_id/);
     }
-    assert.match(recheck[0], /JOIN collection_tasks t ON t.id=\?.*JOIN account_owned_records recovery_owner/);
-    assert.deepEqual(recheck[1], [task.id, sourceId, task.organization_id, task.workspace_id, target.query]);
+    assert.match(
+      recheck[0],
+      /JOIN collection_tasks t ON t.id=\?.*JOIN account_owned_records recovery_owner/,
+    );
+    assert.deepEqual(recheck[1], [
+      task.id,
+      sourceId,
+      task.organization_id,
+      task.workspace_id,
+      target.query,
+    ]);
     const ownerWrite = calls.find(([sql]) => sql.startsWith("INSERT INTO account_owned_records"));
-    const insertIds = calls.filter(([sql]) => /^INSERT INTO collection_(tasks|subqueries|task_events)/.test(sql)).map(([, values]) => values[0]);
-    assert.deepEqual(ownerWrite[1][0], ["collection_tasks","collection_subqueries","collection_task_events","collection_task_events"]
-      .map((table, i) => [table, insertIds[i], "owner", "exclusive_owner"]));
+    const insertIds = calls
+      .filter(([sql]) => /^INSERT INTO collection_(tasks|subqueries|task_events)/.test(sql))
+      .map(([, values]) => values[0]);
+    assert.deepEqual(
+      ownerWrite[1][0],
+      [
+        "collection_tasks",
+        "collection_subqueries",
+        "collection_task_events",
+        "collection_task_events",
+      ].map((table, i) => [table, insertIds[i], "owner", "exclusive_owner"]),
+    );
   }
 });
 
@@ -198,7 +250,7 @@ test("source outage recovery creates one linked search with original scope, targ
   assert.equal(JSON.parse(events[1][1][6]).provider_version, 13);
   assert.ok(
     !calls.some(([sql]) =>
-        /^(UPDATE|DELETE)|INSERT(?: IGNORE)? INTO (?:raw_evidence|normalized_records)/.test(sql),
+      /^(UPDATE|DELETE)|INSERT(?: IGNORE)? INTO (?:raw_evidence|normalized_records)/.test(sql),
     ),
   );
   const count = calls.length;
@@ -328,10 +380,12 @@ test("later restoration still recovers an older audited outage with its original
 });
 
 test("native source recovery stops at the unchanged global capacity boundary without a workspace lookup", async () => {
-  const { recovery, calls } = setup({ native:true, backlog:997 });
-  assert.equal(await recovery.processOnce(),0);
-  const [sql] = calls.find(([sql]) => sql.startsWith("SELECT (SELECT COUNT(*) FROM collection_tasks backlog"));
-  assert.match(sql,/task_owner.source_id=backlog.id/);
-  assert.doesNotMatch(sql,/organization_id|workspace_id/);
-  assert.ok(!calls.some(([sql])=>sql.startsWith("INSERT")));
+  const { recovery, calls } = setup({ native: true, backlog: 997 });
+  assert.equal(await recovery.processOnce(), 0);
+  const [sql] = calls.find(([sql]) =>
+    sql.startsWith("SELECT (SELECT COUNT(*) FROM collection_tasks backlog"),
+  );
+  assert.match(sql, /task_owner.source_id=backlog.id/);
+  assert.doesNotMatch(sql, /organization_id|workspace_id/);
+  assert.ok(!calls.some(([sql]) => sql.startsWith("INSERT")));
 });

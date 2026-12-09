@@ -23,8 +23,8 @@ function connection(enabled = false) {
         assert.match(sql, /LOCK IN SHARE MODE$/);
         assert.match(sql, /u.status='active'/);
         if (sql.includes("control_schedule.account_id=?"))
-          assert.deepEqual(args, [owner.account_id]);
-        return [enabled ? [{ id: "original-schedule" }] : []];
+          assert.deepEqual(args.slice(0, 1), [owner.account_id]);
+        return [enabled ? [{ id: "original-schedule", intake_scope: "all" }] : []];
       }
       if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return [[{ Field: "account_id" }]];
       if (sql.startsWith("SHOW COLUMNS FROM automatic_source_schedules"))

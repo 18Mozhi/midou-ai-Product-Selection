@@ -50,7 +50,7 @@ export function createProviderAdapterRuntime(
   const mayRecover = async () => {
     if (!retired) return true;
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT s.id FROM automatic_source_schedules s JOIN users u ON u.id=s.account_id AND u.status='active' WHERE s.is_enabled=1 LIMIT 1",
+      "SELECT s.id FROM automatic_source_schedules s JOIN users u ON u.id=s.account_id AND u.status='active' WHERE s.is_enabled=1 AND NOT EXISTS (SELECT 1 FROM automatic_source_schedules restricted_schedule WHERE restricted_schedule.is_enabled=1 AND restricted_schedule.intake_scope<>'all') LIMIT 1",
     );
     return Boolean(rows[0]);
   };

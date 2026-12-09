@@ -51,7 +51,8 @@ for (const mode of [
       rollback: async () => calls.push(["rollback"]),
       release: () => calls.push(["release"]),
       query: async (sql, v = []) => {
-        if (sql.startsWith("SELECT control_schedule.id")) return [[{ id: "owned-enabled-intake" }]];
+        if (sql.startsWith("SELECT control_schedule.id"))
+          return [[{ id: "owned-enabled-intake", intake_scope: "all" }]];
         if (sql.startsWith("SHOW COLUMNS FROM normalized_records"))
           return evidenceColumns(mode.startsWith("native_"));
         if (sql.startsWith("SHOW COLUMNS FROM collection_tasks"))
@@ -216,7 +217,8 @@ for (const foreign of [true, false])
     let modelCalls = 0;
     const pool = {
       query: async (sql) => {
-        if (sql.startsWith("SELECT control_schedule.id")) return [[{ id: "owned-enabled-intake" }]];
+        if (sql.startsWith("SELECT control_schedule.id"))
+          return [[{ id: "owned-enabled-intake", intake_scope: "all" }]];
         if (sql.startsWith("SHOW COLUMNS FROM normalized_records")) return evidenceColumns(false);
         if (
           sql.startsWith("SHOW COLUMNS FROM trend_monitoring_rules") &&
@@ -316,7 +318,8 @@ for (const mode of [
       writes = new Map();
     const c = {
       query: async (sql, v = []) => {
-        if (sql.startsWith("SELECT control_schedule.id")) return [[{ id: "owned-enabled-intake" }]];
+        if (sql.startsWith("SELECT control_schedule.id"))
+          return [[{ id: "owned-enabled-intake", intake_scope: "all" }]];
         if (
           sql.startsWith("SHOW COLUMNS FROM trend_monitoring_rules") &&
           sql.includes("historical_context")
@@ -524,7 +527,12 @@ for (const mode of [
     const search = calls.find(([sql]) => sql.startsWith("INSERT INTO sourcing_searches"));
     assert.doesNotMatch(search[0], /organization_id|workspace_id/);
     assert.equal(search[0].match(/\?/g).length, search[1].length);
-    assert.equal(search[1][1], writes.get("collection_tasks")[0]);
+    const supplierQuery = calls.find(
+      ([sql, args]) => sql.startsWith("INSERT INTO collection_subqueries") && args[1] === "alibaba",
+    );
+    assert.ok(supplierQuery, "a real supplier subquery must precede its search");
+    assert.equal(search[1][1], supplierQuery[1].at(-1));
+    assert.ok(writes.get("collection_tasks").includes(search[1][1]));
     assert.equal(search[1][2], writes.get("opportunities")[0]);
     // A BEFORE INSERT sourcing snapshot sees task/query owners, never a later promise.
     const searchAt = calls.indexOf(search),

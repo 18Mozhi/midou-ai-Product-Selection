@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolConnection, RowDataPacket, ResultSetHeader } from "mysql2/promise";
 import {
   appendPlatformAudit,
+  collectionTaskScope,
   COLLECTION_CLAIM_PAUSE_FILE,
   withCollectionClaimFence,
 } from "@scoutops/database";
@@ -64,11 +65,18 @@ export class CollectionIntakeService {
       const [[state]] = await c.query<RowDataPacket[]>(
         "SELECT (SELECT COUNT(*) FROM automatic_source_schedules WHERE is_enabled=1) enabled_schedules," +
           "(SELECT COUNT(*) FROM trend_monitoring_rules WHERE status='enabled') enabled_rules," +
-          "(SELECT COUNT(*) FROM collection_tasks WHERE status IN ('queued','scheduled')) waiting_tasks",
+          "(SELECT COUNT(*) FROM collection_tasks WHERE status IN ('queued','scheduled')) waiting_tasks," +
+          "(SELECT GROUP_CONCAT(DISTINCT intake_scope ORDER BY intake_scope) FROM automatic_source_schedules WHERE is_enabled=1) intake_scopes",
       );
       const resume = await latestResume(c);
       return {
         automatic_enabled: Number(state!.enabled_schedules) > 0,
+        intake_scope:
+          Number(state!.enabled_schedules) === 0
+            ? "disabled"
+            : state!.intake_scopes === "all" || state!.intake_scopes === "amazon_product"
+              ? state!.intake_scopes
+              : "mixed",
         enabled_schedules: Number(state!.enabled_schedules),
         enabled_rules: Number(state!.enabled_rules),
         waiting_tasks: Number(state!.waiting_tasks),
@@ -83,9 +91,26 @@ export class CollectionIntakeService {
   }
 
   async update(
-    body: { enabled: boolean; reason: string; resume_operation_id?: string },
+    body: {
+      enabled: boolean;
+      reason: string;
+      resume_operation_id?: string;
+      intake_scope?: "all" | "amazon_product";
+    },
     context: { actorId: string; requestId: string; traceId: string; idempotencyKey: string },
   ) {
+    const scope = body.intake_scope ?? "all";
+    if (
+      (body.enabled && body.intake_scope === undefined) ||
+      !["all", "amazon_product"].includes(scope) ||
+      (!body.enabled && body.intake_scope !== undefined)
+    )
+      throw new ApiError(
+        400,
+        "collection_intake_scope_invalid",
+        "采集范围无效。",
+        "关闭时不指定范围；开启时明确选择 Amazon 或所有来源。",
+      );
     const digest = createHash("sha256")
       .update(JSON.stringify(["collection-intake", context.actorId, context.idempotencyKey]))
       .digest("hex");
@@ -112,7 +137,8 @@ export class CollectionIntakeService {
               previous[0].actor_id !== input.actorId ||
               previous[0].action !== "platform.collection.automatic_enabled" ||
               prior.reason !== input.reason ||
-              prior.source_operation_id !== body.resume_operation_id
+              prior.source_operation_id !== body.resume_operation_id ||
+              (prior.intake_scope ?? "all") !== scope
             )
               throw conflict("collection_intake_idempotency_conflict");
             await c.commit();
@@ -126,6 +152,45 @@ export class CollectionIntakeService {
             [input.actorId],
           );
           if (!actors[0]) throw conflict("collection_intake_actor_inactive");
+          let amazonMarkets: string[] = [];
+          let matchingAmazonRules = 0;
+          if (scope === "amazon_product") {
+            if ((await collectionTaskScope(c)) !== "account")
+              throw conflict(
+                "collection_intake_amazon_account_mode_required",
+                "仅支持已完成账号模式迁移的运行端；不会以旧工作区规则启动。",
+              );
+            if (!resume.previous_rules.length)
+              throw conflict(
+                "collection_intake_amazon_rules_required",
+                "Amazon 自动搜索需要原有非空关键词规则；不会编造搜索词。",
+              );
+            const [[enabled]] = await c.query<RowDataPacket[]>(
+              "SELECT COUNT(*) n FROM automatic_source_schedules WHERE is_enabled=1",
+            );
+            const [[pending]] = await c.query<RowDataPacket[]>(
+              "SELECT COUNT(*) n FROM collection_tasks WHERE status IN ('scheduled','queued','leased','running','parsing','validating','persisted','retry_scheduled','rate_limited')",
+            );
+            if (!enabled || !pending || Number(enabled.n) !== 0 || Number(pending.n) !== 0)
+              throw conflict(
+                "collection_intake_amazon_requires_idle",
+                "先等待现有任务自然结束并核对关闭状态；不会取消或重放历史任务。",
+              );
+            const [providers] = await c.query<RowDataPacket[]>(
+              "SELECT p.id,p.markets_json FROM providers p LEFT JOIN provider_runtime_circuits circuit ON circuit.provider_id=p.id WHERE p.code='amazon_product' AND p.status='enabled' AND p.terms_review_status='approved' AND CHAR_LENGTH(p.terms_version)>0 AND (p.terms_permanent=1 OR p.terms_expires_at>NOW(3)) AND COALESCE(circuit.state,'closed')='closed' LOCK IN SHARE MODE",
+            );
+            if (providers.length !== 1)
+              throw conflict(
+                "collection_intake_amazon_source_not_ready",
+                "先完成 Amazon 来源验证及原审计恢复；本操作不会解除熔断。",
+              );
+            const markets =
+              typeof providers[0]!.markets_json === "string"
+                ? JSON.parse(providers[0]!.markets_json)
+                : providers[0]!.markets_json;
+            if (!Array.isArray(markets)) throw conflict("collection_intake_amazon_market_invalid");
+            amazonMarkets = markets.map((value) => String(value).toUpperCase());
+          }
           const schedules = resume.previous_schedules;
           for (const s of schedules) {
             const [rows] = await c.query<RowDataPacket[]>(
@@ -136,16 +201,34 @@ export class CollectionIntakeService {
           }
           for (const r of resume.previous_rules) {
             const [rows] = await c.query<RowDataPacket[]>(
-              "SELECT r.id FROM trend_monitoring_rules r JOIN users u ON u.id=r.account_id AND u.status='active' WHERE r.id=? AND r.account_id=? AND r.status='paused' AND r.version=? FOR UPDATE",
+              "SELECT r.id,r.market FROM trend_monitoring_rules r JOIN users u ON u.id=r.account_id AND u.status='active' WHERE r.id=? AND r.account_id=? AND r.status='paused' AND r.version=?" +
+                (scope === "amazon_product"
+                  ? " AND JSON_TYPE(r.include_keywords_json)='ARRAY' AND JSON_LENGTH(r.include_keywords_json)>0"
+                  : "") +
+                " FOR UPDATE",
               [r.id, r.account_id, r.paused_version],
             );
             if (!rows[0]) throw conflict("collection_intake_rule_changed");
+            if (scope === "amazon_product") {
+              const market = String(rows[0].market).toUpperCase();
+              if (
+                market === "GLOBAL" ||
+                amazonMarkets.includes("GLOBAL") ||
+                amazonMarkets.includes(market)
+              )
+                matchingAmazonRules++;
+            }
           }
+          if (scope === "amazon_product" && matchingAmazonRules === 0)
+            throw conflict(
+              "collection_intake_amazon_rules_required",
+              "原有关键词规则的市场与 Amazon 不匹配；不会编造规则或搜索词。",
+            );
           const now = new Date();
           for (const s of schedules) {
             const [changed] = await c.query<ResultSetHeader>(
-              "UPDATE automatic_source_schedules SET is_enabled=1,updated_at=? WHERE id=? AND account_id=? AND is_enabled=0",
-              [now, s.id, s.account_id],
+              "UPDATE automatic_source_schedules SET is_enabled=1,intake_scope=?,updated_at=? WHERE id=? AND account_id=? AND is_enabled=0",
+              [scope, now, s.id, s.account_id],
             );
             if (changed.affectedRows !== 1) throw conflict("collection_intake_schedule_changed");
           }
@@ -159,6 +242,7 @@ export class CollectionIntakeService {
           const result = {
             operation_id: operationId,
             automatic_enabled: true,
+            intake_scope: scope,
             enabled_schedules: schedules.length,
             resumed_rules: resume.previous_rules.length,
             source_operation_id: resume.operation_id,

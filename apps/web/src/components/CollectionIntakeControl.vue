@@ -6,6 +6,7 @@ const props = defineProps<{ apiBaseUrl: string }>();
 const request = createApiClient(props.apiBaseUrl);
 interface State {
   automatic_enabled: boolean;
+  intake_scope: "disabled" | "all" | "amazon_product" | "mixed";
   enabled_schedules: number;
   enabled_rules: number;
   waiting_tasks: number;
@@ -21,9 +22,13 @@ const state = ref<State | null>(null),
   reason = ref(""),
   requestId = ref("");
 const readable = ref(false);
-const pending = ref<{ enabled: boolean; reason: string; resume_operation_id?: string } | null>(
-  null,
-);
+const selectedScope = ref<"amazon_product" | "all">("amazon_product");
+const pending = ref<{
+  enabled: boolean;
+  reason: string;
+  resume_operation_id?: string;
+  intake_scope?: "all" | "amazon_product";
+} | null>(null);
 let key = "";
 let controller: AbortController | undefined;
 let alive = true;
@@ -38,6 +43,7 @@ async function load() {
     if (
       !r.data ||
       typeof r.data.automatic_enabled !== "boolean" ||
+      !["disabled", "all", "amazon_product", "mixed"].includes(r.data.intake_scope) ||
       ![
         r.data.enabled_schedules,
         r.data.enabled_rules,
@@ -83,7 +89,12 @@ async function save() {
     pending.value = {
       enabled,
       reason: reason.value.trim(),
-      ...(enabled ? { resume_operation_id: state.value.resume_operation_id! } : {}),
+      ...(enabled
+        ? {
+            resume_operation_id: state.value.resume_operation_id!,
+            intake_scope: selectedScope.value,
+          }
+        : {}),
     };
   }
   busy.value = true;
@@ -96,7 +107,9 @@ async function save() {
     });
     requestId.value = r.request_id;
     notice.value = pending.value.enabled
-      ? "自动采集已开启。未恢复受阻来源，也未重放历史任务。"
+      ? pending.value.intake_scope === "amazon_product"
+        ? "仅 Amazon 自动采集已开启；1688 及历史恢复链未开启。"
+        : "所有来源自动采集已开启。未恢复受阻来源，也未重放历史任务。"
       : "自动采集已关闭，排队和等待开始的任务已取消。历史记录仍保留。";
     pending.value = null;
     open.value = false;
@@ -129,13 +142,33 @@ onBeforeUnmount(() => {
     <div>
       <h2 id="intake-heading">自动采集</h2>
       <p v-if="state && readable">
-        <strong>{{ state.automatic_enabled ? "已开启" : "已关闭" }}</strong> · 等待任务
-        {{ state.waiting_tasks }} 个
+        <strong>{{ state.automatic_enabled ? "已开启" : "已关闭" }}</strong
+        ><span v-if="state.automatic_enabled"
+          >（{{
+            state.intake_scope === "amazon_product"
+              ? "仅 Amazon"
+              : state.intake_scope === "all"
+                ? "所有来源"
+                : "混合范围，请核对"
+          }}）</span
+        >
+        · 等待任务 {{ state.waiting_tasks }} 个
       </p>
       <p v-else>{{ loading ? "正在读取状态…" : "状态未确认" }}</p>
       <p class="intake-help">关闭后不再自动创建采集任务。开启不会解除来源暂停，也不会重放死信。</p>
     </div>
     <div class="intake-actions">
+      <label v-if="state && !state.automatic_enabled" class="intake-scope-label" for="intake-scope"
+        >开启范围
+        <select
+          id="intake-scope"
+          v-model="selectedScope"
+          :disabled="loading || busy || Boolean(pending)"
+        >
+          <option value="amazon_product">仅 Amazon（不启动 1688）</option>
+          <option value="all">所有来源（原全局恢复）</option>
+        </select>
+      </label>
       <button type="button" :disabled="loading || busy" @click="load">刷新状态</button>
       <button
         type="button"
@@ -162,7 +195,7 @@ onBeforeUnmount(() => {
       :title="(pending?.enabled ?? !state?.automatic_enabled) ? '开启自动采集？' : '关闭自动采集？'"
       :description="
         (pending?.enabled ?? !state?.automatic_enabled)
-          ? `恢复原调度 ${state?.restorable_schedules ?? 0} 项及由本次关闭暂停的规则 ${state?.restorable_rules ?? 0} 项。`
+          ? `${(pending?.intake_scope ?? selectedScope) === 'amazon_product' ? '仅允许 Amazon 新建任务；1688 和历史自动恢复链保持关闭。' : '恢复所有原有来源的自动链（包含符合条件的 1688）。'} 恢复原调度 ${state?.restorable_schedules ?? 0} 项及规则 ${state?.restorable_rules ?? 0} 项；仅 Amazon 模式使用原有关键词规则。`
           : '停止自动创建，并取消当前排队和等待开始的任务；正在执行的任务需先自然结束。'
       "
       impact="不删除任务历史、商品结果、证据或审计。不修改来源熔断、Cookie 和并发。"
@@ -217,6 +250,7 @@ p {
   gap: 8px;
 }
 button,
+select,
 textarea {
   font: inherit;
   font-size: 16px;

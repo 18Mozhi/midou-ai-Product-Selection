@@ -2,13 +2,30 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MySqlAutomaticSourceScheduler } from "../../apps/worker/dist/automatic-source-scheduler.js";
 
-for (const mode of ["shared", "unassigned", "exclusive_owner", "missing", "ledger_error", "account_scope_mismatch", "native_task"]) {
+for (const mode of [
+  "shared",
+  "unassigned",
+  "exclusive_owner",
+  "missing",
+  "ledger_error",
+  "account_scope_mismatch",
+  "native_task",
+]) {
   test(`native trend rule scheduling: ${mode}`, async () => {
     const now = new Date("2026-08-19T10:00:00.000Z");
     const rule = {
-      id: "rule", account_id: "sealed-account", created_by: "different-creator",
-      historical_context: mode==="native_task" ? "do not parse" : {organization_id: "org", workspace_id: "workspace"}, market: "US", language: "en",
-      include_keywords_json: ["portable fan"], collection_interval_minutes: 60, source_cursor: 0,
+      id: "rule",
+      account_id: "sealed-account",
+      created_by: "different-creator",
+      historical_context:
+        mode === "native_task"
+          ? "do not parse"
+          : { organization_id: "org", workspace_id: "workspace" },
+      market: "US",
+      language: "en",
+      include_keywords_json: ["portable fan"],
+      collection_interval_minutes: 60,
+      source_cursor: 0,
     };
     const calls = [];
     const connection = {
@@ -17,31 +34,52 @@ for (const mode of ["shared", "unassigned", "exclusive_owner", "missing", "ledge
       rollback: async () => calls.push(["rollback"]),
       release: () => calls.push(["release"]),
       query: async (sql, values = []) => {
+        if (sql.startsWith("SELECT control_schedule.id"))
+          return [[{ id: "enabled-schedule", intake_scope: "all" }]];
+        if (sql.startsWith("SELECT 1 FROM collection_tasks WHERE status IN")) return [[]];
         calls.push([sql, values]);
         if (sql.startsWith("SHOW COLUMNS FROM automatic_source_schedules"))
-          return [["account_id","historical_context","is_enabled","ownership_reason"].map(Field=>({Field}))];
-        if (sql.startsWith("SHOW COLUMNS FROM trend_monitoring_rules")) return [[{Field:"historical_context"}]];
+          return [
+            ["account_id", "historical_context", "is_enabled", "ownership_reason"].map((Field) => ({
+              Field,
+            })),
+          ];
+        if (sql.startsWith("SHOW COLUMNS FROM trend_monitoring_rules"))
+          return [[{ Field: "historical_context" }]];
         if (sql.startsWith("SHOW COLUMNS FROM collection_tasks "))
-          return [(mode==="native_task"?["account_id"]:["organization_id","workspace_id"]).map(Field=>({Field}))];
-        if (sql.startsWith("SELECT primary_account_id FROM account_ownership_cutover")) return [[{primary_account_id:rule.account_id}]];
+          return [
+            (mode === "native_task" ? ["account_id"] : ["organization_id", "workspace_id"]).map(
+              (Field) => ({ Field }),
+            ),
+          ];
+        if (sql.startsWith("SELECT primary_account_id FROM account_ownership_cutover"))
+          return [[{ primary_account_id: rule.account_id }]];
         if (sql.startsWith("SELECT 1 FROM collection_tasks WHERE status IN")) return [[]];
         if (sql.startsWith("SELECT s.account_id FROM account_retirement_scopes")) {
-          assert.deepEqual(values,["org","workspace",rule.account_id,mode]);
-          return [mode==="account_scope_mismatch"?[]:[{account_id:rule.account_id}]];
+          assert.deepEqual(values, ["org", "workspace", rule.account_id, mode]);
+          return [mode === "account_scope_mismatch" ? [] : [{ account_id: rule.account_id }]];
         }
-        if (sql.startsWith("SELECT COUNT(*) count FROM collection_tasks") ||
-            sql.startsWith("SELECT (SELECT COUNT(*) FROM collection_tasks backlog")) return [[{ count: 0 }]];
+        if (
+          sql.startsWith("SELECT COUNT(*) count FROM collection_tasks") ||
+          sql.startsWith("SELECT (SELECT COUNT(*) FROM collection_tasks backlog")
+        )
+          return [[{ count: 0 }]];
         if (sql.startsWith("SELECT r.* FROM trend_monitoring_rules r JOIN users")) {
-          assert.match(sql,/ow.account_id=r.account_id/);
-          assert.doesNotMatch(sql,/organization_id|workspace_id/);
+          assert.match(sql, /ow.account_id=r.account_id/);
+          assert.doesNotMatch(sql, /organization_id|workspace_id/);
           return [[rule]];
         }
         if (sql.includes("FROM account_owned_records")) {
           assert.deepEqual(values, [rule.id, rule.account_id]);
           assert.match(sql, /contract_version=25.*primary_account_id.*LOCK IN SHARE MODE/);
-          return [mode === "missing" ? [] : [{ account_id: rule.account_id, reason: mode==="native_task" ? "shared" : mode }]];
+          return [
+            mode === "missing"
+              ? []
+              : [{ account_id: rule.account_id, reason: mode === "native_task" ? "shared" : mode }],
+          ];
         }
-        if (sql.includes("FROM providers")) return [[{ id: "provider", code: "google_news_search", markets_json: ["US"] }]];
+        if (sql.includes("FROM providers"))
+          return [[{ id: "provider", code: "google_news_search", markets_json: ["US"] }]];
         if (sql.includes("SELECT id FROM users WHERE id=?")) return [[{ id: values[0] }]];
         if (sql.startsWith("INSERT INTO account_owned_records") && mode === "ledger_error")
           throw new Error("fixture_ledger_write_error");
@@ -49,27 +87,65 @@ for (const mode of ["shared", "unassigned", "exclusive_owner", "missing", "ledge
         throw new Error("Unexpected query: " + sql);
       },
     };
-    const scheduler = new MySqlAutomaticSourceScheduler({ getConnection: async () => connection },
-      16, () => now, { systemActorId: "system-actor", tenantActiveTaskBudget: 2, queueBacklogLimit: 1000 });
-    if (["missing","ledger_error","account_scope_mismatch"].includes(mode)) {
+    const scheduler = new MySqlAutomaticSourceScheduler(
+      { getConnection: async () => connection },
+      16,
+      () => now,
+      { systemActorId: "system-actor", tenantActiveTaskBudget: 2, queueBacklogLimit: 1000 },
+    );
+    if (["missing", "ledger_error", "account_scope_mismatch"].includes(mode)) {
       await assert.rejects(scheduler.processRuleOnce(), {
-        message: mode === "missing" ? "trend_rule_schedule_owner_mismatch" : mode === "account_scope_mismatch" ? "trend_rule_task_context_owner_mismatch" : "fixture_ledger_write_error",
+        message:
+          mode === "missing"
+            ? "trend_rule_schedule_owner_mismatch"
+            : mode === "account_scope_mismatch"
+              ? "trend_rule_task_context_owner_mismatch"
+              : "fixture_ledger_write_error",
       });
       assert.deepEqual(calls.slice(-2), [["rollback"], ["release"]]);
-      assert.equal(calls.some(([sql]) => sql.startsWith("UPDATE trend_monitoring_rules")), false);
-      if (mode === "missing") assert.equal(calls.some(([sql]) => sql.startsWith("INSERT")), false);
+      assert.equal(
+        calls.some(([sql]) => sql.startsWith("UPDATE trend_monitoring_rules")),
+        false,
+      );
+      if (mode === "missing")
+        assert.equal(
+          calls.some(([sql]) => sql.startsWith("INSERT")),
+          false,
+        );
       return;
     }
     const result = await scheduler.processRuleOnce();
-    const tables = ["collection_tasks", "collection_subqueries", "collection_task_events", "collection_task_outbox"];
-    const records = tables.map((t) => calls.find(([sql]) => sql.startsWith(`INSERT INTO ${t} `))[1]);
+    const tables = [
+      "collection_tasks",
+      "collection_subqueries",
+      "collection_task_events",
+      "collection_task_outbox",
+    ];
+    const records = tables.map(
+      (t) => calls.find(([sql]) => sql.startsWith(`INSERT INTO ${t} `))[1],
+    );
     const ledger = calls.find(([sql]) => sql.startsWith("INSERT INTO account_owned_records"));
-    assert.deepEqual(ledger[1][0], tables.map((t, i) => [t, records[i][0], rule.account_id, mode==="native_task" ? "shared" : mode]));
-    if(mode==="native_task"){
-      assert.equal(records[0][1],rule.account_id);
-      assert.equal(Object.hasOwn(result,"workspaceId"),false);
-      assert.equal(calls.some(([sql])=>sql.includes("FROM account_retirement_scopes")),false);
-      assert.ok(calls.filter(([sql])=>sql.startsWith("INSERT")).every(([sql])=>!/organization_id|workspace_id/.test(sql)));
+    assert.deepEqual(
+      ledger[1][0],
+      tables.map((t, i) => [
+        t,
+        records[i][0],
+        rule.account_id,
+        mode === "native_task" ? "shared" : mode,
+      ]),
+    );
+    if (mode === "native_task") {
+      assert.equal(records[0][1], rule.account_id);
+      assert.equal(Object.hasOwn(result, "workspaceId"), false);
+      assert.equal(
+        calls.some(([sql]) => sql.includes("FROM account_retirement_scopes")),
+        false,
+      );
+      assert.ok(
+        calls
+          .filter(([sql]) => sql.startsWith("INSERT"))
+          .every(([sql]) => !/organization_id|workspace_id/.test(sql)),
+      );
     }
     assert.equal(records[0][0], result.taskId);
     assert.equal(records[2][3], "system-actor");
@@ -92,9 +168,10 @@ test("rule scheduler queries the manual keyword crawler and completes all source
     rollback: async () => {},
     release: () => {},
     query: async (sql, values = []) => {
-      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return [[{Field:"organization_id"},{Field:"workspace_id"}]];
+      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks"))
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       if (sql.startsWith("SHOW COLUMNS FROM automatic_source_schedules"))
-        return [[{ Field:"organization_id" },{ Field:"workspace_id" }]];
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       statements.push(sql);
       if (sql.startsWith("SELECT COUNT(*) count FROM collection_tasks"))
         return [[{ count: 0 }], []];
@@ -132,7 +209,7 @@ test("rule scheduler queries the manual keyword crawler and completes all source
           })),
           [],
         ];
-      if (sql.startsWith("INSERT INTO collection_tasks ")) return [{affectedRows:1}];
+      if (sql.startsWith("INSERT INTO collection_tasks ")) return [{ affectedRows: 1 }];
       if (sql.includes("INSERT INTO collection_subqueries")) {
         targets.push(JSON.parse(values[3]));
         return [{ affectedRows: 1 }];
@@ -150,7 +227,10 @@ test("rule scheduler queries the manual keyword crawler and completes all source
 
   assert.equal(result.status, "scheduled");
   assert.equal(result.sourceCount, 16);
-  assert.equal(statements.some((sql) => sql.includes("account_owned_records")), false);
+  assert.equal(
+    statements.some((sql) => sql.includes("account_owned_records")),
+    false,
+  );
   assert.ok(
     statements.some((sql) => sql.includes("next_collection_at IS NULL OR r.next_collection_at<=?")),
   );
@@ -213,7 +293,8 @@ test("automatic source scheduler writes one approved 16-source batch and advance
     rollback: async () => {},
     release: () => {},
     query: async (sql, values = []) => {
-      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return [[{Field:"organization_id"},{Field:"workspace_id"}]];
+      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks"))
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       if (sql.startsWith("SHOW COLUMNS FROM automatic_source_schedules"))
         return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       statements.push(sql);
@@ -243,7 +324,7 @@ test("automatic source scheduler writes one approved 16-source batch and advance
           [],
         ];
       if (sql.startsWith("SELECT id FROM users WHERE id=?")) return [[{ id: values[0] }], []];
-      if (sql.startsWith("INSERT INTO collection_tasks ")) return [{affectedRows:1}];
+      if (sql.startsWith("INSERT INTO collection_tasks ")) return [{ affectedRows: 1 }];
       if (sql.includes("INSERT INTO collection_subqueries")) {
         subqueries.push(values);
         return [{ affectedRows: 1 }];
@@ -306,7 +387,8 @@ test("full automatic source scheduler skips persistence when no terms-approved p
     rollback: async () => {},
     release: () => {},
     query: async (sql, values = []) => {
-      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return [[{Field:"organization_id"},{Field:"workspace_id"}]];
+      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks"))
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       if (sql.startsWith("SHOW COLUMNS FROM automatic_source_schedules"))
         return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       statements.push(sql);
@@ -366,7 +448,8 @@ test("automatic source scheduler blocks new work at the global backlog gate", as
     rollback: async () => {},
     release: () => {},
     query: async (sql) => {
-      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks")) return [[{Field:"organization_id"},{Field:"workspace_id"}]];
+      if (sql.startsWith("SHOW COLUMNS FROM collection_tasks"))
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       if (sql.startsWith("SHOW COLUMNS FROM automatic_source_schedules"))
         return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       statements.push(sql);

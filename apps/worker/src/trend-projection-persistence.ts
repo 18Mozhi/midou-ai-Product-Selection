@@ -380,7 +380,8 @@ export class TrendProjectionPersistence {
   async enqueueMissingAutomaticDownstream(): Promise<boolean> {
     // Fence admission scans and identity repair too, not only the final task insert.
     // The per-owner locking check in scheduleCoreCollection remains authoritative.
-    if (!(await automaticCollectionIntakeEnabled(this.pool))) return false;
+    if (!(await automaticCollectionIntakeEnabled(this.pool, undefined, { recovery: true })))
+      return false;
     try {
       if (this.preferSourcingRefresh && (await this.enqueueSourcingRefresh())) {
         this.preferSourcingRefresh = false;
@@ -1019,6 +1020,16 @@ export class TrendProjectionPersistence {
     if (!scope) throw new Error("legacy_collection_task_coordinates_required");
     if (scope.kind === "account" && !(await automaticCollectionIntakeEnabled(c, scope.accountId)))
       throw new AutomaticCollectionIntakePaused();
+    if (scope.kind === "account") {
+      for (const query of subqueries) {
+        if (
+          !(await automaticCollectionIntakeEnabled(c, scope.accountId, {
+            providerId: query.providerId,
+          }))
+        )
+          throw new AutomaticCollectionIntakePaused();
+      }
+    }
     await insertScheduledHighCollectionTask(c, {
       id: taskId,
       now,
@@ -1417,55 +1428,7 @@ export class TrendProjectionPersistence {
         await verifyTrendProjectionOwner(c, ownership, ["competitors", competitorId]);
       }
     }
-    const legacySearchScope = !ownership || (await sourcingSearchHasLegacyScope(c));
-    const searchId = randomUUID(),
-      providers = await this.downstreamProviders(c),
-      imageUrl = typeof job.payload.image_url === "string" ? job.payload.image_url : null,
-      supplierProviderIds = providers.alibaba1688 && imageUrl ? [providers.alibaba1688] : [],
-      supplierTaskId = supplierProviderIds.length ? randomUUID() : job.collectionTaskId;
-    if (supplierProviderIds.length)
-      await this.scheduleCoreCollection(
-        c,
-        {
-          organizationId: job.organizationId,
-          workspaceId: job.workspaceId,
-          actorId: job.actorId,
-          requestId: job.requestId,
-          traceId: job.traceId,
-        },
-        supplierTaskId,
-        supplierProviderIds.map((providerId) => ({
-          providerId,
-          required: true,
-          target: {
-            query: buildSupplierSearchQuery(title),
-            ...(providerId === providers.alibaba1688 ? { image_url: imageUrl } : {}),
-            query_contract: "supplier-keywords-v2",
-            projection_type: "sourcing_search",
-            search_id: searchId,
-          },
-        })),
-        "sourcing.collection.auto_scheduled",
-        now,
-        ownership,
-      );
-    else if (ownership)
-      await verifyTrendProjectionOwner(c, ownership, ["collection_tasks", supplierTaskId]);
-    await c.query(
-      `INSERT INTO sourcing_searches (id,${legacySearchScope ? "organization_id,workspace_id," : ""}collection_task_id,input_type,input_ref,status,candidate_count,missing_fields_json,request_id,trace_id,created_by,created_at,updated_at) VALUES (?,${legacySearchScope ? "?,?," : ""}?,'opportunity',?,'queued',0,'[]',?,?,?,?,?)`,
-      [
-        searchId,
-        ...(legacySearchScope ? [job.organizationId, job.workspaceId] : []),
-        supplierTaskId,
-        opportunityId,
-        job.requestId,
-        job.traceId,
-        job.actorId,
-        now,
-        now,
-      ],
-    );
-    await registerTrendProjectionOwners(c, ownership, [["sourcing_searches", searchId]]);
+    const providers = await this.downstreamProviders(c);
     if (competitorId && asin && providers.amazon) {
       await this.scheduleCoreCollection(
         c,
@@ -1520,6 +1483,62 @@ export class TrendProjectionPersistence {
         ownership,
       );
     }
+    // A denied source is not an empty successful search and must leave no supplier graph.
+    if (
+      ownership?.owner &&
+      !(await automaticCollectionIntakeEnabled(c, ownership.owner.account_id, {
+        providerCode: "1688_search",
+      }))
+    )
+      return;
+    const legacySearchScope = !ownership || (await sourcingSearchHasLegacyScope(c));
+    const searchId = randomUUID(),
+      imageUrl = typeof job.payload.image_url === "string" ? job.payload.image_url : null,
+      supplierProviderIds = providers.alibaba1688 && imageUrl ? [providers.alibaba1688] : [],
+      supplierTaskId = supplierProviderIds.length ? randomUUID() : job.collectionTaskId;
+    if (supplierProviderIds.length)
+      await this.scheduleCoreCollection(
+        c,
+        {
+          organizationId: job.organizationId,
+          workspaceId: job.workspaceId,
+          actorId: job.actorId,
+          requestId: job.requestId,
+          traceId: job.traceId,
+        },
+        supplierTaskId,
+        supplierProviderIds.map((providerId) => ({
+          providerId,
+          required: true,
+          target: {
+            query: buildSupplierSearchQuery(title),
+            ...(providerId === providers.alibaba1688 ? { image_url: imageUrl } : {}),
+            query_contract: "supplier-keywords-v2",
+            projection_type: "sourcing_search",
+            search_id: searchId,
+          },
+        })),
+        "sourcing.collection.auto_scheduled",
+        now,
+        ownership,
+      );
+    else if (ownership)
+      await verifyTrendProjectionOwner(c, ownership, ["collection_tasks", supplierTaskId]);
+    await c.query(
+      `INSERT INTO sourcing_searches (id,${legacySearchScope ? "organization_id,workspace_id," : ""}collection_task_id,input_type,input_ref,status,candidate_count,missing_fields_json,request_id,trace_id,created_by,created_at,updated_at) VALUES (?,${legacySearchScope ? "?,?," : ""}?,'opportunity',?,'queued',0,'[]',?,?,?,?,?)`,
+      [
+        searchId,
+        ...(legacySearchScope ? [job.organizationId, job.workspaceId] : []),
+        supplierTaskId,
+        opportunityId,
+        job.requestId,
+        job.traceId,
+        job.actorId,
+        now,
+        now,
+      ],
+    );
+    await registerTrendProjectionOwners(c, ownership, [["sourcing_searches", searchId]]);
     if (!supplierProviderIds.length) {
       await c.query(
         "UPDATE sourcing_searches SET status='succeeded_empty',missing_fields_json=?,updated_at=? WHERE id=?",

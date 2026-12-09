@@ -1,4 +1,31 @@
 {
+  "amazonOnlyAutomaticIntakeLocal20261209": {
+    "sourceFiles": [
+      "apps/api/src/collection-intake-service.ts",
+      "apps/api/src/collection-intake-routes.ts",
+      "apps/api/src/bootstrap/create-provider-adapter-runtime.ts",
+      "apps/web/src/components/CollectionIntakeControl.vue",
+      "apps/worker/src/automatic-intake-capacity-policy.ts",
+      "apps/worker/src/automatic-source-scheduler.ts",
+      "apps/worker/src/core-collection-projection-worker.ts",
+      "apps/worker/src/intelligence-source-recovery.ts",
+      "apps/worker/src/trend-projection-persistence.ts"
+    ],
+    "migrations": [
+      "database/migrations/0198_automatic_intake_source_scope.up.sql",
+      "database/migrations/0198_automatic_intake_source_scope.down.sql"
+    ],
+    "testFiles": [
+      "tests/unit/amazon-only-automatic-intake.test.mjs",
+      "tests/unit/collection-intake-toggle.test.mjs",
+      "tests/integration/collection-intake-toggle-ui.test.mjs"
+    ],
+    "docs": [
+      "docs/collection-automatic-intake-control.md",
+      "docs/openapi.yaml"
+    ],
+    "contract": "LOCAL ONLY. Explicit all/amazon_product enable intent; UI defaults Amazon; current locked source policy intersects same-account historical cursors. Original rule keywords and exact paused versions; source status/terms/circuit/ownership/capacity/lease gates unchanged. No pending wave before Amazon enable. Source-ID final guards, no1688 task/sourcing graph/fake empty result, no history/deadletter recovery scans in Amazon-only mode. Existing pending-wave backpressure retained. MySQL57 column migration0198 is a separate future production gate;missing schema fails closed. No production operation,restart,concurrency/Cookie/source-state change in this task. No rollback to unscoped old Worker while restricted intake is enabled."
+  },
   "amazonAdministratorPostalProof20261209": {
     "sourceFiles": [
       "packages/playwright-crawler/src/amazon-administrator-session.ts",

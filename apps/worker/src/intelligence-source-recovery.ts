@@ -152,7 +152,10 @@ export class IntelligenceSourceRecovery {
       }
       const nativeEvidence = await hasNativeNormalizedAccountScope(c);
       const accountOnly = nativeEvidence && (await collectionTaskScope(c)) === "account";
-      if (accountOnly && !(await automaticCollectionIntakeEnabled(c))) {
+      if (
+        accountOnly &&
+        !(await automaticCollectionIntakeEnabled(c, undefined, { recovery: true }))
+      ) {
         await c.commit();
         return 0;
       }

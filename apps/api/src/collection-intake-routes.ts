@@ -56,7 +56,11 @@ export function registerCollectionIntakeRoutes(
           typeof b.reason !== "string" ||
           b.reason.trim().length < 2 ||
           b.reason.length > 500 ||
-          Object.keys(b).some((k) => !["enabled", "reason", "resume_operation_id"].includes(k))
+          (b.intake_scope !== undefined &&
+            (!b.enabled || !["all", "amazon_product"].includes(String(b.intake_scope)))) ||
+          Object.keys(b).some(
+            (k) => !["enabled", "reason", "resume_operation_id", "intake_scope"].includes(k),
+          )
         )
           throw new ApiError(
             400,
@@ -72,13 +76,14 @@ export function registerCollectionIntakeRoutes(
           required: ["enabled", "reason"],
           properties: {
             enabled: { type: "boolean" },
+            intake_scope: { type: "string", enum: ["all", "amazon_product"] },
             reason: { type: "string", minLength: 2, maxLength: 500, pattern: "\\S.*\\S" },
             resume_operation_id: { type: "string", format: "uuid" },
           },
           allOf: [
             {
               if: { properties: { enabled: { const: true } } },
-              then: { required: ["resume_operation_id"] },
+              then: { required: ["resume_operation_id", "intake_scope"] },
             },
           ],
         },

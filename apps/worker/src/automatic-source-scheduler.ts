@@ -6,6 +6,7 @@ import {
 } from "@scoutops/database";
 import {
   automaticCollectionIntakeEnabled,
+  automaticProviderScopeSql,
   automaticIntakeBacklogLimit,
 } from "./automatic-intake-capacity-policy.js";
 import { randomUUID } from "node:crypto";
@@ -190,8 +191,13 @@ export class MySqlAutomaticSourceScheduler {
           "AND terms_review_status='approved' ",
           "AND terms_version IS NOT NULL AND (terms_permanent=1 OR terms_expires_at>NOW(3)) AND parser_version IN ",
           "('google-news-fixed-rss-v1','syndication-feed-v1','google-trends-rss-v1',",
-          "'structured-public-page-v1') ORDER BY code",
+          "'structured-public-page-v1') " +
+            (nativeTasks && owner
+              ? "AND " + automaticProviderScopeSql("providers.code") + " "
+              : "") +
+            "ORDER BY code",
         ),
+        nativeTasks && owner ? [owner.account_id] : [],
       );
       if (!allProviders.length) {
         await c.query(
@@ -450,8 +456,11 @@ export class MySqlAutomaticSourceScheduler {
         "AND terms_review_status='approved' ",
         "AND terms_version IS NOT NULL AND (terms_permanent=1 OR terms_expires_at>NOW(3)) ",
         "AND parser_version IN ('google-news-rss-v1','google-news-fixed-rss-v1',",
-        "'syndication-feed-v1','google-trends-rss-v1','structured-public-page-v1','amazon-public-product-v5') ORDER BY code",
+        "'syndication-feed-v1','google-trends-rss-v1','structured-public-page-v1','amazon-public-product-v5') " +
+          (accountOnly ? "AND " + automaticProviderScopeSql("providers.code") + " " : "") +
+          "ORDER BY code",
       ),
+      accountOnly ? [owner!.account_id] : [],
     );
     const market = String(rule.market).toUpperCase();
     const allProviders = providerRows.filter((provider) => {

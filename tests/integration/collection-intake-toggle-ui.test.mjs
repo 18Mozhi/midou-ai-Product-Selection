@@ -16,6 +16,7 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
     deny = false;
   let state = {
     automatic_enabled: false,
+    intake_scope: "disabled",
     enabled_schedules: 0,
     enabled_rules: 0,
     waiting_tasks: 0,
@@ -142,6 +143,7 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
           state = {
             ...state,
             automatic_enabled: body.enabled,
+            intake_scope: body.enabled ? body.intake_scope : "disabled",
             enabled_schedules: body.enabled ? 3 : 0,
             enabled_rules: body.enabled ? 2 : 0,
           };
@@ -164,6 +166,11 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
     await page.getByRole("button", { name: "关闭自动采集", exact: true }).waitFor();
     assert.equal(writes.length, 1);
     assert.equal(writes[0].body.enabled, true);
+    assert.equal(writes[0].body.intake_scope, "amazon_product");
+    await page.getByText("已开启", { exact: true }).waitFor();
+    assert.match(await page.locator(".intake-control").innerText(), /仅 Amazon/);
+    if (process.env.SCOUTOPS_INTAKE_SCREENSHOT_PATH)
+      await page.screenshot({ path: process.env.SCOUTOPS_INTAKE_SCREENSHOT_PATH, fullPage: false });
     assert.equal(writes[0].body.resume_operation_id, state.resume_operation_id);
     failNext = true;
     await page.getByRole("button", { name: "关闭自动采集", exact: true }).click();
@@ -179,6 +186,20 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
     await page.getByRole("button", { name: "开启自动采集", exact: true }).waitFor();
     assert.equal(writes.length, 3);
     assert.deepEqual(writes[1], writes[2]);
+    await page.getByLabel("开启范围").selectOption("all");
+    failNext = true;
+    await page.getByRole("button", { name: "开启自动采集", exact: true }).click();
+    await page.getByText("恢复所有原有来源的自动链", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "确认执行", exact: true }).click();
+    await page.getByText("操作结果尚未确认", { exact: false }).waitFor();
+    assert.equal(await page.getByLabel("开启范围").isDisabled(), true);
+    await page.getByRole("button", { name: "确认执行", exact: true }).click();
+    await page.getByRole("button", { name: "关闭自动采集", exact: true }).waitFor();
+    assert.deepEqual(writes[3], writes[4]);
+    assert.equal(writes[3].body.intake_scope, "all");
+    await page.getByRole("button", { name: "关闭自动采集", exact: true }).click();
+    await page.getByRole("button", { name: "确认执行", exact: true }).click();
+    await page.getByRole("button", { name: "开启自动采集", exact: true }).waitFor();
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       assert.equal(
