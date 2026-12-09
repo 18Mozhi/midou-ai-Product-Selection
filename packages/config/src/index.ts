@@ -390,7 +390,7 @@ export function loadRuntimeConfig(
   );
   const playwrightExecutablePath = text(env, "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH");
   const amazonBrowserProfileId = text(env, "AMAZON_PUBLIC_BROWSER_PROFILE_ID");
-  const amazonPublicDeliveryPostalCode = text(env, "AMAZON_PUBLIC_DELIVERY_POSTAL_CODE", "94404");
+  const amazonPublicDeliveryPostalCode = text(env, "AMAZON_PUBLIC_DELIVERY_POSTAL_CODE", "10001");
   if (!/^\d{5}$/.test(amazonPublicDeliveryPostalCode))
     throw new ConfigError(
       "AMAZON_PUBLIC_DELIVERY_POSTAL_CODE",

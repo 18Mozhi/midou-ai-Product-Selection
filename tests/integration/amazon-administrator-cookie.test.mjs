@@ -4,7 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright";
-import * as crawler from "../../packages/playwright-crawler/dist/index.js";
+const crawler = await import(
+  process.env.SCOUTOPS_POSTAL_CRAWLER_MODULE || "../../packages/playwright-crawler/dist/index.js"
+);
 const { PlaywrightCrawlerEngine, validAmazonAdministratorCookies } = crawler;
 import { createAmazonBrowserExecutionRequest } from "../../packages/provider-sources/dist/index.js";
 const cookie = (name) => ({
@@ -38,22 +40,47 @@ for (const mode of [
   "signed_out",
   "captcha",
   "wrong_postal",
+  "prepare",
+  "prepare_bad_readback",
   "search",
 ]) {
   test(`administrator session ${mode} preserves evidence and explicit isolation`, async (t) => {
     const root = await mkdtemp(join(tmpdir(), "scoutops-admin-cookie-")),
       launch = chromium.launchPersistentContext,
-      requests = [];
+      requests = [],
+      regionRequests = [];
+    let regionReady = false;
+    const preparing = mode.startsWith("prepare");
     t.mock.method(console, "warn", () => {});
     t.mock.method(chromium, "launchPersistentContext", async (...args) => {
       const context = await launch.apply(chromium, args);
+      if (preparing) {
+        const response = (url, text) => ({
+          status: () => 200,
+          url: () => url,
+          text: async () => text,
+          dispose: async () => {},
+        });
+        t.mock.method(context.request, "get", async (url, options) => {
+          regionRequests.push({ method: "GET", url, options });
+          return response(url, 'CSRF_TOKEN: "owned-provider-token"');
+        });
+        t.mock.method(context.request, "post", async (url, options) => {
+          regionRequests.push({ method: "POST", url, options });
+          assert.equal(options.data.locationType, "LOCATION_INPUT");
+          assert.equal(options.data.zipCode, "94404");
+          assert.equal(options.data.addressId, undefined);
+          regionReady = mode === "prepare";
+          return response(url, "{}");
+        });
+      }
       await context.route("**/*", async (route) => {
         const u = new URL(route.request().url());
         assert.equal(u.origin, "https://www.amazon.com");
         requests.push(u.pathname);
         const privateHead =
           '<header style="height:100px;background:red"><a id="nav-link-accountList" href="/gp/css/homepage.html">PRIVATE-ADMIN-NAME</a><div id="glow-ingress-block">Deliver to PRIVATE-ADDRESS ' +
-          (mode === "wrong_postal" ? "10001" : "94404") +
+          (mode === "wrong_postal" || (preparing && !regionReady) ? "10001" : "94404") +
           "</div></header>";
         const product =
           mode === "search"
@@ -66,6 +93,9 @@ for (const mode of [
               ? '<a href="/ap/signin">Hello, sign in Account &amp; Lists</a>'
               : "") +
             privateHead +
+            (preparing
+              ? `<div id="nav-global-location-data-modal-action" data-a-modal='${JSON.stringify({ url: "/gp/glow/get-address-selections.html?pageType=Detail&storeContext=generic" })}'></div>`
+              : "") +
             (mode === "captcha" ? '<input id="captchacharacters">' : product),
         });
       });
@@ -99,11 +129,22 @@ for (const mode of [
           ? "blocked_captcha"
           : ["anonymous", "expired", "signed_out"].includes(mode)
             ? "blocked_login"
-            : mode === "wrong_postal"
-              ? "timeout"
+            : mode === "wrong_postal" || mode === "prepare_bad_readback"
+              ? "dependency_failed"
               : "succeeded";
       assert.equal(result.status, expected);
-      assert.ok(requests.length <= 1, "no home, GLUX, retry or address operation");
+      assert.ok(
+        requests.length <= (preparing ? 2 : 1),
+        "only original URL plus one guarded region reread",
+      );
+      if (preparing)
+        assert.deepEqual(
+          regionRequests.map((r) => r.method),
+          ["GET", "POST"],
+        );
+      else assert.equal(regionRequests.length, 0);
+      if (mode === "wrong_postal" || mode === "prepare_bad_readback")
+        assert.equal(result.error_code, "amazon_delivery_postal_unverified");
       if (expected === "succeeded") {
         assert.equal(result.item_count, 1);
         const dom = result.artifacts.find((a) => a.kind === "dom_fragment");

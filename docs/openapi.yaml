@@ -4395,7 +4395,7 @@ paths:
                           interval_ms: { type: integer, minimum: 60000 }
                           last_tick_at: { type: string, format: date-time, nullable: true }
                           last_probe_at: { type: string, format: date-time, nullable: true }
-                          last_error_code: { type: string, nullable: true, description: Safe fixed error code; no raw URL or error message. }
+                          last_error_code: { type: string, nullable: true, description: Safe fixed error code; amazon_delivery_postal_unverified means target delivery ZIP was not proved after the guarded session preparation/readback; not Cookie expiry or network timeout. No raw URL or error message. }
                   data:
                     type: array
                     items:

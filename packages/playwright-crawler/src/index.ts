@@ -1168,6 +1168,20 @@ export class PlaywrightCrawlerEngine {
             page,
             plan.amazon_delivery.postal_code,
             assertSafe,
+            {
+              timeoutMs: this.limits.navigationTimeoutMs,
+              reread: () =>
+                this.goto(
+                  page,
+                  navigationTarget,
+                  plan.allowed_origins,
+                  plan.fail_on_http_error,
+                  guard,
+                ),
+              reportStep: (step) => {
+                stage = `amazon_delivery.${step}`;
+              },
+            },
           );
         } else if (options.dailyDelivery) {
           // The daily homepage is the only place allowed to change location.

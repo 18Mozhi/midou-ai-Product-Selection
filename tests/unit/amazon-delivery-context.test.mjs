@@ -321,7 +321,7 @@ test("both postal observations failing preserve the original confirmation error"
 test("US postal context is explicit, validated and configurable without credentials", () => {
   assert.equal(
     loadRuntimeConfig({}, "api").providerAdapters.amazonPublicDeliveryPostalCode,
-    "94404",
+    "10001",
   );
   assert.equal(
     loadRuntimeConfig({ AMAZON_PUBLIC_DELIVERY_POSTAL_CODE: "10001" }, "worker").providerAdapters

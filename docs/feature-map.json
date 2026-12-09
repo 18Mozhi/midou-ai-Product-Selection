@@ -1,4 +1,24 @@
 {
+  "amazonAdministratorPostalProof20261209": {
+    "sourceFiles": [
+      "packages/playwright-crawler/src/amazon-administrator-session.ts",
+      "apps/web/src/components/CollectionSourceCenter.vue",
+      "packages/playwright-crawler/src/index.ts",
+      "packages/playwright-crawler/src/amazon-delivery-request.ts",
+      "packages/config/src/index.ts",
+      "config/env.example"
+    ],
+    "testFiles": [
+      "tests/unit/amazon-administrator-postal-proof.test.mjs",
+      "tests/integration/amazon-administrator-cookie.test.mjs",
+      "tests/unit/amazon-delivery-context.test.mjs"
+    ],
+    "docs": [
+      "docs/amazon-administrator-cookie.md",
+      "docs/openapi.yaml"
+    ],
+    "contract": "Approved10001 observation ZIP;bound administrator Cookie proves identity,prepares only mismatching current collection session through existing provider modal/CSRF LOCATION_INPUT chain,then rereads exact original URL and strictly proves ZIP.Same context and original saved credential unchanged;no address-book/address-ID writes,no anonymous-cache reuse,one attempt,no new permissions/proxy/TLS relaxation.No Cookie/profile identity fallback;captcha/login/HTTP/origin and dual-transport same-product gates retained.Only postal wait TimeoutError becomes nonretryable amazon_delivery_postal_unverified,not a network or Cookie expiry claim.No production config/release/restart/1688/concurrency/DB/replay action."
+  },
   "platformAdminCleanLayout": {
     "sourceFiles": [
       "apps/web/src/components/NavigationShell.vue",

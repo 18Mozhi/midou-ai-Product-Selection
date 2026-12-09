@@ -41,8 +41,8 @@ async function checked(response: APIResponse) {
   }
 }
 
-/** Port of Xingxing's provider-issued modal/CSRF chain. Uses only this anonymous
- * browser's request jar, never an imported account cookie or an address book. */
+/** Provider-issued modal/CSRF chain for the caller's guarded collection session.
+ * Only LOCATION_INPUT ZIP is posted; never an address ID or address-book write. */
 export async function requestAmazonDeliveryContext(page: Page, postal: string, timeout: number) {
   if (!/^\d{5}$/.test(postal)) throw new Error("amazon_delivery_postal_invalid");
   // Older test/adapter pages may not expose the request transport or modal data.
@@ -115,6 +115,6 @@ export async function requestAmazonDeliveryContext(page: Page, postal: string, t
     ),
   );
   // A 200 response is not delivery proof. The caller must reread the original
-  // document and enforce the exact anonymous + postal guards before collection.
+  // document and enforce the caller's unchanged identity + postal guards before collection.
   return true;
 }

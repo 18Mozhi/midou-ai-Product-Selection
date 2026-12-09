@@ -150,6 +150,8 @@ function reason(s: Source) {
     Date.parse(s.last_checked_at || "") >= Date.parse(s.runtime_circuit_opened_at || "");
   const code =
     s.runtime_circuit_state === "open" && !recent ? s.runtime_last_error_code : s.last_error_code;
+  if (s.code === "amazon_product" && code === "amazon_delivery_postal_unverified")
+    return "页面未确认本平台要求的收货地区；这不是 Cookie 过期或网络超时。请先核对采集会话地区，再检查；不会自动修改账号地址或解除暂停。";
   if (["blocked_captcha", "captcha", "verification_required"].includes(code || ""))
     return "需要你手动完成验证码，请打开人工验证；验证页不会当作采集成功。";
   if (
