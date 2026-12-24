@@ -129,11 +129,14 @@ function contractClaim(record) {
     .at(-1);
 }
 
-export function buildP59ActionReview() {
-  const source = readSource();
+export function buildP59ActionReview({
+  readSource: sourceReader = readSource,
+  audit = runContractAudit,
+} = {}) {
+  const source = sourceReader(sourceFile);
   const sourceHashes = { [sourceFile]: createHash("sha256").update(source).digest("hex") };
   const candidates = scanSource(source, sourceFile).candidates;
-  const records = runContractAudit().records.filter(
+  const records = audit().records.filter(
     (record) =>
       record.document === contract &&
       record.sourceFile === sourceFile &&

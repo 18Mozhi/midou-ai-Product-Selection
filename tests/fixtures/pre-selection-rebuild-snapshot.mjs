@@ -10,6 +10,18 @@ export const preSelectionRebuildRevision = "c26e2b522bc616cbc2a67b01185d832f9378
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const archivedOrganizationApiFiles = [
   "apps/api/src/organization-admin-routes.ts",
+  "apps/api/src/authorization-routes.ts",
+  "apps/api/src/discovery-routes.ts",
+  "apps/api/src/platform-account-routes.ts",
+  "apps/api/src/platform-account-service.ts",
+  "apps/api/src/mysql-platform-account-repository.ts",
+  "apps/api/src/platform-dashboard-routes.ts",
+  "apps/api/src/platform-dashboard-service.ts",
+  "apps/api/src/mysql-platform-dashboard-repository.ts",
+  "apps/api/src/mysql-platform-dashboard-scale-metrics.ts",
+  "apps/api/src/mysql-platform-dashboard-collection-metrics.ts",
+  "apps/api/src/mysql-platform-dashboard-risk-metrics.ts",
+  "apps/api/src/mysql-platform-dashboard-storage-metrics.ts",
   "apps/api/src/mysql-organization-admin-repository.ts",
 ];
 let snapshot;
@@ -94,4 +106,14 @@ export function preSelectionRebuildSourceFiles() {
   return [...snapshot.keys()].filter(
     (file) => file.startsWith("apps/web/src/") && /\.(vue|ts)$/.test(file),
   );
+}
+
+export function preSelectionRebuildPageSpecIds() {
+  snapshot ??= loadSnapshot();
+  return [...snapshot.keys()]
+    .flatMap((file) => {
+      const match = /^design-plans\/ui-phase-2-2026-09-07\/page-specs\/(P\d{2})\.md$/.exec(file);
+      return match ? [match[1]] : [];
+    })
+    .sort();
 }

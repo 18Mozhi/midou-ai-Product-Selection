@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 
@@ -27,11 +28,16 @@ const inputs = readOrgTokenReviewInputs(),
 // Capture-era reason input.
 inputs.sources[reasonFile] = readPreSelectionRebuild(reasonFile);
 // Explicit retired packet inputs; these bytes do not attest the rebuilt UI.
-for (const file of dependencies) inputs.sources[file] = readPreSelectionRebuild(file);
+for (const file of Object.keys(inputs.sources))
+  inputs.sources[file] = readPreSelectionRebuild(file);
 const context = {
   candidates: dependencies.flatMap((f) => scanSource(inputs.sources[f], f).candidates),
   sourceHashes: build().sourceHashes,
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages: inputs.packages,
   files: new Set(["scripts/verify-ui-phase2-org-token-controls.mjs"]),
 };

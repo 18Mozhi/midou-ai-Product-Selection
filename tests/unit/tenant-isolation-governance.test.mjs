@@ -78,6 +78,23 @@ test("tenant isolation covers business writes, exports and event replay", async 
     readFile("apps/api/src/mysql-business-task-repository.ts", "utf8"),
   ]);
   assert.match(tasks, /WHERE id=\? AND organization_id=\? AND workspace_id=\?/);
-  assert.match(reports, /WHERE organization_id=\? AND workspace_id=\?/);
-  assert.match(eventRepository, /INSERT INTO outbox_events \(id,organization_id,workspace_id/);
+  assert.match(
+    reports,
+    /job.account_id\s*\? accountReportScope\(this.pool, table\)\s*: "organization_id=\? AND workspace_id=\?"/,
+  );
+  assert.match(
+    reports,
+    /const args = job.account_id \? \[job.account_id\] : \[job.organization_id, job.workspace_id\]/,
+  );
+  for (const table of ["opportunities", "trend_topics"])
+    assert.ok(reports.includes(`WHERE \${await scope("${table}")}`));
+  assert.match(
+    eventRepository,
+    /"INSERT INTO outbox_events \(id," \+\s*\(i.nativeAccountTask \? "" : "organization_id,workspace_id,"\)/,
+  );
+  assert.match(
+    eventRepository,
+    /\.\.\.\(i.nativeAccountTask \? \[\] : \[i.organizationId, i.workspaceId\]\)/,
+  );
+  assert.match(eventRepository, /task_account_contract: 25/);
 });

@@ -157,7 +157,10 @@ test("design tokens keep the signal-ledger contract and all shells share it", as
   );
   assert.match(access, /<h1>\{\{ stateCopy\[0\] \}\}<\/h1>/);
   assert.match(shell, /<NavigationWorkspaceSidebar\s+v-if="state === 'ready'"/);
-  assert.match(sidebar, /<aside class="commerce-sidebar" aria-label="工作区导航"/);
+  assert.match(
+    sidebar,
+    /<aside\s+class="commerce-sidebar"[^>]*:aria-label="retiredScope \? '账号导航' : '工作区导航'"/,
+  );
   assert.doesNotMatch(shell, /class="role-page-title"/);
   assert.doesNotMatch(shell, /<aside\s+id="role-navigation"/);
   assert.match(account, /<nav class="account-sidebar(?:\s|[">])/);

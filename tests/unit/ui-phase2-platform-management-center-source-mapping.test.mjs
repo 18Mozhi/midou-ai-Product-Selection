@@ -1,6 +1,7 @@
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -13,7 +14,11 @@ const file = "apps/web/src/components/PlatformManagementCenter.vue";
 
 test("Archived pre-rebuild current platform management parent mappings keep filter and email editor wiring explicit", () => {
   const source = readPreSelectionRebuild(file).replaceAll("\r\n", "\n");
-  const audit = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const audit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   const candidates = scanSource(source, file).candidates;
   const rows = audit.records.filter(
     (record) =>

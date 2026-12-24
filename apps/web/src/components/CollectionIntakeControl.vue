@@ -269,10 +269,10 @@ onBeforeUnmount(() => {
   gap: 16px;
   padding: 20px;
   margin-block: 16px;
-  border: 1px solid var(--border-subtle, #cbd5e1);
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 16px;
-  background: var(--surface-panel, #fff);
-  color: var(--text-primary, #17212f);
+  background: var(--surface-panel, var(--so-panel));
+  color: var(--text-primary, var(--so-text));
 }
 h2 {
   margin: 0;
@@ -283,7 +283,7 @@ p {
   font-size: 16px;
 }
 .intake-help {
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary, var(--so-text-muted));
 }
 .intake-actions {
   display: flex;
@@ -296,10 +296,10 @@ textarea {
   font: inherit;
   font-size: 16px;
   min-height: 44px;
-  border: 1px solid var(--border-subtle, #94a3b8);
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 8px;
   padding: 10px 14px;
-  background: var(--surface-panel, #fff);
+  background: var(--surface-panel, var(--so-panel));
   color: inherit;
 }
 button {
@@ -311,7 +311,7 @@ button:disabled {
 }
 button:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid var(--focus-ring, #2563eb);
+  outline: 3px solid var(--focus-ring, var(--so-primary));
   outline-offset: 3px;
 }
 label,

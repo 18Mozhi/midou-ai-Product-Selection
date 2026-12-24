@@ -1,3 +1,8 @@
+import {
+  readPreSelectionRebuild,
+  preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
+} from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -8,12 +13,22 @@ import { validateActionReview } from "../../scripts/lib/ui-phase2-action-coverag
 import { validateReviewSurfaces } from "../../scripts/lib/ui-phase2-review-surfaces.mjs";
 import { runContractAudit } from "../../scripts/audit-ui-phase2-contracts.mjs";
 
+// Only the recorded capture generation is replayed; current UI is verified independently.
+const historicalOptions = {
+  readSource: readPreSelectionRebuild,
+  audit: () =>
+    runContractAudit(
+      readPreSelectionRebuild,
+      preSelectionRebuildSourceFiles(),
+      preSelectionRebuildPageSpecIds(),
+    ),
+};
 const sourceFiles = [
   "apps/web/src/components/CollectionRuntimeSurface.vue",
   "apps/web/src/components/CollectionTaskCenter.vue",
 ];
 const sources = Object.fromEntries(
-  sourceFiles.map((file) => [file, readFileSync(file, "utf8").replaceAll("\r\n", "\n")]),
+  sourceFiles.map((file) => [file, readPreSelectionRebuild(file)]),
 );
 const sourceHashes = Object.fromEntries(
   Object.entries(sources).map(([file, source]) => [
@@ -24,16 +39,16 @@ const sourceHashes = Object.fromEntries(
 const candidates = Object.entries(sources).flatMap(
   ([file, source]) => scanSource(source, file).candidates,
 );
-const contracts = runContractAudit().records;
-const review = buildP51ActionReview();
+const contracts = historicalOptions.audit().records;
+const review = buildP51ActionReview(historicalOptions);
 const files = new Set([
   ...contracts.map((record) => record.document),
   "tests/unit/ui-phase2-p51-action-map.test.mjs",
 ]);
 const context = { candidates, sourceHashes, contracts, packages: new Map(), files };
 
-test("P51 maps each current task page and route-surface source candidate once", () => {
-  assert.deepEqual(review, buildP51ActionReview());
+test("Archived P51 maps each current task page and route-surface source candidate once", () => {
+  assert.deepEqual(review, buildP51ActionReview(historicalOptions));
   assert.equal(candidates.length, 26);
   assert.equal(validateActionReview(review, context).sourceSites, 26);
   assert.equal(review.route, "/platform-admin/collection");

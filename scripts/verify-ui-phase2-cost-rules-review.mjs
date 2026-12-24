@@ -88,6 +88,17 @@ export async function verifyCostRulesReview() {
     assert.equal(s.showAction.value, true);
     assert.equal(s.selected.value.id, "B");
     assert.equal(s.actionReason.value, "核对 A 的依据");
+    const beforeBlocked = s.calls.length;
+    await s.submitAction();
+    assert.equal(
+      s.calls.length,
+      beforeBlocked,
+      "changing selection must not send the old confirmation",
+    );
+    assert.equal(s.pendingAction.value.target.id, "A");
+    s.rules.value = [rule("A", 17), rule("B", 11)];
+    s.selected.value = s.rules.value[0];
+    await nextTick();
     s.replies.push(new Error("isolated stop; no persistence"));
     await s.submitAction();
     assert.equal(s.pendingAction.value.target.id, "A");

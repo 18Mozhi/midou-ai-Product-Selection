@@ -50,12 +50,14 @@ test("P61 production page composes the four factual work areas and preserves all
     [topology, "/platform-admin/files"],
     [topology, "/platform-admin/crawler-scheduler"],
     [centerSource, "/platform-admin/collection/overview"],
-    [centerSource, "/platform-admin/providers/sources"],
+    [centerSource, "/platform-admin/collection"],
   ])
     assert.ok(source.includes(href), href);
   assert.match(pageSource, /domain !== 'api-coverage' && domain !== 'status'/);
   assert.match(centerSource, /关联关系不代表下游服务已发生故障/);
   assert.match(centerSource, /当前浏览器标签页会话/);
+  assert.doesNotMatch(centerSource, /to="\/platform-admin\/providers\/sources"/);
+  assert.match(centerSource, /node.href === '\/platform-admin\/topology' \? 'div' : 'RouterLink'/);
 });
 
 test("P61 production page, workspace and preview compile as Vue components", () => {

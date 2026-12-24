@@ -89,3 +89,16 @@ export function useNavigationShellDrawer(menuOpen: Ref<boolean>) {
 
   return { navigationDialog, compact, containTab };
 }
+
+export function hasClassicScrollbar() {
+  const probe = document.createElement("div");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText =
+    "position:fixed;inline-size:64px;block-size:64px;overflow:scroll;visibility:hidden";
+  document.body.append(probe);
+  try {
+    return probe.offsetWidth > probe.clientWidth;
+  } finally {
+    probe.remove();
+  }
+}

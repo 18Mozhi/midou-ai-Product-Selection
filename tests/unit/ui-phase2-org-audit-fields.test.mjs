@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
+import { readPacketFile as readFile } from "../../scripts/lib/historical-packet-text.mjs";
 import { createHash } from "node:crypto";
 import {
   p37SourceAt,

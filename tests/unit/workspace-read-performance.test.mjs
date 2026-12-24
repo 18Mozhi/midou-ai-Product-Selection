@@ -38,6 +38,8 @@ function pool(response = () => []) {
   return {
     stats: () => ({ queries: count, max_parallel: max }),
     async query(sql, args) {
+      if (/^SHOW COLUMNS FROM (?:sourcing_comparisons|supplier_quotes) WHERE Field IN/.test(sql))
+        return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
       count++;
       active++;
       max = Math.max(max, active);
@@ -97,8 +99,10 @@ test("sourcing list projects the original same-task image without product expans
     async query(sql, args) {
       queries++;
       assert.match(sql, /image_query.task_id=s.collection_task_id/);
-      assert.match(sql, /image_query.organization_id=s.organization_id/);
-      assert.match(sql, /image_query.workspace_id=s.workspace_id/);
+      assert.match(sql, /JOIN collection_tasks image_task ON image_task.id=image_query.task_id/);
+      assert.doesNotMatch(sql, /image_query\.(?:organization_id|workspace_id)/);
+      assert.match(sql, /image_task.organization_id=s.organization_id/);
+      assert.match(sql, /image_task.workspace_id=s.workspace_id/);
       assert.match(sql, /image_provider.code='1688_search'/);
       assert.deepEqual(args, [
         scope.organizationId,

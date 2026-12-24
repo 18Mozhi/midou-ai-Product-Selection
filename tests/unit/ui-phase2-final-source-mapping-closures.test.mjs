@@ -1,6 +1,7 @@
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -33,7 +34,11 @@ const cases = [
 ];
 
 test("archived log, provider and preference controls retain their recorded narrow semantics", () => {
-  const audit = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const audit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
 
   for (const mapping of cases) {
     const source = readPreSelectionRebuild(mapping.file);

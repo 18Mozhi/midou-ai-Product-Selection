@@ -238,13 +238,15 @@ test("platform navigation exposes complete management domains and role switching
     "质量与规则",
     "内容运营",
     "通知运营",
-    "配额管理",
+    "AI 服务配置",
     "系统运维",
     "进入用户工作台",
   ]) {
     assert.match(navigation, new RegExp(label));
   }
   assert.doesNotMatch(navigation, /label: "邮箱管理"/);
+  assert.doesNotMatch(navigation, /配额管理|组织配额与用量/);
+  assert.ok(!catalog.routes.some((route) => route.path === "/platform-admin/commercial"));
   assert.doesNotMatch(navigation, /path: "\/platform-admin\/email"/);
 });
 
@@ -272,7 +274,7 @@ test("platform management and dashboard expose operational details instead of pl
   );
   assert.match(
     management,
-    /<PlatformContentCenter\s+v-if="domain === 'content'"[^>]*@review="beginReview"/,
+    /<PlatformContentCenter\s[^>]*v-if="domain === 'content'"[^>]*@review="beginReview"/,
   );
   assert.match(
     management,

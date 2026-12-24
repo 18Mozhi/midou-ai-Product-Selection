@@ -1,4 +1,45 @@
 {
+  "localCssRegressionRepair20261225": {
+    "status": "implemented",
+    "sourceFiles": [
+      "apps/web/src/midou-workspace.css",
+      "apps/web/src/components/PersonalCenter.vue",
+      "apps/web/src/components/personal-center/midou-profile-workspace.css",
+      "apps/web/src/components/NavigationAccountMenu.vue",
+      "apps/web/src/components/NavigationThemeOptions.vue",
+      "apps/web/src/navigation-shell-types.ts",
+      "apps/web/src/components/TrendEvidencePagination.vue",
+      "apps/web/src/components/TrendDetailMetrics.vue",
+      "apps/api/src/bootstrap/create-operations-runtime.ts",
+      "apps/worker/src/worker-runtime-lifecycle.ts",
+      "apps/worker/src/worker-provider-runtime.ts",
+      "scripts/apply-deployment-migrations.mjs",
+      "scripts/lib/historical-packet-text.mjs",
+      "scripts/lib/ui-phase2-contract-audit.mjs",
+      "scripts/audit-ui-phase2-contracts.mjs"
+    ],
+    "apiFiles": [],
+    "apiRoutes": [],
+    "testFiles": [
+      "tests/unit/personal-center-css-loading.test.mjs",
+      "tests/unit/css-only-business-contract.test.mjs",
+      "tests/unit/runtime-composition-boundaries.test.mjs",
+      "tests/unit/historical-packet-text.test.mjs",
+      "tests/unit/ui-page-route-bindings.test.mjs",
+      "tests/unit/production-acceptance-contract.test.mjs",
+      "tests/unit/production-acceptance-preflight-isolation.test.mjs",
+      "tests/unit/ui-phase2-contract-audit.test.mjs",
+      "tests/unit/admin-ai-native-navigation.test.mjs",
+      "tests/unit/admin-ai-settings-layout.test.mjs",
+      "tests/unit/admin-ai-draft-model-flow.test.mjs",
+      "tests/unit/platform-admin-clean-browser.test.mjs"
+    ],
+    "docs": [
+      "docs/local-css-regression-repair-20261225.md",
+      "design-plans/ui-phase-2-2026-09-07/page-specs/P74.md"
+    ],
+    "contract": "Local CSS budget and full-unit regression repair. Preserve fixed 120/150/50 KiB gates, strict complete test gates and historical packet hashes. Lazy-load all 76 personal-only rules, retain complete rule/cascade proof and restore existing font/token requirements. Preserve constructor arguments, heartbeats, ownership, lease, audit and negative gates. Historical tests bind their actual capture inputs; current business scripts/templates and native Vue are independently verified. Route IDs stay stable across insertion/retirement; exact six retirements and P74 remain explicit and fail closed. Current acceptance inventory is 240 paths/277 operations/55 protected routes/six roles with unchanged proof dimensions and cleanup. No env/dependency/business API/concurrency/production/DB/source-recovery/replay changes. Final frozen full-unit regression is required before committing; local verification is not production acceptance."
+  },
   "platformUsabilityRepair20261224": {
     "sourceFiles": [
       "apps/api/src/collection-intake-service.ts",
@@ -5381,7 +5422,8 @@
     },
     "providerAdapters": {
       "amazonManualFrame20261125": {
-        "status": "implemented-local-font-replay-pending-production",
+        "status": "implemented",
+        "deliveryState": "implemented-local-font-replay-pending-production",
         "requirements": "docs/amazon-manual-frame.md",
         "sourceFiles": [
           "packages/playwright-crawler/src/index.ts",
@@ -5399,7 +5441,8 @@
         "behavior": "Amazon-only internal captureFrame supplies genuine native viewport JPEG within original5000ms and1280x720. No automatic claim,solve or readiness. Human and all transport/recovery gates remain;non-Amazon unchanged. Exact two-module release under normal four full zero drain,Node only."
       },
       "amazonViewportEvidence20261125": {
-        "status": "implemented-local-proof-pending-production",
+        "status": "implemented",
+        "deliveryState": "implemented-local-proof-pending-production",
         "requirements": "docs/amazon-viewport-evidence.md",
         "sourceFiles": [
           "packages/playwright-crawler/src/index.ts",
@@ -5415,7 +5458,8 @@
         "behavior": "Amazon-only real Chromium viewport JPEG avoids waiting for remote fonts; no page mutation or resource abort. Existing action budget, DOM/image limits and all identity/anonymous/ZIP/CAPTCHA/transport gates preserved. Non-Amazon unchanged."
       },
       "amazonScreenshotWait20261125": {
-        "status": "diagnostic-local-verified-pending-live-wait-phase",
+        "status": "implemented",
+        "deliveryState": "diagnostic-local-verified-pending-live-wait-phase",
         "requirements": "docs/amazon-screenshot-wait.md",
         "sourceFiles": [
           "packages/playwright-crawler/src/index.ts",
@@ -5429,7 +5473,8 @@
         "behavior": "Fixed privacy-safe screenshot_wait_phase only; no screenshot/timeout/evidence or recovery gate changes. Exact one-engine overlay after four full zero samples,Node only."
       },
       "amazonEvidenceCaptureTrace20261125": {
-        "status": "diagnostic-implemented-pending-live-cause",
+        "status": "implemented",
+        "deliveryState": "diagnostic-implemented-pending-live-cause",
         "requirements": "docs/amazon-evidence-capture-trace.md",
         "sourceFiles": [
           "packages/playwright-crawler/src/index.ts",
@@ -5443,7 +5488,8 @@
         "contract": "Existing mandatory evidence capture reports only a fixed failure-step enum; original correlation privacy boundary retained; failure/partial-result policy, raw evidence, limits, identity and transport unchanged. Exact one-engine follow-up uses already-loaded full maintenance drain,Node only."
       },
       "maintenanceBootstrap20261125": {
-        "status": "implemented-pending-production-proof",
+        "status": "implemented",
+        "deliveryState": "implemented-pending-production-proof",
         "requirements": "docs/runbooks/account-production-coordinated-release.md",
         "sourceFiles": [
           "apps/worker/src/index.ts",
@@ -5459,7 +5505,8 @@
         "contract": "User-approved Node-only first load. Owned claim pause, four business-zero samples before bootstrap, four full-zero samples after bootstrap before dual-health release and again after release. Keep pause on uncertain install; no Python restart,1688 request,concurrency or DB change. Existing due queues and actual active runs remain truthful."
       },
       "operatorStaticOverlayPrerequisites20261125": {
-        "status": "production-static-verified",
+        "status": "implemented",
+        "deliveryState": "production-static-verified",
         "frontendSourceCommit": "4ca7f984b12cf9628c3bade79fb03f938e64b73a",
         "requirements": "docs/provider-operator-detail-entry.md",
         "sourceFiles": ["scripts/baota-account-static-release.py"],
@@ -5470,7 +5517,8 @@
         "behavior": "Pin the exact already-installed dual health,Worker pause and manual frame modules for static-only publication; all other manifest leaves unchanged, no restart,reload,source action or recovery bypass."
       },
       "desktopOperatorDetailEntry20261125": {
-        "status": "production-static-verified",
+        "status": "implemented",
+        "deliveryState": "production-static-verified",
         "frontendSourceCommit": "4ca7f984b12cf9628c3bade79fb03f938e64b73a",
         "sourceFiles": [
           "apps/web/src/components/ProviderAdapterCenter.vue",
@@ -6318,7 +6366,8 @@
       "historyAndTests": {
         "scope": "Backward-compatible v1 read/v2 encrypted envelope writes prevent legacy writers dropping history; append-only configuration versions, explicit historical switch, guarded draft model list and synthetic chat test; no model management or implicit save",
         "limits": "1MiB encrypted file; at most1000 history entries, reject without deletion at capacity; model list at most1000 IDs; synthetic test max_tokens32 and15s cap",
-        "status": "AI history/models/tests published in f5ad79bbf; current-draft autoload and direct-selection correction local-only until separately released",
+        "status": "implemented",
+        "deliveryState": "AI history/models/tests published in f5ad79bbf; current-draft autoload and direct-selection correction local-only until separately released",
         "frontendReleaseGuard": "Refuse new UI until exact3 compiled backend SHA match and real configurations API is registered with401 auth gate; never upload new UI against old API",
         "supersededBy": "namedModelConfigurations；旧历史 API 仅兼容，不再用于界面"
       },
@@ -10534,7 +10583,8 @@
     "contract": "Local-only native competitor detail/public-signal continuity using exact per-evidence-link original query JSON/ordinal, not the deduplicated raw capture request. Full six-column layout required; paired IDs/account/provider/history-chain/sealed-owner and unchanged original detail identity predicates remain mandatory. Live conflicting queries cannot fall through. Paused provider preserves history without reporting enabled. Candidate adds no task execution archive, deletion or API exposure;full shared completion/sourcing/journey/parser and producer/dedupe preservation gates remain pending. Existing legacy projection fixture contracts updated to current scoped INSERT SELECT/owner/intake/event relation without weakening ASIN/cardinality checks. No production schema,publication,restart,dependency,env or concurrency changes."
   },
   "selectionQueryHistoryReads20261130": {
-    "status": "implemented_local_not_released",
+    "status": "implemented",
+    "deliveryState": "implemented_local_not_released",
     "sourceFiles": [
       "apps/api/src/historical-business-reads.ts",
       "apps/api/src/mysql-opportunity-repository.ts",
@@ -10548,7 +10598,8 @@
     "contract": "Native schema-derived per-link query history for existing selection proofs;retain five-independent-competitor minimum,exact classification task/query/mainASIN/title/fingerprints/latest receipt and account/provider/history-chain fences. Source/evidence timeline survives task removal without synthetic execution nodes. Old schema unchanged;partial schema fails closed;query/execute/transaction connection bindings retained;no producer/task-API rewriting. Local fixtures are not MySQL5.7 execution-plan/locking evidence. Sourcing/primary/journey/parser/producers/dedupe/index and preservation gates remain pending;candidate v4 non-executable;no publication,restart,DB writes,concurrency,source recovery or dead-letter replay."
   },
   "sourcingTaskHistoryRead20261130": {
-    "status": "implemented_local_candidate_not_released",
+    "status": "implemented",
+    "deliveryState": "implemented_local_candidate_not_released",
     "sourceFiles": [
       "apps/api/src/sourcing-task-lineage.ts",
       "apps/api/src/mysql-sourcing-repository.ts",
@@ -10572,7 +10623,8 @@
     "contract": "Preserve native sourcing list/page/detail/image/quote reads using original task request/trace and first original owned1688 image query target/ordinal;account/provider/independent history-chain and live conflict fences remain. No synthetic task progress after deletion. Exact7column and3ordered nonprefix BTREE capability;old schema unchanged,partial schema fails closed. Offline candidatev5 adds minimal original provenance and explicit index-name absence/readback gates;no DB execution. Producer ordering,target refresh,journey/parser,dedupe/preservation and MySQL EXPLAIN/capacity gates remain pending;production_executable=false;no release,restart,queue replay,concurrency or source recovery."
   },
   "retainedJourneyParserHistory20261130": {
-    "status": "implemented_local_not_released",
+    "status": "implemented",
+    "deliveryState": "implemented_local_not_released",
     "sourceFiles": [
       "apps/api/src/retained-business-history.ts",
       "apps/api/src/provider-parser-sample-view.ts",

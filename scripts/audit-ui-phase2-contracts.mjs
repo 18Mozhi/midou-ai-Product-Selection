@@ -221,7 +221,15 @@ const history = {
   },
 };
 
-export function runContractAudit(readOverride, sourceFilesOverride) {
+export function runContractAudit(readOverride, sourceFilesOverride, pageSpecIdsOverride) {
+  if (
+    pageSpecIdsOverride !== undefined &&
+    (!Array.isArray(pageSpecIdsOverride) ||
+      !pageSpecIdsOverride.length ||
+      new Set(pageSpecIdsOverride).size !== pageSpecIdsOverride.length ||
+      pageSpecIdsOverride.some((id) => !/^P\d{2}$/.test(id)))
+  )
+    throw new Error("invalid_page_spec_inventory_override");
   if (sourceFilesOverride !== undefined) {
     if (
       !Array.isArray(sourceFilesOverride) ||
@@ -313,13 +321,26 @@ export function runContractAudit(readOverride, sourceFilesOverride) {
   }
   const report = auditContracts({ documents, sources });
   const specs = new Map(
-    readdirSync(resolve(root, folder, "page-specs"))
+    (pageSpecIdsOverride
+      ? pageSpecIdsOverride.map((id) => id + ".md")
+      : readdirSync(resolve(root, folder, "page-specs"))
+    )
       .filter((name) => /^P\d{2}\.md$/.test(name))
       .map((name) => [name.slice(0, 3), read(`${folder}/page-specs/${name}`)]),
   );
   report.pages = auditPageSpecs({
     catalog: JSON.parse(read("config/route-catalog.json")),
     matrix: read(`${folder}/PAGES.md`),
+    // User-authorized frontend retirements. Their original specifications remain traceable.
+    retiredPages: [
+      { id: "P58", path: "/platform-admin/commercial" },
+      { id: "P63", path: "/platform-admin/api-coverage" },
+      { id: "P64", path: "/platform-admin/operations" },
+      { id: "P65", path: "/platform-admin/releases" },
+      { id: "P66", path: "/platform-admin/topology" },
+      { id: "P71", path: "/platform-admin/capacity" },
+    ],
+    rejectRetiredActive: readOverride === undefined,
     specs,
     exists: (_id, target) => existsSync(resolve(root, folder, "page-specs", target)),
   });

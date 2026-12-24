@@ -24,3 +24,23 @@ test("shared modal dialog history is exact and fail-closed", () => {
     historicalModalDialogSource(modalDialogRevision.file, current + "\n// unknown"),
   );
 });
+
+// The updated current pin is not a blanket rebaseline: it is exactly the two-line
+// closed-first-mount correction in its reviewed Git revision. Capture bytes stay fixed.
+test("current modal pin is only the reviewed closed-first-mount correction", () => {
+  const reviewed = execFileSync(
+    "git",
+    ["show", modalDialogRevision.currentRevision + ":" + modalDialogRevision.file],
+    { encoding: "utf8" },
+  ).replaceAll("\r\n", "\n");
+  const previous = execFileSync("git", ["show", "b4dc7f4ee3f8:" + modalDialogRevision.file], {
+    encoding: "utf8",
+  }).replaceAll("\r\n", "\n");
+  assert.equal(reviewed, current);
+  assert.equal(
+    reviewed
+      .replace("async (open, wasOpen) => {", "async (open) => {")
+      .replace("      if (!wasOpen) return;\n", ""),
+    previous,
+  );
+});

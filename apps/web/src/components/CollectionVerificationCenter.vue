@@ -45,11 +45,11 @@ const route = useRoute(),
 </template>
 <style scoped>
 .verification-source {
-  border: 1px solid var(--so-border, #dce3eb);
+  border: 1px solid var(--so-border);
   border-radius: 12px;
   padding: 20px;
   margin: 18px 0;
-  background: var(--surface-color, #fff);
+  background: var(--surface-color, var(--so-panel));
 }
 .collection-verification p {
   line-height: 1.7;

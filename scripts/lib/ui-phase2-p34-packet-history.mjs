@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readPacketFileSync as readFileSync } from "./historical-packet-text.mjs";
 import { parseProviderCaptureBlobs } from "./ui-phase2-provider-historical-capture.mjs";
 
 const refreshed = new Map([

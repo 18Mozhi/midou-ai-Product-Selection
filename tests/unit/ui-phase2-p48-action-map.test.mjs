@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -32,7 +33,11 @@ const files = new Set(
 const context = {
   candidates,
   sourceHashes,
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages: new Map(),
   files,
 };

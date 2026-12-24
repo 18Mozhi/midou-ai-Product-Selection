@@ -8,6 +8,7 @@ import { scanSource } from "../../scripts/lib/ui-phase2-inventory.mjs";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 
 const sourceFile = "apps/web/src/components/SourcingWorkspaceDialogs.vue";
@@ -70,7 +71,11 @@ test("archived P21 maps its captured native sourcing dialog candidates to their 
     assert.ok(definition.handler.includes("useModalDialog"));
   }
 
-  const audit = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const audit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   const dialogCandidates = dialogs.flatMap((dialog) => [
     candidateId(dialog.definition),
     candidateId(dialog.cancel),
@@ -140,7 +145,11 @@ test("P21 maps pre-rebuild workspace and cost-panel retries and controls", () =>
   assert.equal(reviewerRetry.kind, "read");
   assert.match(reviewerRetry.handler, /loadReviewers/);
 
-  const audit = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const audit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   assert.equal(
     audit.unreferenced.some((item) => [...expected.keys()].includes(item.candidateId)),
     false,

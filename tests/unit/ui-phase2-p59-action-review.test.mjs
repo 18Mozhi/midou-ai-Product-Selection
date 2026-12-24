@@ -1,3 +1,8 @@
+import {
+  readPreSelectionRebuild,
+  preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
+} from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -9,20 +14,31 @@ import { runContractAudit } from "../../scripts/audit-ui-phase2-contracts.mjs";
 import { validateReviewSurfaces } from "../../scripts/lib/ui-phase2-review-surfaces.mjs";
 
 const base = "design-plans/ui-phase-2-2026-09-07";
+// Only the recorded capture generation is replayed; current UI is verified independently.
+const historicalOptions = {
+  readSource: readPreSelectionRebuild,
+  audit: () =>
+    runContractAudit(
+      readPreSelectionRebuild,
+      preSelectionRebuildSourceFiles(),
+      preSelectionRebuildPageSpecIds(),
+    ),
+};
+
 const review = JSON.parse(readFileSync(`${base}/action-reviews/P59.json`, "utf8"));
 const file = "apps/web/src/components/SecurityOperationsCenter.vue";
-const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+const source = readPreSelectionRebuild(file);
 const sources = { [file]: source };
 const sourceHashes = { [file]: createHash("sha256").update(source).digest("hex") };
 const candidates = scanSource(source, file).candidates;
-const contracts = runContractAudit().records;
+const contracts = historicalOptions.audit().records;
 const files = new Set(
   review.actions.flatMap((action) => action.testReferences.map((ref) => ref.file)),
 );
 const context = { candidates, sourceHashes, contracts, packages: new Map(), files };
 
-test("P59 maps all current security-operations source candidates exactly once", () => {
-  assert.deepEqual(review, buildP59ActionReview());
+test("Archived P59 maps all current security-operations source candidates exactly once", () => {
+  assert.deepEqual(review, buildP59ActionReview(historicalOptions));
   assert.equal(candidates.length, 29);
   assert.equal(validateActionReview(review, context).sourceSites, 29);
   assert.equal(review.route, "/platform-admin/security");

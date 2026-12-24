@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { ApiClientError, createApiClient } from "../api-client";
-import { applyCachedTheme, applyShellDensity, themes, type ThemeId } from "../design/theme";
+import { applyCachedTheme, applyShellDensity, type ThemeId } from "../design/theme";
 import { getLastMemberRoute, rememberMemberRoute } from "../navigation-memory";
 import {
   authorizedNavigation,
@@ -22,10 +22,12 @@ import {
 import { legacyScopePaths, navigationItemsFor, type ShellNavigationItem } from "../route-catalog";
 import { useNavigationDiscovery } from "../use-navigation-discovery";
 import { useNavigationShellTheme } from "../use-navigation-shell-theme";
-import { useNavigationShellDrawer } from "../use-navigation-shell-drawer";
+import { hasClassicScrollbar, useNavigationShellDrawer } from "../use-navigation-shell-drawer";
 import "../styles/platform-operations.css";
 import AppIcon from "./AppIcon.vue";
-import SessionLogout from "./SessionLogout.vue";
+import NavigationThemeOptions from "./NavigationThemeOptions.vue";
+import NavigationAccountMenu from "./NavigationAccountMenu.vue";
+import type { GuardSummary } from "../navigation-shell-types";
 import NavigationAccessPanel from "./NavigationAccessPanel.vue";
 import NavigationMobileBar from "./NavigationMobileBar.vue";
 import NavigationShellGate from "./NavigationShellGate.vue";
@@ -38,19 +40,6 @@ import { platformAdminPresentation } from "../platform-admin-presentation";
 type Shell = NavigationShellKind;
 type State =
   "loading" | "ready" | "expired" | "forbidden" | "context_required" | "rate_limited" | "blocked";
-interface GuardSummary {
-  shell: Shell;
-  organization_id: string | null;
-  workspace_id: string | null;
-  organization_name: string | null;
-  workspace_name: string | null;
-  roles: string[];
-  capabilities: string[];
-  platform_roles: string[];
-  platform_capabilities: string[];
-  guard_reason: string;
-  account_rehearsal?: true;
-}
 const props = defineProps<{ shell: Shell; apiBaseUrl: string; account?: boolean }>();
 provide(
   platformAdminPresentation,
@@ -64,24 +53,10 @@ function openNavigationHelp() {
   navigationHelp.value.open = true;
   navigationHelp.value.querySelector("summary")?.focus();
 }
-const accountMenu = ref<HTMLDetailsElement | null>(null);
+const accountMenu = ref<InstanceType<typeof NavigationAccountMenu> | null>(null);
 const nativeScrollbar = ref(false);
-function hasClassicScrollbar() {
-  const probe = document.createElement("div");
-  probe.setAttribute("aria-hidden", "true");
-  probe.style.cssText =
-    "position:fixed;inline-size:64px;block-size:64px;overflow:scroll;visibility:hidden";
-  document.body.append(probe);
-  try {
-    return probe.offsetWidth > probe.clientWidth;
-  } finally {
-    probe.remove();
-  }
-}
 function closeAccountMenu(restoreFocus = false) {
-  if (!accountMenu.value) return;
-  accountMenu.value.open = false;
-  if (restoreFocus) accountMenu.value.querySelector("summary")?.focus();
+  accountMenu.value?.close(restoreFocus);
 }
 const routePath = computed(() => route.path.replace(/\/$/, "") || "/");
 const state = ref<State>("loading"),
@@ -500,49 +475,15 @@ onUnmounted(() => {
         <RouterLink v-if="shell === 'member'" to="/notifications" aria-label="通知中心"
           ><AppIcon name="bell"
         /></RouterLink>
-        <details
+        <NavigationAccountMenu
           ref="accountMenu"
-          class="midou-account-menu"
-          @keydown.esc.stop.prevent="closeAccountMenu(true)"
-        >
-          <summary aria-label="账号菜单">
-            <span class="midou-top-avatar" aria-hidden="true">
-              <template v-if="guard?.organization_name?.trim()">
-                {{ Array.from(guard.organization_name.trim())[0] }}
-              </template>
-              <AppIcon v-else name="person" :size="18" />
-            </span>
-            <AppIcon name="chevron" :size="14" />
-          </summary>
-          <div class="midou-account-menu-panel">
-            <RouterLink to="/me" @click="closeAccountMenu()">个人中心</RouterLink>
-            <RouterLink to="/me?section=appearance" @click="closeAccountMenu()"
-              >外观偏好</RouterLink
-            >
-            <RouterLink
-              v-if="
-                !retiredScope &&
-                shell === 'platform_admin' &&
-                routePath !== '/platform-admin' &&
-                allCapabilities.includes('platform:superadmin')
-              "
-              to="/platform-admin/organizations/new"
-              @click="closeAccountMenu()"
-              >新建组织</RouterLink
-            >
-            <RouterLink
-              v-else-if="
-                shell === 'organization_admin' &&
-                routePath !== '/org-admin' &&
-                guard?.roles?.includes('organization_admin')
-              "
-              to="/org-admin/members"
-              @click="closeAccountMenu()"
-              >邀请成员</RouterLink
-            >
-            <SessionLogout :api-base-url="apiBaseUrl" />
-          </div>
-        </details>
+          :shell="shell"
+          :api-base-url="apiBaseUrl"
+          :route-path="routePath"
+          :retired-scope="retiredScope"
+          :all-capabilities="allCapabilities"
+          :guard="guard"
+        />
       </div>
       <div
         v-if="themeOpen"
@@ -553,22 +494,11 @@ onUnmounted(() => {
         aria-label="界面主题"
         @keydown.esc.stop.prevent="closeThemePanel"
       >
-        <button
-          v-for="theme in themes"
-          :key="theme.id"
-          type="button"
-          :aria-pressed="activeTheme === theme.id"
-          @click="selectTheme(theme.id)"
-        >
-          <i :data-theme-dot="theme.id"></i
-          ><span
-            ><b>{{ theme.name }}</b
-            ><small
-              >{{ activeTheme === theme.id ? "当前主题 · " : "" }}{{ theme.caption }}</small
-            ></span
-          >
-        </button>
-        <RouterLink to="/me?section=appearance" @click="themeOpen = false">更多外观设置</RouterLink>
+        <NavigationThemeOptions
+          :active-theme="activeTheme"
+          @choose="selectTheme"
+          @more="themeOpen = false"
+        />
       </div>
     </header>
     <NavigationWorkspaceSidebar

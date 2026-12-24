@@ -1,10 +1,17 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-test("fixed-layout deployment packages and applies only allowlisted migrations before BaoTa restart", async () => {
+test("archived additive deployment packages only its allowlisted migrations before BaoTa restart", async () => {
   const [deploy, runner] = await Promise.all([
-    readFile("scripts/deploy-baota.py", "utf8"),
+    Promise.resolve(
+      execFileSync(
+        "git",
+        ["show", "4479ada44ccae99c7d3da3d0a0586fe8d5a59889:scripts/deploy-baota.py"],
+        { encoding: "utf8" },
+      ),
+    ),
     readFile("scripts/apply-deployment-migrations.mjs", "utf8"),
   ]);
   assert.match(deploy, /apply-deployment-migrations\.mjs/);
@@ -271,4 +278,33 @@ test("deployment migration statements retry only transient MySQL lock failures",
     ),
     (error) => error.code === "ER_PARSE_ERROR",
   );
+});
+
+test("the live legacy CLI fails before operations and the active coordinator preserves no-backup gates", async () => {
+  const proof = spawnSync(
+    "python",
+    [
+      "-B",
+      "-c",
+      "import ast,pathlib; tree=ast.parse(pathlib.Path('scripts/deploy-baota.py').read_text(encoding='utf-8')); main=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='main'); first=main.body[0]; assert isinstance(first,ast.Raise); assert isinstance(first.exc,ast.Call) and first.exc.func.id=='SystemExit'; assert ast.literal_eval(first.exc.args[0])=='Legacy deployment disabled. Use scripts/deploy-account-baota.py.'",
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(proof.status, 0, proof.stderr);
+  const [coordinator, pack, entry] = await Promise.all([
+    readFile("scripts/baota-account-release-coordinator.py", "utf8"),
+    readFile("scripts/account-release-package.py", "utf8"),
+    readFile("scripts/deploy-account-baota.py", "utf8"),
+  ]);
+  assert.match(
+    coordinator,
+    /if any\(checked\["backup_tasks"\]\.values\(\)\) or not all\(checked\["panel_methods"\]\.values\(\)\)/,
+  );
+  assert.match(pack, /BLOCKED_PATHS = \{[^}]*"backups"/);
+  assert.match(pack, /if "backup" in path.name or "rehearse-" in path.name/);
+  assert.match(
+    entry,
+    /ACCOUNT_RELEASE_BASELINE_MIGRATION = "0076_collection_backlog_cancellation.up.sql"/,
+  );
+  assert.match(entry, /"coordinator": "baota-account-release-coordinator.py"/);
 });

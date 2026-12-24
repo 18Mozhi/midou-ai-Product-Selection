@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readPacketFile as readFile } from "./historical-packet-text.mjs";
 import path from "node:path";
 
 const folder = "design-plans/ui-phase-2-2026-09-07";

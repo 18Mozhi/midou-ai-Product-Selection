@@ -38,7 +38,8 @@ test("upper bound cannot grant a recommendation and preserves the full original 
   assert.equal(homeRecommendedSql, `(${homeCandidateSql} AND ${homeQualityGateSql})`);
   assert.match(homeCompetitorUpperBoundSql, /COUNT\(DISTINCT UPPER\(c_bound.external_id\)\)/);
   for (const scope of ["organization_id", "workspace_id"]) {
-    assert.ok(homeCompetitorUpperBoundSql.includes(`s_bound.${scope}=c_bound.${scope}`));
+    assert.doesNotMatch(homeCompetitorUpperBoundSql, new RegExp(`s_bound[.]${scope}`));
+    assert.ok(homeCompetitorUpperBoundSql.includes("s_bound.competitor_id=c_bound.id"));
     assert.ok(homeCompetitorUpperBoundSql.includes(`c_bound.${scope}=o.${scope}`));
   }
   assert.match(homeCompetitorUpperBoundSql, /c_bound.opportunity_id=o.id/);

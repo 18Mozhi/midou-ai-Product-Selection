@@ -2,6 +2,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -68,7 +69,11 @@ const context = {
       createHash("sha256").update(s).digest("hex"),
     ]),
   ),
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages,
   files: new Set([
     "scripts/verify-ui-phase2-members-c.mjs",

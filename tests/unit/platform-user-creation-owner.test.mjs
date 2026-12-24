@@ -153,7 +153,14 @@ test("creation ownership remains on the current account layout and preserves the
   assert.match(template, /@create-user="createUser"/);
   assert.match(source, /createUserOwner\.capture\(\)/);
   assert.match(source, /"\/platform\/accounts\/users"/);
-  assert.match(source, /organization_id: userForm\.organization_id \|\| null/);
+  assert.match(
+    source,
+    /const \{ organization_id, organization_role_code, \.\.\.accountFields \} = userForm/,
+  );
+  assert.match(
+    source,
+    /props.accountRehearsal\s*\? \{\}\s*: \{ organization_id: organization_id \|\| null, organization_role_code \}/,
+  );
   assert.match(source, /platform_role_code: userForm\.platform_role_code \|\| null/);
   const ast = ts.createSourceFile(
     "source.ts",
@@ -166,4 +173,18 @@ test("creation ownership remains on the current account layout and preserves the
   );
   assert.ok(createUser);
   assert.match(createUser.getText(ast), /if \(isCurrent\(\)\) closeCreateUser\(\)/);
+});
+
+test("account-mode user creation omits retired organization fields while legacy keeps them", async () => {
+  for (const accountRehearsal of [false, true]) {
+    const h = harness();
+    h.box.props.accountRehearsal = accountRehearsal;
+    const pending = start(h);
+    assert.equal(h.writes.length, 1);
+    assert.equal(Object.hasOwn(h.writes[0].body, "organization_id"), !accountRehearsal);
+    assert.equal(Object.hasOwn(h.writes[0].body, "organization_role_code"), !accountRehearsal);
+    assert.equal(h.writes[0].body.platform_role_code, null);
+    h.resolve(false);
+    await pending;
+  }
 });

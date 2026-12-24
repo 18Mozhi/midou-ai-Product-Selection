@@ -199,9 +199,10 @@ export async function buildNotificationDesignData(repo) {
     "https://outside.invalid",
   ]) {
     const result = run(
-      `export const allowed=${extract(source, "hasSourceRoute")}; export const route=${extract(source, "sourceRoute")};`,
+      `const hasSourceRoute=${extract(source, "hasSourceRoute")}; const sourceRoute=${extract(source, "sourceRoute")}; export const allowed=hasSourceRoute; export const route=sourceRoute;`,
       {
         computed,
+        props: { accountRehearsal: false },
         selected: { value: { action_route: target } },
         route: { fullPath: "/notifications?category=approval&notification=sample" },
       },

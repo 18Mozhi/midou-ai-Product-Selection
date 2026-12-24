@@ -167,7 +167,9 @@ test("retirement keeps history and excludes manual, other scopes and classified 
         calls.push(sql);
         assert.deepEqual(values, params);
         for (const boundary of [
-          "opportunity_id=? AND organization_id=? AND workspace_id=?",
+          "opportunity_id=? AND EXISTS (SELECT 1 FROM opportunities p",
+          "p.id=opportunity_cost_inputs.opportunity_id",
+          "p.organization_id=? AND p.workspace_id=?",
           "confirmation_mode='automatic_evidence'",
           "source_type='automatic_crawler_evidence'",
           "is_current=1",

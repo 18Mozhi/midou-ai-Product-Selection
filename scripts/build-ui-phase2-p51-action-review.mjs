@@ -231,8 +231,11 @@ function readSource(file) {
   return readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 }
 
-export function buildP51ActionReview() {
-  const sourceText = Object.fromEntries(sourceFiles.map((file) => [file, readSource(file)]));
+export function buildP51ActionReview({
+  readSource: sourceReader = readSource,
+  audit = runContractAudit,
+} = {}) {
+  const sourceText = Object.fromEntries(sourceFiles.map((file) => [file, sourceReader(file)]));
   const sourceHashes = Object.fromEntries(
     Object.entries(sourceText).map(([file, source]) => [
       file,
@@ -243,7 +246,7 @@ export function buildP51ActionReview() {
     ([file, source]) => scanSource(source, file).candidates,
   );
   const candidateById = new Map(candidates.map((candidate) => [candidate.candidateId, candidate]));
-  const records = runContractAudit().records.filter(
+  const records = audit().records.filter(
     (record) =>
       record.document === contract &&
       sourceFiles.includes(record.sourceFile) &&

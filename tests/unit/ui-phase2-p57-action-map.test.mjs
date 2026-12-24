@@ -1,3 +1,8 @@
+import {
+  readPreSelectionRebuild,
+  preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
+} from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -9,6 +14,17 @@ import { scanSource } from "../../scripts/lib/ui-phase2-inventory.mjs";
 import { validateReviewSurfaces } from "../../scripts/lib/ui-phase2-review-surfaces.mjs";
 
 const base = "design-plans/ui-phase-2-2026-09-07";
+// Only the recorded capture generation is replayed; current UI is verified independently.
+const historicalOptions = {
+  readSource: readPreSelectionRebuild,
+  audit: () =>
+    runContractAudit(
+      readPreSelectionRebuild,
+      preSelectionRebuildSourceFiles(),
+      preSelectionRebuildPageSpecIds(),
+    ),
+};
+
 const review = JSON.parse(readFileSync(`${base}/action-reviews/P57.json`, "utf8"));
 const sourceFiles = [
   "apps/web/src/components/PlatformNotificationManagement.vue",
@@ -19,7 +35,7 @@ const sourceFiles = [
   "apps/web/src/components/PlatformNotificationActionDialog.vue",
 ];
 const sources = Object.fromEntries(
-  sourceFiles.map((file) => [file, readFileSync(file, "utf8").replaceAll("\r\n", "\n")]),
+  sourceFiles.map((file) => [file, readPreSelectionRebuild(file)]),
 );
 const sourceHashes = Object.fromEntries(
   Object.entries(sources).map(([file, source]) => [
@@ -31,14 +47,14 @@ const scopedIds = new Set(review.actions.flatMap((action) => action.sourceCandid
 const candidates = Object.entries(sources).flatMap(([file, source]) =>
   scanSource(source, file).candidates.filter((candidate) => scopedIds.has(candidate.candidateId)),
 );
-const contracts = runContractAudit().records;
+const contracts = historicalOptions.audit().records;
 const files = new Set(
   review.actions.flatMap((action) => action.testReferences.map((reference) => reference.file)),
 );
 const context = { candidates, sourceHashes, contracts, packages: new Map(), files };
 
-test("P57 maps all 32 notification-component candidates and records shared parent boundaries", () => {
-  assert.deepEqual(review, buildP57ActionReview());
+test("Archived P57 maps all 32 notification-component candidates and records shared parent boundaries", () => {
+  assert.deepEqual(review, buildP57ActionReview(historicalOptions));
   assert.equal(candidates.length, 32);
   assert.equal(validateActionReview(review, context).sourceSites, 32);
   assert.equal(review.route, "/platform-admin/notifications");

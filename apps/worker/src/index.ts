@@ -1,3 +1,5 @@
+import { createWorkerProviderRuntime } from "./worker-provider-runtime.js";
+import { startWorkerLifecycle } from "./worker-runtime-lifecycle.js";
 import { loadRuntimeConfig } from "@scoutops/config";
 import { PRIMARY_COST_APPROVER_EMAIL } from "@scoutops/auth";
 import { Lan1688ImageSearch } from "./lan-1688-image-search.js";
@@ -7,12 +9,6 @@ import {
   createCollectionClaimFence,
   createDatabasePool,
 } from "@scoutops/database";
-import { ProviderAdapterRegistry } from "@scoutops/provider-adapters";
-import {
-  AUTOMATIC_PROVIDER_SOURCE_HOSTS,
-  createBuiltinSourceAdapters,
-  createProviderSourceFetch,
-} from "@scoutops/provider-sources";
 import { createRedisConnection, ScopedRedisStore } from "@scoutops/redis";
 import { MySqlAiAnalysisWorker } from "./ai-analysis-worker.js";
 import {
@@ -53,7 +49,7 @@ import { MySqlTrendProjectionWorker } from "./trend-projection-worker.js";
 import { WebhookDeliveryWorker } from "./webhook-delivery-worker.js";
 import { assertWorkerDatabaseIsNotRehearsal, WorkerPollers } from "./worker-pollers.js";
 import { workerQueues } from "./worker-queue-registry.js";
-import { logWorkerHeartbeat, WorkerSchedulerStateWriter } from "./worker-scheduler-state.js";
+import { WorkerSchedulerStateWriter } from "./worker-scheduler-state.js";
 
 const config = loadRuntimeConfig(process.env, "worker");
 assertWorkerDatabaseIsNotRehearsal(config.database.name);
@@ -68,17 +64,7 @@ if (config.app.accountScopeMode === "retired") {
 }
 const redisClient = createRedisConnection(config);
 const redisStore = new ScopedRedisStore(redisClient);
-const providerFetch = createProviderSourceFetch(
-  config.providerAdapters.proxy,
-  {},
-  AUTOMATIC_PROVIDER_SOURCE_HOSTS,
-);
-const registry = new ProviderAdapterRegistry({
-  healthTimeoutMs: config.providerAdapters.healthTimeoutMs,
-  maxResponseBytes: config.providerAdapters.maxResponseBytes,
-  maxItemsPerBatch: config.providerAdapters.maxItemsPerBatch,
-});
-for (const adapter of createBuiltinSourceAdapters(providerFetch)) registry.register(adapter);
+const { providerFetch, registry } = createWorkerProviderRuntime(config);
 
 const collectionRepository = new MySqlCollectionTaskWorkerRepository(pool);
 const collectionClaimFence =
@@ -236,20 +222,6 @@ const schedulerStateWriter = new WorkerSchedulerStateWriter(
   config.runtime.workerSchedulerStateFile,
 );
 let scheduler: QueueScheduler | null = null;
-
-const persistSchedulerState = () =>
-  scheduler ? schedulerStateWriter.writeBestEffort(scheduler.snapshot()) : Promise.resolve();
-
-const heartbeat = () => {
-  logWorkerHeartbeat(
-    pollers.isStopping,
-    config.identity.workerId,
-    registry.describe().map((item) => item.key),
-    scheduler?.snapshot() ?? null,
-    config.configFingerprint,
-  );
-  void persistSchedulerState();
-};
 
 const queues = workerQueues(
   [
@@ -409,27 +381,15 @@ for (const queue of queues) {
   scheduler.register(queue);
 }
 scheduler.start();
-heartbeat();
-const heartbeatTimer = setInterval(heartbeat, config.runtime.workerHeartbeatMs);
+const stop = startWorkerLifecycle(
+  config,
+  pool,
+  redisStore,
+  pollers,
+  registry,
+  () => scheduler,
+  schedulerStateWriter,
+);
 
-const stop = async (signal: string) => {
-  if (pollers.isStopping) return;
-  pollers.requestStop();
-  clearInterval(heartbeatTimer);
-  await scheduler?.stop();
-  await pollers.waitForIdle();
-  await persistSchedulerState();
-  await redisStore.close();
-  await pool.end();
-  console.log(
-    JSON.stringify({
-      service: "product-scout-worker",
-      status: "stopped",
-      signal,
-      worker_id: config.identity.workerId,
-      observed_at: new Date().toISOString(),
-    }),
-  );
-};
 process.once("SIGTERM", () => void stop("SIGTERM"));
 process.once("SIGINT", () => void stop("SIGINT"));

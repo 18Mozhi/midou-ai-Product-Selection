@@ -1,3 +1,8 @@
+import {
+  readPreSelectionRebuild,
+  preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
+} from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -7,12 +12,16 @@ import { digest, scanSource } from "../../scripts/lib/ui-phase2-inventory.mjs";
 const document = "content-notification-evidence-contract-review.md";
 const file = "apps/web/src/components/PlatformNotificationOperations.vue";
 
-test("notification operations governance link maps to navigation only", () => {
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+test("Captured notification operations governance link maps to navigation only", () => {
+  const source = readPreSelectionRebuild(new URL(`../../${file}`, import.meta.url)).replaceAll(
     "\r\n",
     "\n",
   );
-  const audit = runContractAudit();
+  const audit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   const candidates = scanSource(source, file).candidates;
   const rows = audit.records.filter(
     (record) =>

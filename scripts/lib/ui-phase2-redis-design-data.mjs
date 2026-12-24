@@ -18,6 +18,7 @@ export async function buildRedisDesignData(repo) {
       "infra/baota/redis-single-instance-manifest.json",
       "apps/api/src/server.ts",
       "packages/config/src/index.ts",
+      "apps/api/src/bootstrap/create-operations-runtime.ts",
     ],
     read = (f) => readFile(path.join(repo, f), "utf8"),
     plain = (v) => JSON.parse(JSON.stringify(v)),
@@ -464,11 +465,18 @@ export async function buildRedisDesignData(repo) {
   );
   const route = await read(sourcePaths[3]),
     server = await read(sourcePaths[8]),
-    cfg = await read(sourcePaths[9]);
+    cfg = await read(sourcePaths[9]),
+    operations = await read(sourcePaths[10]);
   assert.match(route, /platform:operate/);
   assert.match(route, /private, no-store/);
   assert.ok(!route.includes("AbortController"));
-  assert.match(server, /probeClient\.quit\(\)/);
+  assert.match(
+    server,
+    /import \{ createOperationsRuntime \} from "\.\/bootstrap\/create-operations-runtime.js"/,
+  );
+  assert.match(server, /createOperationsRuntime\(pool, config, accountApiMode\)/);
+  assert.match(operations, /probeClient\.quit\(\)/);
+  assert.match(operations, /probeClient\.destroy\(\)/);
   assert.match(cfg, /REDIS_MEMORY_WARNING_PERCENT/);
   sourceChecks.push(
     "Static route/server/config: platform:operate private read and dependency boundary, per-read probe connection with quit/destroy, environment policy, no route AbortController. Manifest is historical policy/evidence, not freshly probed everysec/network/restore proof. No service start, Redis commands, env access, deployment or real audit executed.",

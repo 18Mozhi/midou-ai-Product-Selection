@@ -236,22 +236,35 @@ export function auditContracts({ documents, sources }) {
   };
 }
 
-export function auditPageSpecs({ catalog, matrix, specs, exists }) {
+export function auditPageSpecs({
+  catalog,
+  matrix,
+  specs,
+  exists,
+  retiredPages = [],
+  rejectRetiredActive = false,
+}) {
   const rows = [...matrix.matchAll(/^\| (P\d{2}) \| `([^`]+)` [^|]+\| `([^`]+)` \|/gm)];
-  const issues = [];
-  const seen = new Set();
-  for (const [index, route] of catalog.routes.entries()) {
-    const id = `P${String(index + 1).padStart(2, "0")}`;
-    const matches = rows.filter((row) => row[1] === id);
+  const issues = [],
+    seen = new Set();
+  const activePaths = new Set(catalog.routes.map((route) => route.path));
+  const retired = new Map(retiredPages.map(({ id, path: route }) => [id, route]));
+  if (
+    retired.size !== retiredPages.length ||
+    new Set(retired.values()).size !== retired.size ||
+    retiredPages.some(
+      ({ id, path: route }) =>
+        !/^P\d{2}$/.test(id) || typeof route !== "string" || !route.startsWith("/"),
+    )
+  )
+    throw new Error("invalid_retired_page_inventory");
+  function inspect(id, route) {
     const spec = specs.get(id);
-    seen.add(id);
-    if (matches.length !== 1 || matches[0][2] !== route.path)
-      issues.push({ id, kind: "matrix-route-mismatch" });
     if (spec === undefined) {
       issues.push({ id, kind: "spec-missing" });
-      continue;
+      return;
     }
-    if (!(spec.match(/\/[A-Za-z0-9_:().*\/-]*/g) ?? []).includes(route.path))
+    if (!(spec.match(/\/[A-Za-z0-9_:().*\/-]*/g) ?? []).includes(route))
       issues.push({ id, kind: "spec-route-missing" });
     for (const match of spec.matchAll(/\]\(([^)]+)\)/g)) {
       const target = match[1].split("#")[0].replace(/:\d+$/, "");
@@ -260,8 +273,28 @@ export function auditPageSpecs({ catalog, matrix, specs, exists }) {
         issues.push({ id, kind: "local-link-invalid", target });
     }
   }
+  // Page IDs belong to the documented route, never to a mutable array position.
+  for (const [index, route] of catalog.routes.entries()) {
+    const matches = rows.filter((row) => row[2] === route.path);
+    const id = matches[0]?.[1] ?? `P${String(index + 1).padStart(2, "0")}`;
+    if (matches.length !== 1 || rows.filter((row) => row[1] === id).length !== 1 || seen.has(id))
+      issues.push({ id, kind: "matrix-route-mismatch" });
+    if (rejectRetiredActive && retired.get(id) === route.path)
+      issues.push({ id, kind: "retired-route-reactivated" });
+    seen.add(id);
+    inspect(id, route.path);
+  }
+  for (const row of rows) {
+    if (!activePaths.has(row[2]) && retired.get(row[1]) === row[2]) {
+      if (seen.has(row[1]) || rows.filter((item) => item[1] === row[1]).length !== 1)
+        issues.push({ id: row[1], kind: "matrix-route-mismatch" });
+      else {
+        seen.add(row[1]);
+        inspect(row[1], row[2]);
+      }
+    } else if (!seen.has(row[1]) || !activePaths.has(row[2]))
+      issues.push({ id: row[1], kind: "extra-matrix-row" });
+  }
   for (const id of specs.keys()) if (!seen.has(id)) issues.push({ id, kind: "extra-spec" });
-  for (const row of rows)
-    if (!seen.has(row[1])) issues.push({ id: row[1], kind: "extra-matrix-row" });
   return { routes: catalog.routes.length, specs: specs.size, issues };
 }

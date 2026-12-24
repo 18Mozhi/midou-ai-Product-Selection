@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import { runContractAudit } from "../../scripts/audit-ui-phase2-contracts.mjs";
 import { scanSource } from "../../scripts/lib/ui-phase2-inventory.mjs";
@@ -42,7 +43,11 @@ test("P40 action map exactly covers its reviewed Vue sources without granting ac
       files.add(reference.file);
     }
 
-  const contractAudit = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const contractAudit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   const summary = validateActionReview(review, {
     candidates,
     sourceHashes,

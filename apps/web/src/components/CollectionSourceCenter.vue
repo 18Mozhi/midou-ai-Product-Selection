@@ -434,7 +434,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .collection-sources {
   container: source-center / inline-size;
-  color: var(--text-primary, #17212f);
+  color: var(--text-primary, var(--so-text));
   min-width: 0;
 }
 h1,
@@ -465,7 +465,7 @@ p {
 }
 .source-header p {
   margin-top: 8px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary, var(--so-text-muted));
 }
 .source-monitor {
   display: flex;
@@ -474,13 +474,13 @@ p {
   gap: 12px 24px;
   margin-block: 20px;
   padding: 16px;
-  background: var(--surface-panel, #f1f5f9);
-  border: 1px solid var(--border-subtle, #cbd5e1);
+  background: var(--surface-panel, var(--so-panel-soft));
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 12px;
   font-size: 14px;
 }
 .source-monitor span {
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary, var(--so-text-muted));
 }
 .source-toolbar {
   margin-block: 20px 12px;
@@ -503,9 +503,9 @@ p {
   margin-bottom: 16px;
 }
 .source-filters button[aria-pressed="true"] {
-  border-color: var(--focus-ring, #2563eb);
-  background: var(--surface-panel, #eff6ff);
-  box-shadow: inset 0 0 0 1px var(--focus-ring, #2563eb);
+  border-color: var(--focus-ring, var(--so-primary));
+  background: var(--surface-panel, var(--so-panel-soft));
+  box-shadow: inset 0 0 0 1px var(--focus-ring, var(--so-primary));
 }
 button,
 input,
@@ -514,10 +514,10 @@ input,
   font-size: 16px;
   min-height: 44px;
   min-width: 44px;
-  border: 1px solid var(--border-subtle, #94a3b8);
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 8px;
   padding: 10px 12px;
-  background: var(--surface-panel, #fff);
+  background: var(--surface-panel, var(--so-panel));
   color: inherit;
   box-sizing: border-box;
 }
@@ -532,14 +532,14 @@ button:focus-visible,
 input:focus-visible,
 a:focus-visible,
 summary:focus-visible {
-  outline: 3px solid var(--focus-ring, #2563eb);
+  outline: 3px solid var(--focus-ring, var(--so-primary));
   outline-offset: 3px;
 }
 .source-list {
-  border: 1px solid var(--border-subtle, #cbd5e1);
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 16px;
   overflow: hidden;
-  background: var(--surface-panel, #fff);
+  background: var(--surface-panel, var(--so-panel));
 }
 .source-list article {
   display: grid;
@@ -552,7 +552,7 @@ summary:focus-visible {
   padding: 20px;
 }
 .source-list article + article {
-  border-top: 1px solid var(--border-subtle, #cbd5e1);
+  border-top: 1px solid var(--border-subtle, var(--so-border));
 }
 .source-identity,
 .source-health {
@@ -565,20 +565,20 @@ summary:focus-visible {
 .source-health time,
 .source-health > span {
   font-size: 14px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary, var(--so-text-muted));
 }
 .source-health strong {
   font-size: 16px;
 }
 .source-health[data-state="ready"] strong {
-  color: var(--success-text, #166534);
+  color: var(--success-text, var(--so-success));
 }
 .source-health[data-state="needs"] strong {
-  color: var(--danger-text, #9f1239);
+  color: var(--danger-text, var(--so-danger));
 }
 .source-paused {
   font-size: 14px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary, var(--so-text-muted));
 }
 .source-reason {
   font-size: 16px;

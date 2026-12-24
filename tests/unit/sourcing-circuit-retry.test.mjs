@@ -58,7 +58,8 @@ function fixture(options = {}) {
   const pool = {
     query: async (sql, params) => {
       calls.push({ sql, params });
-      if (sql.startsWith("SELECT control_schedule.id")) return [[{ id: "enabled" }]];
+      if (sql.startsWith("SELECT control_schedule.id"))
+        return [[{ id: "enabled", intake_scope: "all" }]];
       if (sql.startsWith("SELECT slot FROM account_ownership_cutover")) return [[]];
       return [options.idle ? [] : [row]];
     },

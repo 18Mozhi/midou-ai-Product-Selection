@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -165,14 +166,22 @@ test("audit failure rolls back the status update and a pre-migration database fa
   assert.equal(old.calls.length, 1);
 });
 
-test("0076 only appends the enum value; the deployer packages the tool without invoking it", async () => {
+test("0076 and its historical cancellation package remain exact; the current package excludes the legacy tool", async () => {
   const [prior, migration, deploy] = await Promise.all([
     readFile("database/migrations/0049_credential_renewal_auto_replay.up.sql", "utf8"),
     readFile("database/migrations/0076_collection_backlog_cancellation.up.sql", "utf8"),
-    readFile("scripts/deploy-baota.py", "utf8"),
+    Promise.resolve(
+      execFileSync(
+        "git",
+        ["show", "ad6d9b9d3fd181d9290c6481623e9fdaadf6f377:scripts/deploy-baota.py"],
+        { encoding: "utf8" },
+      ),
+    ),
   ]);
   const values = (sql) => sql.match(/ENUM\(([^)]+)\)/)[1];
   assert.equal(values(migration), values(prior) + ",'cancelled'");
   assert.match(migration, /ALGORITHM=INPLACE, LOCK=NONE/);
   assert.equal(deploy.split('"cancel-collection-backlog.mjs"').length, 2);
+  const active = await readFile("scripts/account-release-package.py", "utf8");
+  assert.doesNotMatch(active, /cancel-collection-backlog\.mjs/);
 });

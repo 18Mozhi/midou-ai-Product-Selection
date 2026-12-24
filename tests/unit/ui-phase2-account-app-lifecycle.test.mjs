@@ -211,8 +211,13 @@ test("current account keeps the captured section routing without legacy scope or
   );
   const center = read("apps/web/src/components/PersonalCenter.vue");
   assert.doesNotMatch(center, /organizationName|workspaceName|midou-profile-context/);
-  assert.match(
-    read("apps/web/src/components/NavigationShell.vue"),
-    /<SessionLogout :api-base-url="apiBaseUrl"/,
-  );
+  const shell = read("apps/web/src/components/NavigationShell.vue");
+  const menu = read("apps/web/src/components/NavigationAccountMenu.vue");
+  assert.match(shell, /import NavigationAccountMenu from "\.\/NavigationAccountMenu.vue"/);
+  assert.equal((shell.match(/<NavigationAccountMenu\b/g) ?? []).length, 1);
+  assert.match(shell, /<NavigationAccountMenu[\s\S]*?:api-base-url="apiBaseUrl"/);
+  assert.doesNotMatch(shell, /<SessionLogout\b/);
+  assert.match(menu, /import SessionLogout from "\.\/SessionLogout.vue"/);
+  assert.equal((menu.match(/<SessionLogout\b/g) ?? []).length, 1);
+  assert.match(menu, /<SessionLogout :api-base-url="apiBaseUrl"/);
 });

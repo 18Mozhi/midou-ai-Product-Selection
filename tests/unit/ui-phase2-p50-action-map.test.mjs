@@ -1,3 +1,8 @@
+import {
+  readPreSelectionRebuild,
+  preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
+} from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -9,9 +14,19 @@ import { scanSource } from "../../scripts/lib/ui-phase2-inventory.mjs";
 import { validateReviewSurfaces } from "../../scripts/lib/ui-phase2-review-surfaces.mjs";
 
 const base = "design-plans/ui-phase-2-2026-09-07";
+// These immutable review packets describe their capture stage, not the rebuilt platform.
+const historicalOptions = {
+  readSource: readPreSelectionRebuild,
+  audit: () =>
+    runContractAudit(
+      readPreSelectionRebuild,
+      preSelectionRebuildSourceFiles(),
+      preSelectionRebuildPageSpecIds(),
+    ),
+};
 const review = JSON.parse(readFileSync(`${base}/action-reviews/P50.json`, "utf8"));
 const file = "apps/web/src/components/CredentialAssetCenter.vue";
-const source = readFileSync(file, "utf8").replaceAll("\r\n", "\n");
+const source = readPreSelectionRebuild(file);
 const sourceHash = createHash("sha256").update(source).digest("hex");
 const sources = { [file]: source };
 const sourceHashes = { [file]: sourceHash };
@@ -22,13 +37,13 @@ const files = new Set(
 const context = {
   candidates,
   sourceHashes,
-  contracts: runContractAudit().records,
+  contracts: historicalOptions.audit().records,
   packages: new Map(),
   files,
 };
 
-test("P50 maps all 39 current credential-center candidates to SC50 contracts", () => {
-  assert.deepEqual(review, buildP50ActionReview());
+test("Archived P50 maps all 39 current credential-center candidates to SC50 contracts", () => {
+  assert.deepEqual(review, buildP50ActionReview(historicalOptions));
   assert.equal(candidates.length, 39);
   assert.equal(validateActionReview(review, context).sourceSites, 39);
   assert.equal(review.route, "/platform-admin/credentials");

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -41,7 +42,11 @@ const copy = (v) => JSON.parse(JSON.stringify(v));
 const context = {
   candidates: [parentFile, childFile].flatMap((f) => scanSource(sources[f], f).candidates),
   sourceHashes: build().surfaceReview.dependencyHashes,
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages,
   files: new Set(build().actions.flatMap((a) => a.testReferences.map((r) => r.file))),
 };

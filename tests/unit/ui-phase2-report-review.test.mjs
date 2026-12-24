@@ -2,6 +2,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import { assertReportSurfaceActive } from "../../scripts/lib/retired-report-surface.mjs";
 import assert from "node:assert/strict";
@@ -25,7 +26,11 @@ const packages = new Map(
 const context = {
   candidates: scanSource(source, sourceFile).candidates,
   sourceHashes,
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages,
   files: new Set([
     "scripts/verify-ui-phase2-report-c.mjs",

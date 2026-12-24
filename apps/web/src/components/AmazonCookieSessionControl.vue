@@ -213,9 +213,9 @@ onBeforeUnmount(leave);
 .amazon-session-control {
   margin: 16px 0;
   padding: 16px;
-  border: 1px solid var(--border-color, #dce3eb);
+  border: 1px solid var(--border-color, var(--so-border));
   border-radius: 8px;
-  background: var(--surface-color, #fff);
+  background: var(--surface-color, var(--so-panel));
 }
 .amazon-session-control h3 {
   margin: 0 0 8px;

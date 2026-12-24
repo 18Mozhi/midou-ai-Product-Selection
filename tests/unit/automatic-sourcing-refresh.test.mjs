@@ -269,7 +269,7 @@ test("eligibility keeps cadence, scope, source, provenance, no-current-price and
 });
 test("successful existing downstream and sourcing refresh turns alternate; failed scheduling retains its turn", async () => {
   const p = new TrendProjectionPersistence(
-    { query: async () => [[{ id: "enabled" }]] },
+    { query: async () => [[{ id: "enabled", intake_scope: "all" }]] },
     "worker",
     () => new Date(),
   );

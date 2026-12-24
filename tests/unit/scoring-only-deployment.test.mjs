@@ -17,8 +17,9 @@ test("scoring release is limited to two modules and graceful BaoTa Node restart"
     ["-B", "scripts/deploy-baota.py", "--scoring-only", "--frontend-only"],
     { encoding: "utf8" },
   );
-  assert.equal(run.status, 2);
-  assert.match(run.stderr, /cannot be combined/);
+  assert.equal(run.status, 1);
+  assert.equal(run.stdout, "");
+  assert.match(run.stderr, /Legacy deployment disabled\. Use scripts\/deploy-account-baota\.py\./);
 });
 
 test("scoring package verifies bytes, preserves Python and restores pristine modules", () => {

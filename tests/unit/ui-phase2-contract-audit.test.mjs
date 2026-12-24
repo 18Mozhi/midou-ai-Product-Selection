@@ -1,12 +1,15 @@
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readTaskReviewFileSync as readFileSync } from "../../scripts/lib/retired-task-surface.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { relative, resolve } from "node:path";
+import { p37SourceMatchingHash as sourceMatchingRecordedHash } from "../../scripts/lib/ui-phase2-p37-historical-source.mjs";
 import { runContractAudit } from "../../scripts/audit-ui-phase2-contracts.mjs";
 import { verifyResponsiveFocusDependencies } from "../../scripts/lib/ui-phase2-responsive-focus-contract.mjs";
 import { digest, scanSource } from "../../scripts/lib/ui-phase2-inventory.mjs";
@@ -20,7 +23,28 @@ const readPreRebuildFile = (file) =>
   readPreSelectionRebuild(file instanceof URL ? fileURLToPath(file) : file);
 
 const runPreRebuildAudit = () =>
-  runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
+
+// P11 was captured after the general pre-rebuild snapshot. Resolve only its
+// exact unchanged document hashes, not a guessed earlier or current revision.
+const p11CapturedHashes = {
+  "apps/web/src/components/PersonalCenter.vue":
+    "8676f2b637d3230d614feb63545ced30c083ac1268de97840638eca1ae8cdb97",
+  "apps/web/src/components/AccountShell.vue":
+    "e6257f6261c7811c37c5447b90930acac00a75db633427cad16c262605f57f7e",
+};
+const p11Root = fileURLToPath(new URL("../../", import.meta.url));
+function readP11Capture(file) {
+  const absolute = file instanceof URL ? fileURLToPath(file) : resolve(file);
+  const name = relative(p11Root, absolute).replaceAll("\\", "/");
+  return p11CapturedHashes[name]
+    ? sourceMatchingRecordedHash(name, p11CapturedHashes[name])
+    : readFileSync(absolute, "utf8").replaceAll("\r\n", "\n");
+}
 
 const file = "apps/web/src/components/Example.vue";
 const source = '<template><button @click="save">保存</button></template>';
@@ -737,14 +761,14 @@ test("pre-rebuild current collection operations map covers all live candidates a
   assert.equal(report.denominatorFrozen, false);
 });
 
-test("current platform message workbench map covers every live source and isolates the old table", () => {
+test("Captured-stage current platform message workbench map covers every live source and isolates the old table", () => {
   const file = "apps/web/src/components/PlatformMessageWorkbench.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readPreRebuildFile(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "content-notification-evidence-contract-review.md";
-  const report = runContractAudit();
+  const report = runPreRebuildAudit();
   const candidates = scanSource(source, file).candidates;
   const records = report.records.filter(
     (record) =>
@@ -1094,14 +1118,14 @@ test("current P11 security panel map covers MFA navigation, password events and 
   assert.equal(report.denominatorFrozen, false);
 });
 
-test("current P11 parent map covers refresh, section navigation and all child event boundaries", () => {
+test("Captured-stage current P11 parent map covers refresh, section navigation and all child event boundaries", () => {
   const file = "apps/web/src/components/PersonalCenter.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readP11Capture(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "account-home-contract-review.md";
-  const report = runContractAudit();
+  const report = runContractAudit(readP11Capture);
   const candidates = scanSource(source, file).candidates;
   const currentRows = report.records.filter(
     (record) =>
@@ -1823,14 +1847,14 @@ test("pre-rebuild current P66 topology center maps all controls and isolates the
   assert.equal(report.denominatorFrozen, false);
 });
 
-test("current P10 theme studio reconciles all routes, error recovery and preference controls", () => {
+test("Captured-stage current P10 theme studio reconciles all routes, error recovery and preference controls", () => {
   const file = "apps/web/src/components/ThemeStudio.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readPreRebuildFile(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "account-home-contract-review.md";
-  const report = runContractAudit();
+  const report = runPreRebuildAudit();
   const candidates = scanSource(source, file).candidates;
   const currentRows = report.records.filter(
     (record) =>
@@ -2044,14 +2068,14 @@ test("current P09 onboarding guide maps all local navigation sites and preserves
   assert.equal(report.denominatorFrozen, false);
 });
 
-test("current platform message editor maps modal and parent save boundaries without reviving old sites", () => {
+test("Captured-stage current platform message editor maps modal and parent save boundaries without reviving old sites", () => {
   const file = "apps/web/src/components/PlatformMessageEditor.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readPreRebuildFile(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "content-notification-evidence-contract-review.md";
-  const report = runContractAudit();
+  const report = runPreRebuildAudit();
   const candidates = scanSource(source, file).candidates;
   const currentRows = report.records.filter(
     (record) =>
@@ -2222,14 +2246,14 @@ test("pre-rebuild current P51 task center maps missing state recovery and detail
   assert.equal(report.denominatorFrozen, false);
 });
 
-test("current shared ConfirmDialog maps each source site and preserves stale identities", () => {
+test("Captured-stage current shared ConfirmDialog maps each source site and preserves stale identities", () => {
   const file = "apps/web/src/components/ConfirmDialog.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readPreRebuildFile(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "state-recovery-contract-review.md";
-  const report = runContractAudit();
+  const report = runPreRebuildAudit();
   const candidates = scanSource(source, file).candidates;
   const currentRows = report.records.filter(
     (record) =>
@@ -2324,14 +2348,14 @@ test("current P60 create dialog shell maps its container without claiming parent
   assert.equal(report.denominatorFrozen, false);
 });
 
-test("current P11 account shell maps brand, section and theme navigation sites", () => {
+test("Captured-stage current P11 account shell maps brand, section and theme navigation sites", () => {
   const file = "apps/web/src/components/AccountShell.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readP11Capture(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "account-home-contract-review.md";
-  const report = runContractAudit();
+  const report = runContractAudit(readP11Capture);
   const candidates = scanSource(source, file).candidates;
   const currentRows = report.records.filter(
     (record) =>
@@ -2420,14 +2444,14 @@ test("current P63 operation card maps native evidence and trace disclosures", ()
   assert.equal(report.denominatorFrozen, false);
 });
 
-test("current P61 status view maps its five navigation candidates and current hash", () => {
+test("Captured-stage current P61 status view maps its five navigation candidates and current hash", () => {
   const file = "apps/web/src/components/PlatformStatusCenterView.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readPreRebuildFile(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "status-center-contract-review.md";
-  const report = runContractAudit();
+  const report = runPreRebuildAudit();
   const candidates = scanSource(source, file).candidates;
   const currentRows = report.records.filter(
     (record) =>
@@ -2738,9 +2762,9 @@ test("P41 organization wizard keeps replaced initial signatures historical", () 
   assert.ok(currentRows.every((item) => item.status === "identity-current"));
 });
 
-test("P56 and P57 split component signatures remain historical beside current mappings", () => {
+test("Captured-stage P56 and P57 split component signatures remain historical beside current mappings", () => {
   const document = "content-notification-evidence-contract-review.md";
-  const report = runContractAudit();
+  const report = runPreRebuildAudit();
   const oldRows = [
     ["PlatformManagementFilter.vue", "ef05faf55a95a9e3.1"],
     ["PlatformManagementFilter.vue", "b0cd0b7f407d1c7c.1"],
@@ -2911,14 +2935,14 @@ test("P56/P57 parent snapshot signatures remain historical after domain componen
   assert.ok(archivedRows.every((record) => record.status === "identity-not-found"));
 });
 
-test("current P57 notification management maps its four child event boundaries", () => {
+test("Captured-stage current P57 notification management maps its four child event boundaries", () => {
   const file = "apps/web/src/components/PlatformNotificationManagement.vue";
-  const source = readFileSync(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
+  const source = readPreRebuildFile(new URL(`../../${file}`, import.meta.url), "utf8").replaceAll(
     "\r\n",
     "\n",
   );
   const document = "content-notification-evidence-contract-review.md";
-  const report = runContractAudit();
+  const report = runPreRebuildAudit();
   const candidates = scanSource(source, file).candidates;
   const currentRows = report.records.filter(
     (record) =>

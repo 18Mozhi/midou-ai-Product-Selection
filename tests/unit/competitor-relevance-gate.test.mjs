@@ -19,9 +19,13 @@ test("recommendation and pipeline completion require the same relatedness proof"
 test("the original source, classification scope and latest event are inseparable", () => {
   for (const term of [
     "l_relation.collection_subquery_id=q_relation.id",
+    "l_relation.collection_task_id=q_relation.task_id",
+    "JOIN collection_tasks t_relation ON t_relation.id=q_relation.task_id",
+    "n_relation.organization_id=t_relation.organization_id",
+    "n_relation.workspace_id=t_relation.workspace_id",
     "n_relation.raw_evidence_id=l_relation.raw_evidence_id",
-    "q_relation.organization_id=o.organization_id",
-    "q_relation.workspace_id=o.workspace_id",
+    "t_relation.organization_id=o.organization_id",
+    "t_relation.workspace_id=o.workspace_id",
     "'$.scope'",
     "'candidate_excerpt'",
     "'primary_excerpt'",

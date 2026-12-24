@@ -16,7 +16,7 @@ html[data-design="commerce"]
   main.role-shell.role-shell--c[data-shell="platform_admin"]
   .role-top-breadcrumb {
   margin-bottom: 16px;
-  font-size: 12px;
+  font-size: 13px;
 }
 html[data-design="commerce"]
   #app
@@ -195,7 +195,7 @@ html[data-design="commerce"]
     .platform-notifications__scope
   ) {
   color: var(--so-text-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   margin-block: 8px;
   overflow-wrap: anywhere;
@@ -205,7 +205,7 @@ html[data-design="commerce"]
   main.role-shell.role-shell--c[data-shell="platform_admin"]
   .technical-details {
   margin-block: 12px;
-  font-size: 12px;
+  font-size: 13px;
 }
 html[data-design="commerce"]
   #app
@@ -289,7 +289,7 @@ html[data-design="commerce"]
   main.role-shell.role-shell--c[data-shell="platform_admin"]
   .role-content
   th {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--so-text-muted);
   background: var(--so-panel-soft);
@@ -327,7 +327,7 @@ html[data-design="commerce"]
     .file-resilience__footer,
     .source-help
   ) {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
   color: var(--so-text-muted);
 }
@@ -342,7 +342,7 @@ html[data-design="commerce"]
     .ai-step-heading p,
     .ai-editor-intro
   ) {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -360,7 +360,7 @@ html[data-design="commerce"]
   main.role-shell.role-shell--c[data-shell="platform_admin"]
   :is(.p61-panel > header p, .p68-note, .p70-runtime > p) {
   color: var(--so-text-muted);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.6;
 }
 

@@ -11,6 +11,9 @@ const files = new Set([
   "apps/web/src/automation-rules.css",
   "apps/web/src/design/automation-rule-tokens.css",
   "tests/e2e/m05-05-automation-rules.spec.ts",
+  "apps/api/src/automation-service.ts",
+  "apps/api/src/mysql-automation-repository.ts",
+  "apps/worker/src/automation-worker.ts",
 ]);
 
 // Offline historical input only; never restore these bytes into the product.

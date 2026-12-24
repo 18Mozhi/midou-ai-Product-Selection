@@ -10,6 +10,7 @@ import PersonalProfilePanel from "./personal-center/PersonalProfilePanel.vue";
 import PersonalSecurityPanel from "./personal-center/PersonalSecurityPanel.vue";
 import { usePersonalCenter } from "./personal-center/usePersonalCenter";
 import type { PersonalSection } from "./personal-center/types";
+import "./personal-center/midou-profile-workspace.css";
 import "./personal-center/personal-center.css";
 
 const props = withDefaults(

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import { assertCaptureSource } from "../../scripts/lib/ui-phase2-capture-source-compatibility.mjs";
 import assert from "node:assert/strict";
@@ -42,7 +43,11 @@ const context = {
   sourceHashes: Object.fromEntries(
     Object.entries(sources).map(([f, s]) => [f, createHash("sha256").update(s).digest("hex")]),
   ),
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages,
   files: new Set([
     "scripts/verify-ui-phase2-workspaces-c.mjs",

@@ -1,4 +1,6 @@
 import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { verifiedPacketTextBytes } from "../../scripts/lib/historical-packet-text.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -131,13 +133,16 @@ test("all fourteen packets retain original506 and add37 images without promoting
   );
   assert.ok(p34[0].scope.includes("后三张") && p34[1].scope.includes("待视觉审核"));
   const box = { window: {} };
-  vm.runInNewContext(
-    await readFile("design-plans/ui-phase-2-2026-09-07/review-recent-materials.js", "utf8"),
-    box,
+  const indexFile = "design-plans/ui-phase-2-2026-09-07/review-recent-materials.js";
+  const indexBytes = verifiedPacketTextBytes(
+    await readFile(indexFile),
+    execFileSync("git", ["show", `HEAD:${indexFile}`]),
+    "ba4e3f206239410be7d7324a035692fcabbaabefaf32b233d8cd7a8a9f3d64bb",
   );
+  vm.runInNewContext(indexBytes.toString("utf8"), box);
   const saved = JSON.parse(JSON.stringify(box.window.SCOUTOPS_PHASE2_RECENT_MATERIALS));
   assert.equal(
-    hash(await readFile("design-plans/ui-phase-2-2026-09-07/review-recent-materials.js")),
+    hash(indexBytes),
     "ba4e3f206239410be7d7324a035692fcabbaabefaf32b233d8cd7a8a9f3d64bb",
   );
   const capturedFields = (value) => ({

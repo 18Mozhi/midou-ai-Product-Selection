@@ -36,7 +36,12 @@ test("UI governance keeps responsive, status, dialog and error boundaries shared
   assert.match(apiClient, /rethrowUnexpectedError/);
   assert.match(routeCatalog, /surface[\s\S]*cachePolicy/);
   assert.match(shell, /selectedSurfaceComponent[\s\S]*surfaceCacheKey/);
-  assert.match(shell, /class="role-workspace-identity"\s*>\s*<nav[^>]*aria-label="面包屑"/);
+  const contextIdentity = shell.match(
+    /<div[^>]*class="role-workspace-identity"[^>]*>([\s\S]*?)<\/div>/,
+  )[1];
+  assert.match(contextIdentity, /aria-label="切换组织与工作区"/);
+  assert.doesNotMatch(contextIdentity, /aria-label="面包屑"/);
+  assert.match(shell, /<nav class="role-page-breadcrumb role-top-breadcrumb" aria-label="面包屑"/);
   assert.match(shell, /:aria-current="index === breadcrumbs.length - 1 \? 'page' : undefined"/);
   assert.doesNotMatch(shell, /role-page-folio|SIGNAL LEDGER|role-signal-status/);
   assert.match(shell, /aria-controls="role-navigation"/);

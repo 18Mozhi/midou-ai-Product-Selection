@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import { runContractAudit } from "../../scripts/audit-ui-phase2-contracts.mjs";
 
@@ -12,7 +13,11 @@ const railFile = "apps/web/src/components/PlatformAccountGlobalRail.vue";
 const filterFile = "apps/web/src/components/PlatformAccountDirectoryFilters.vue";
 
 test("P39 directory source candidates have exact current semantic references and source hash", () => {
-  const audit = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const audit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   const sourceReferences = audit.records.filter(
     (record) =>
       record.document === mappingFile &&

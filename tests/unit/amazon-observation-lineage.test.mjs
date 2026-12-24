@@ -107,8 +107,13 @@ test("an immutable verified detail preserves its own quote and capture time", ()
 test("latest detail lookup does not fall back to an older priced snapshot or accept quarantined evidence", () => {
   const sql = latestCompetitorDetailSnapshotSql("c_sample");
   assert.ok(sql.includes("s.competitor_id=c_sample.id"));
-  assert.ok(sql.includes("s.organization_id=c_sample.organization_id"));
-  assert.ok(sql.includes("s.workspace_id=c_sample.workspace_id"));
+  assert.ok(sql.includes("JOIN collection_tasks t_detail ON t_detail.id=q_detail.task_id"));
+  assert.ok(sql.includes("c_detail.id=s.competitor_id"));
+  assert.ok(sql.includes("c_detail.organization_id=t_detail.organization_id"));
+  assert.ok(sql.includes("c_detail.workspace_id=t_detail.workspace_id"));
+  assert.ok(sql.includes("n_detail.organization_id=t_detail.organization_id"));
+  assert.ok(sql.includes("n_detail.workspace_id=t_detail.workspace_id"));
+  assert.doesNotMatch(sql, /\bs\.(?:organization_id|workspace_id)\b/);
   assert.ok(sql.includes("n_detail.raw_evidence_id=l_detail.raw_evidence_id"));
   assert.ok(sql.includes("n_detail.status IN ('active','superseded')"));
   assert.ok(sql.endsWith("ORDER BY s.captured_at DESC,s.id DESC LIMIT 1)"));

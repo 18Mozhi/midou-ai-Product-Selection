@@ -7,7 +7,7 @@ import ts from "typescript";
 
 const read = (path) => readFile(path, "utf8");
 
-test("production acceptance locks the 229 path, 262 operation, 60 route and six role baseline", async () => {
+test("production acceptance locks the 240 path, 277 operation, 55 route and six role baseline", async () => {
   const [manifest, routeCatalog, openapi, evidenceSchema] = await Promise.all([
     read("infra/baota/production-acceptance-manifest.json").then(JSON.parse),
     read("config/route-catalog.json").then(JSON.parse),
@@ -46,7 +46,10 @@ test("production acceptance locks the 229 path, 262 operation, 60 route and six 
     "idempotency",
     "fault",
   ]);
-  assert.equal(evidenceSchema.properties.operation_count.const, 262);
+  assert.equal(evidenceSchema.properties.operation_count.const, 277);
+  assert.equal(evidenceSchema.properties.path_count.const, 240);
+  assert.equal(evidenceSchema.properties.operations.minItems, 277);
+  assert.equal(evidenceSchema.properties.operations.maxItems, 277);
   assert.equal(evidenceSchema.properties.operation_id_policy.const, "method_path_v1");
   assert.deepEqual(evidenceSchema.properties.operations.items.properties.evidence.required, [
     "normal",
@@ -172,9 +175,9 @@ test("production acceptance preflight is read-only and reports the current machi
     {
       status: "preflight_passed",
       production_verified: false,
-      paths: 229,
-      operations: 262,
-      protected_routes: 60,
+      paths: 240,
+      operations: 277,
+      protected_routes: 55,
       roles: 6,
     },
   );

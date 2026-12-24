@@ -1,6 +1,7 @@
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import { readArchivedAutomationSource } from "../../scripts/lib/retired-automation-surface.mjs";
 import test from "node:test";
@@ -29,7 +30,11 @@ packages.set(
 const context = {
   candidates: scanSource(source, file).candidates,
   sourceHashes,
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages,
   files: new Set([
     "scripts/verify-ui-phase2-automation-c.mjs",

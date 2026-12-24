@@ -8,7 +8,8 @@ export const modalDialogRevision = Object.freeze({
   file: "apps/web/src/use-modal-dialog.ts",
   baseline: "a9b1495cca558b331d5de1983abc61b5e45657db",
   captured: "08bfc1db3703e25927576eacaca733cfb8cc16d4d90e8aa2741a72d138fdf74f",
-  current: "c9d4ddd1f2e1839169edd6bae5f5e6f0cf81af4fb0d9ffb85287805cd7796957",
+  current: "df61e09f82df7a24176a1c71873e8d1cd9a4f72500659f9e8b6fbd93a6b9d745",
+  currentRevision: "c11b2d3ee3cf",
 });
 
 const hash = (source) => createHash("sha256").update(source).digest("hex");

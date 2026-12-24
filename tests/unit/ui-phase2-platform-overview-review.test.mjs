@@ -2,6 +2,7 @@ import { readLegacyCssFileSync as readFileSync } from "../../scripts/lib/retired
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 // Archived pre-rebuild inputs only; current UI acceptance is verified separately.
 import test from "node:test";
@@ -36,7 +37,11 @@ const build = () => buildPlatformReview(inputs);
 const context = {
   candidates: sourceFiles.flatMap((f) => scanSource(inputs.sources[f], f).candidates),
   sourceHashes: build().sourceHashes,
-  contracts: runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles()).records,
+  contracts: runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  ).records,
   packages: inputs.packages,
   files: new Set(["scripts/verify-ui-phase2-platform-overview-c.mjs"]),
 };

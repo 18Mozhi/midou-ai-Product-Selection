@@ -10,6 +10,9 @@ export async function buildAutomationDesignData(repo) {
     ([
       "apps/web/src/components/AutomationRuleCenter.vue",
       "tests/e2e/m05-05-automation-rules.spec.ts",
+      "apps/api/src/automation-service.ts",
+      "apps/api/src/mysql-automation-repository.ts",
+      "apps/worker/src/automation-worker.ts",
     ].includes(f)
       ? readArchivedAutomationSource(f, repo)
       : await readFile(path.join(repo, f), "utf8")

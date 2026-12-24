@@ -1,6 +1,7 @@
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -17,7 +18,11 @@ test("Archived pre-rebuild scheduler health link is navigation-only and target q
   const source = readPreSelectionRebuild(file).replaceAll("\r\n", "\n");
   const target = readFileSync(new URL(`../../${targetFile}`, import.meta.url), "utf8");
   const routes = readFileSync(new URL(`../../${routeCatalog}`, import.meta.url), "utf8");
-  const audit = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const audit = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   const candidates = scanSource(source, file).candidates;
   const [record] = audit.records.filter(
     (item) =>

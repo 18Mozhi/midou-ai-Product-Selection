@@ -541,11 +541,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .source1688 {
   container: source1688 / inline-size;
-  border: 1px solid var(--border-subtle, #cbd5e1);
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 16px;
   padding: 20px;
-  background: var(--surface-panel, #fff);
-  color: var(--text-primary, #17212f);
+  background: var(--surface-panel, var(--so-panel));
+  color: var(--text-primary, var(--so-text));
   min-width: 0;
 }
 .source1688 header {
@@ -589,9 +589,9 @@ onBeforeUnmount(() => {
   min-height: 44px;
   min-width: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--border-subtle, #94a3b8);
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 8px;
-  background: var(--surface-panel, #fff);
+  background: var(--surface-panel, var(--so-panel));
   color: inherit;
   font: inherit;
   font-size: 16px;
@@ -616,11 +616,11 @@ onBeforeUnmount(() => {
   text-decoration: none;
 }
 .source1688 :is(button, input, select, img, a):focus-visible {
-  outline: 3px solid var(--focus-ring, #2563eb);
+  outline: 3px solid var(--focus-ring, var(--so-primary));
   outline-offset: 3px;
 }
 .source1688-screen {
-  border: 1px solid var(--border-subtle, #cbd5e1);
+  border: 1px solid var(--border-subtle, var(--so-border));
   border-radius: 8px;
   overflow: hidden;
   margin-top: 16px;
@@ -633,7 +633,7 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 .source1688-note {
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary, var(--so-text-muted));
 }
 @container source1688 (max-width:600px) {
   .source1688-fields {

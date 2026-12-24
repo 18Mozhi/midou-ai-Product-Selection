@@ -40,18 +40,18 @@ onMounted(async () => {
   z-index: 50;
   max-width: calc(100vw - 36px);
   padding: 12px 18px;
-  border: 1px solid #1e40af;
+  border: 1px solid var(--so-primary-strong);
   border-radius: 8px;
-  background: #1e40af;
-  color: #fff;
+  background: var(--so-primary-strong);
+  color: var(--so-on-primary);
   font:
     600 14px/1.5 system-ui,
     sans-serif;
   text-decoration: none;
-  box-shadow: 0 4px 16px #15223826;
+  box-shadow: var(--so-shadow);
 }
 .admin-ai-launcher:focus-visible {
-  outline: 3px solid #93c5fd;
+  outline: 3px solid var(--so-focus);
   outline-offset: 3px;
 }
 .admin-ai-page {
@@ -61,7 +61,7 @@ onMounted(async () => {
   font:
     15px/1.6 system-ui,
     sans-serif;
-  color: #253044;
+  color: var(--so-text);
 }
 .admin-ai-page > header {
   display: flex;
@@ -76,7 +76,7 @@ h1 {
   font-size: 24px;
 }
 a {
-  color: #1e40af;
+  color: var(--so-primary-strong);
 }
 @media (max-width: 640px) {
   .admin-ai-page {

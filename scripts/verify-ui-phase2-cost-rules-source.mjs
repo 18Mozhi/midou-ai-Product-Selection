@@ -10,7 +10,7 @@ export async function verifyCostRulesSource() {
   for (const n of [...ast.statements].reverse())
     if (ts.isImportDeclaration(n)) script = script.slice(0, n.pos) + script.slice(n.end);
   const expose =
-    "form,createValidation,create,openCreate,closeCreate,showCreate,createError,busy,load,rules,selected,state,notice,search,statusFilter,page,pageCount,pagedRules,returnPath,canManage,canSelection,canAdmin,rollbackTargets,beginAction,submitAction,closeAction,actionReason,actionError,showAction,rollbackTargetId,activeCostRule";
+    "form,createValidation,create,openCreate,closeCreate,showCreate,createError,busy,load,rules,selected,state,notice,search,statusFilter,page,pageCount,pagedRules,returnPath,canManage,canSelection,canPrimaryApprove,isPrimaryApprover,rollbackTargets,beginAction,submitAction,closeAction,actionReason,actionError,showAction,rollbackTargetId,activeCostRule";
   const js = ts.transpileModule(script + `\nreturn {${expose}};`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText;
@@ -152,15 +152,19 @@ export async function verifyCostRulesSource() {
     checks.push(
       "Actual optional zero logistics/phone_case and CNY->form currency; non-Amazon and HTTP source rejected locally; server checks not implied",
     );
-    for (const [roles, caps, a, b] of [
-      [[], ["opportunity:approve"], false, false],
-      [["selection_manager"], ["opportunity:approve"], true, false],
-      [["organization_admin"], ["opportunity:approve"], false, true],
-      [["selection_manager"], [], false, false],
+    for (const [roles, caps, primary, selection, approve] of [
+      [[], ["opportunity:approve"], false, false, false],
+      [["selection_manager"], ["opportunity:approve"], false, true, false],
+      [["organization_admin"], ["opportunity:approve"], false, false, false],
+      [[], ["opportunity:approve"], true, false, true],
+      [["selection_manager"], [], false, false, false],
+      [["organization_admin"], [], true, false, false],
     ]) {
       s = setup({ roles, capabilities: caps });
-      assert.equal(s.canSelection.value, a);
-      assert.equal(s.canAdmin.value, b);
+      s.replies.push({ ...ok([rule("authority")]), meta: { is_primary_approver: primary } });
+      await s.load();
+      assert.equal(s.canSelection.value, selection);
+      assert.equal(s.canPrimaryApprove.value, approve);
       if (!caps.length) {
         s.openCreate();
         assert.equal(s.showCreate.value, false);
@@ -189,13 +193,14 @@ export async function verifyCostRulesSource() {
       ["submit"],
       ["approve", "selection_manager"],
       ["reject", "selection_manager"],
-      ["approve", "organization_admin"],
-      ["reject", "organization_admin"],
+      ["approve", "primary_account"],
+      ["reject", "primary_account"],
       ["publish"],
       ["rollback"],
     ]) {
       s = setup();
       s.selected.value = rule("target");
+      s.isPrimaryApprover.value = role === "primary_account";
       s.rules.value = [s.selected.value, rule("restore", "retired")];
       s.beginAction(action, role);
       s.actionReason.value = " ";

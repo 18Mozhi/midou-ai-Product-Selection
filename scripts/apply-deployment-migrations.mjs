@@ -836,20 +836,22 @@ export async function preflightOpportunityRollback(db, bundle) {
   return sealedOpportunityCoordinates;
 }
 
+const guardText = (sql) => sql?.replaceAll("\r\n", "\n");
+
 export async function preflightBusinessTaskRollback(db, bundle) {
   const guard = "scoutops_business_task_scope_guard";
   const migration = bundle.find(({ name }) => name === "0193_business_task_account_scope.down.sql");
   const [create, seed, target, owner, delivery, drop, ddl] = migration?.statements ?? [];
   if (
-    create !== `CREATE TEMPORARY TABLE ${guard} (id INT PRIMARY KEY) ENGINE=InnoDB` ||
-    seed !== `INSERT INTO ${guard} VALUES (1)` ||
-    !target?.startsWith(`INSERT INTO ${guard}\nSELECT 1 WHERE DATABASE()`) ||
-    !owner?.startsWith(`INSERT INTO ${guard}\nSELECT 1 FROM tasks t`) ||
-    !owner?.includes("NOT (t.account_id<=>o.account_id)") ||
-    !delivery?.startsWith(`INSERT INTO ${guard}\nSELECT 1 FROM outbox_events e`) ||
-    !delivery?.includes("'$.task_account_contract'") ||
-    drop !== `DROP TEMPORARY TABLE ${guard}` ||
-    !ddl?.startsWith("ALTER TABLE tasks ADD COLUMN organization_id ")
+    guardText(create) !== `CREATE TEMPORARY TABLE ${guard} (id INT PRIMARY KEY) ENGINE=InnoDB` ||
+    guardText(seed) !== `INSERT INTO ${guard} VALUES (1)` ||
+    !guardText(target)?.startsWith(`INSERT INTO ${guard}\nSELECT 1 WHERE DATABASE()`) ||
+    !guardText(owner)?.startsWith(`INSERT INTO ${guard}\nSELECT 1 FROM tasks t`) ||
+    !guardText(owner)?.includes("NOT (t.account_id<=>o.account_id)") ||
+    !guardText(delivery)?.startsWith(`INSERT INTO ${guard}\nSELECT 1 FROM outbox_events e`) ||
+    !guardText(delivery)?.includes("'$.task_account_contract'") ||
+    guardText(drop) !== `DROP TEMPORARY TABLE ${guard}` ||
+    !guardText(ddl)?.startsWith("ALTER TABLE tasks ADD COLUMN organization_id ")
   )
     throw new Error("business_task_rollback_guard_changed");
   await db.query(create);
@@ -927,19 +929,19 @@ export async function preflightCompetitorRollback(db, bundle) {
     sql.includes(marker) &&
     sql.endsWith("LIMIT 1");
   if (
-    create !== `CREATE TEMPORARY TABLE ${guard} (id INT PRIMARY KEY) ENGINE=InnoDB` ||
-    seed !== `INSERT INTO ${guard} VALUES (1)` ||
-    !target?.startsWith(`INSERT INTO ${guard}\nSELECT 1 WHERE DATABASE()`) ||
-    !check(owner, "FROM competitors c", "c.account_id<=>o.account_id") ||
+    guardText(create) !== `CREATE TEMPORARY TABLE ${guard} (id INT PRIMARY KEY) ENGINE=InnoDB` ||
+    guardText(seed) !== `INSERT INTO ${guard} VALUES (1)` ||
+    !guardText(target)?.startsWith(`INSERT INTO ${guard}\nSELECT 1 WHERE DATABASE()`) ||
+    !check(guardText(owner), "FROM competitors c", "c.account_id<=>o.account_id") ||
     !check(
-      collision,
+      guardText(collision),
       "FROM competitors c",
       "IF(legacy.has_0075,c.opportunity_id,NULL) HAVING COUNT(*)>1",
     ) ||
-    !collision?.includes("ON legacy.has_0075=0 OR c.opportunity_id IS NOT NULL") ||
-    !check(delivery, "FROM outbox_events e", "'$.competitor_account_contract'") ||
-    drop !== `DROP TEMPORARY TABLE ${guard}` ||
-    !ddl?.startsWith("ALTER TABLE competitors ADD COLUMN organization_id ")
+    !guardText(collision)?.includes("ON legacy.has_0075=0 OR c.opportunity_id IS NOT NULL") ||
+    !check(guardText(delivery), "FROM outbox_events e", "'$.competitor_account_contract'") ||
+    guardText(drop) !== `DROP TEMPORARY TABLE ${guard}` ||
+    !guardText(ddl)?.startsWith("ALTER TABLE competitors ADD COLUMN organization_id ")
   )
     throw new Error("competitor_rollback_guard_changed");
   await db.query(create);

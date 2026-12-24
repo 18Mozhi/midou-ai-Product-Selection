@@ -461,7 +461,10 @@ test("dynamic product crawls use task-scoped evidence keys and auditable record 
     /task_id: taskId,\s+external_id: externalId,\s+parser_version: provider.parserVersion,\s+content_sha256:/,
   );
   assert.match(executor, /dedupeKey: providerEvidenceDedupeKey\(/);
-  assert.match(persistence, /findExistingRecord\(connection, value\)/);
+  assert.match(
+    persistence,
+    /findExistingRecord\(\s*connection,\s*value,\s*accountFiles,\s*accountScope,?\s*\)/,
+  );
   assert.match(persistence, /SET status='superseded'/);
   assert.match(persistence, /previousRecord \? Number\(previousRecord\.record_version\) \+ 1 : 1/);
   assert.match(persistence, /supersedes_record_id: previousRecord\.record_id/);
@@ -477,8 +480,11 @@ test("automatic downstream tasks use crawler contracts and recover malformed his
   ).join("\n");
   assert.match(worker, /page_url: String\(row\.product_url\)/);
   assert.match(worker, /page_url: canonicalUrl/);
-  assert.match(worker, /GROUP BY q\.organization_id,q\.workspace_id,competitor_id/);
-  assert.match(worker, /GROUP BY q\.organization_id,q\.workspace_id,search_id/);
+  assert.match(
+    worker,
+    /GROUP BY query_task\.organization_id,query_task\.workspace_id,competitor_id/,
+  );
+  assert.match(worker, /query_task\.organization_id,query_task\.workspace_id"\},search_id/);
   assert.match(worker, /cq\.organization_id=o\.organization_id/);
   assert.match(worker, /sq\.organization_id=o\.organization_id/);
   // The historical repair scan retains its pre-aggregated joins. Periodic
@@ -486,7 +492,7 @@ test("automatic downstream tasks use crawler contracts and recover malformed his
   const repair = worker
     .split("async enqueueMissingAutomaticDownstream()")[1]
     .split("private async enqueueDueCompetitorRefresh")[0];
-  assert.doesNotMatch(repair, /NOT EXISTS \([\s\S]*FROM collection_subqueries q/);
+  assert.doesNotMatch(repair, /NOT EXISTS \(\s*SELECT\s+1\s+FROM collection_subqueries q\b/);
   assert.match(worker, /JSON_EXTRACT\(q\.target_json,'\$\.page_url'\).*IS NOT NULL/s);
   assert.match(
     worker,
@@ -684,8 +690,16 @@ test("RSS execution distinguishes empty success, parse failure and no new conten
       query: async (sql, values = []) => {
         if (sql.includes("FROM providers p")) return [[provider]];
         if (sql.startsWith("SELECT state,consecutive_failures")) return [[]];
-        if (sql.includes("INSERT INTO collection_task_events"))
-          completedEvents.push(JSON.parse(values[8]));
+        if (sql.includes("INSERT INTO collection_task_events")) {
+          assert.match(
+            sql,
+            /to_status,actor_type,actor_id,request_id,trace_id,metadata_json,occurred_at/,
+          );
+          assert.equal(values[1], task.id);
+          assert.equal(values[4], task.requestId);
+          assert.equal(values[5], task.traceId);
+          completedEvents.push(JSON.parse(values[6]));
+        }
         return [{ affectedRows: 1 }];
       },
     },

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, useId, watch } from "vue";
+import TrendEvidencePagination from "./TrendEvidencePagination.vue";
+import TrendDetailMetrics from "./TrendDetailMetrics.vue";
 import TrendDetailHeader from "./TrendDetailHeader.vue";
 import TrendEvidenceTimeline from "./TrendEvidenceTimeline.vue";
 import type { TrendDetail, TrendTopic } from "./trend-workspace-types";
@@ -105,26 +107,7 @@ function moveTab(event: KeyboardEvent, index: number) {
         <p v-else-if="activeTab === 'overview' && !canReadRelated" class="trend-panel-note">
           可切换到「来源证据」查看该主题的原始资料。
         </p>
-        <dl v-if="activeTab === 'overview'" class="trend-detail-secondary" aria-label="补充指标">
-          <div>
-            <dt>数据状态</dt>
-            <dd>
-              {{
-                detail.data_quality.coverage_status === "covered"
-                  ? "已覆盖"
-                  : detail.data_quality.coverage_status === "insufficient_data"
-                    ? "数据不足"
-                    : detail.data_quality.coverage_status
-              }}
-            </dd>
-          </div>
-          <div>
-            <dt>环比</dt>
-            <dd>
-              {{ detail.momentum_percent == null ? "数据不足" : `${detail.momentum_percent}%` }}
-            </dd>
-          </div>
-        </dl>
+        <TrendDetailMetrics v-if="activeTab === 'overview'" :detail="detail" />
       </div>
       <div
         v-show="activeTab === 'evidence'"
@@ -134,31 +117,12 @@ function moveTab(event: KeyboardEvent, index: number) {
         tabindex="0"
       >
         <TrendEvidenceTimeline :detail="detail" />
-        <nav
-          v-if="
-            detail.evidence_pagination &&
-            (detail.evidence_pagination.page > 1 || detail.evidence_pagination.has_more)
-          "
-          aria-label="来源证据分页"
-          :aria-busy="evidencePageBusy"
-        >
-          <button
-            type="button"
-            :disabled="evidencePageBusy || detail.evidence_pagination.page === 1"
-            @click="emit('evidencePage', detail.evidence_pagination.page - 1)"
-          >
-            上一页
-          </button>
-          <span aria-live="polite">第 {{ detail.evidence_pagination.page }} 页</span>
-          <button
-            type="button"
-            :disabled="evidencePageBusy || !detail.evidence_pagination.has_more"
-            @click="emit('evidencePage', detail.evidence_pagination.page + 1)"
-          >
-            下一页
-          </button>
-        </nav>
-        <p v-if="evidencePageError" role="status">{{ evidencePageError }}</p>
+        <TrendEvidencePagination
+          :pagination="detail.evidence_pagination"
+          :busy="evidencePageBusy"
+          :error="evidencePageError"
+          @page="emit('evidencePage', $event)"
+        />
       </div>
     </template>
   </article>

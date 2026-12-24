@@ -462,7 +462,7 @@ function batchHarness(
       );
       assert.match(
         sql,
-        /organization_id=\? AND workspace_id=\? AND status='leased' AND lease_owner=\? AND lease_expires_at>\?/,
+        /EXISTS \(SELECT 1 FROM opportunities p WHERE p.id=automatic_selection_evaluations.opportunity_id AND p.organization_id=\? AND p.workspace_id=\?\) AND status='leased' AND lease_owner=\? AND lease_expires_at>\?/,
       );
       assert.doesNotMatch(sql, /result_json|available_at|attempt_count/);
       renewals.push({ sql, params });
@@ -726,6 +726,12 @@ for (const withContext of [false, true])
       release() {},
       async query(sql) {
         statements.push(sql);
+        if (
+          sql ===
+          "SHOW COLUMNS FROM normalized_records WHERE Field IN ('account_id','organization_id','workspace_id')"
+        )
+          return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
+        if (sql.startsWith("SELECT cut.primary_account_id,o.account_id,o.reason")) return [[]];
         if (sql.startsWith("SELECT o.*")) return [[{ id: "item" }]];
         if (sql.startsWith("SELECT opportunity_id FROM automatic_selection_evaluations"))
           return [[]];
@@ -752,6 +758,10 @@ for (const withContext of [false, true])
       /lease_expired/,
     );
     assert.equal(rolledBack, true);
-    assert.equal(statements.length, 2);
-    assert.match(statements[1], /lease_owner=\? AND lease_expires_at>\? FOR UPDATE/);
+    assert.equal(statements.length, 4);
+    assert.match(statements[0], /^SHOW COLUMNS FROM normalized_records/);
+    assert.match(statements[1], /o.id=\? AND o.organization_id=\? AND o.workspace_id=\?/);
+    assert.match(statements[2], /cut.contract_version=25 LOCK IN SHARE MODE/);
+    assert.match(statements[3], /lease_owner=\? AND lease_expires_at>\? FOR UPDATE/);
+    assert.ok(statements.every((sql) => !/^(?:INSERT|UPDATE|DELETE)/.test(sql)));
   });

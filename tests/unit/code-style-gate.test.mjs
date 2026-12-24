@@ -78,7 +78,11 @@ test("code style gate formats changed code and enforces the maximum line length"
       dependencyLink,
       process.platform === "win32" ? "junction" : "dir",
     );
-    await copyFile(".prettierrc.json", join(fixtureRoot, ".prettierrc.json"));
+    await writeFile(
+      join(fixtureRoot, ".prettierrc.json"),
+      (await readFile(".prettierrc.json", "utf8")).replaceAll("\r\n", "\n"),
+      "utf8",
+    );
     await writeFile(join(fixtureRoot, ".gitignore"), "node_modules/\n", "utf8");
     await writeFile(
       join(fixtureRoot, "apps/api/src/example-repository.ts"),

@@ -31,7 +31,7 @@ h1 {
 }
 p {
   margin: 0;
-  color: var(--so-text-muted, #536378);
+  color: var(--so-text-muted);
   line-height: 1.6;
 }
 </style>

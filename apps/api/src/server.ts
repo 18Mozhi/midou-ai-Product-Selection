@@ -1,3 +1,4 @@
+import { createOperationsRuntime } from "./bootstrap/create-operations-runtime.js";
 import { createAuthRuntime } from "./bootstrap/create-auth-runtime.js";
 import { readInstalledQueryHistory } from "./historical-business-reads.js";
 import { readInstalledSourcingHistory } from "./sourcing-task-lineage.js";
@@ -10,12 +11,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadRuntimeConfig } from "@scoutops/config";
 import { COLLECTION_CLAIM_PAUSE_FILE, createDatabasePool } from "@scoutops/database";
-import {
-  createRedisConnection,
-  createRedisProbeConnection,
-  inspectRedisResilience,
-  ScopedRedisStore,
-} from "@scoutops/redis";
+import { createRedisConnection, ScopedRedisStore } from "@scoutops/redis";
 import { TenancyService } from "@scoutops/tenancy";
 import { MySqlTenancyRepository } from "./mysql-tenancy-repository.js";
 import { AuthorizationService } from "@scoutops/authorization";
@@ -70,26 +66,6 @@ import { AiAnalysisService } from "./ai-analysis-service.js";
 import { MySqlAiAnalysisRepository } from "./mysql-ai-analysis-repository.js";
 import { SelectionJourneyService } from "./selection-journey-service.js";
 import { MySqlSelectionJourneyRepository } from "./mysql-selection-journey-repository.js";
-import { RuntimeTopologyService } from "./runtime-topology-service.js";
-import { MySqlRuntimeTopologyRepository } from "./mysql-runtime-topology-repository.js";
-import { RuntimeHealthProbeMonitor } from "./runtime-health-probe.js";
-import { MySqlRuntimeHealthProbeRepository } from "./mysql-runtime-health-probe-repository.js";
-import {
-  RedisResilienceService,
-  unavailableRedisResilienceSnapshot,
-} from "./redis-resilience-service.js";
-import { MySqlRedisResilienceRepository } from "./mysql-redis-resilience-repository.js";
-import { MySqlResilienceProbe } from "./mysql-resilience-probe.js";
-import { MySqlResilienceRepository } from "./mysql-resilience-repository.js";
-import { MySqlResilienceService } from "./mysql-resilience-service.js";
-import { FileResilienceProbe } from "./file-resilience-probe.js";
-import { FileResilienceRepository } from "./file-resilience-repository.js";
-import { FileResilienceService } from "./file-resilience-service.js";
-import { CrawlerSchedulerService } from "./crawler-scheduler-service.js";
-import { CrawlerSchedulerRepository } from "./crawler-scheduler-repository.js";
-import { CrawlerSchedulerHostProbe } from "./crawler-scheduler-probe.js";
-import { CapacityBoundaryService } from "./capacity-boundary-service.js";
-import { CapacityBoundaryRepository } from "./capacity-boundary-repository.js";
 import { registerWorkflowDomainRoutes } from "./bootstrap/register-workflow-domain.js";
 import { registerPlatformDomainRoutes } from "./bootstrap/register-platform-domain.js";
 import { registerOperationsDomainRoutes } from "./bootstrap/register-operations-domain.js";
@@ -124,106 +100,16 @@ const taskReferenceHistoryReads = await readInstalledTaskReferenceHistory(
 const redisClient = createRedisConnection(config);
 redisClient.on("error", () => {});
 const redisStore = new ScopedRedisStore(redisClient);
-const runtimeTopologyRepository = new MySqlRuntimeTopologyRepository(
-  pool,
-  accountApiMode === "retired",
-);
-const runtimeHealthProbePolicy = {
-  intervalMs: config.runtimeTopology.healthProbeIntervalMs,
-  timeoutMs: config.runtimeTopology.healthProbeTimeoutMs,
-  windowMinutes: config.runtimeTopology.healthProbeWindowMinutes,
-  retentionHours: config.runtimeTopology.healthProbeRetentionHours,
-};
-const runtimeHealthProbeMonitor = new RuntimeHealthProbeMonitor(
-  new MySqlRuntimeHealthProbeRepository(pool),
-  runtimeHealthProbePolicy,
-  async ({ path, signal, requestId, traceId }) => {
-    const response = await fetch(`http://127.0.0.1:${config.app.port}${path}`, {
-      signal,
-      headers: { "x-request-id": requestId, "x-trace-id": traceId },
-    });
-    await response.body?.cancel();
-    return { statusCode: response.status };
-  },
-);
-const runtimeTopologyService = new RuntimeTopologyService(runtimeTopologyRepository, {
-  expectedNodeId: config.runtimeTopology.nodeId,
-  expectedHostId: config.runtimeTopology.hostId,
-  staleAfterMs: config.runtimeTopology.staleAfterMs,
-  restartAlertThreshold: config.runtimeTopology.restartAlertThreshold,
-  healthProbePolicy: runtimeHealthProbePolicy,
-  healthProbeSnapshot: () => runtimeHealthProbeMonitor.snapshot(),
-  workerSchedulerStaleAfterMs: config.runtime.workerSchedulerStaleAfterMs,
-  ...(config.runtime.workerSchedulerStateFile
-    ? {
-        workerSchedulerSnapshot: async () =>
-          JSON.parse(await readFile(config.runtime.workerSchedulerStateFile, "utf8")),
-      }
-    : {}),
-  ...(config.runtimeTopology.supervisorStateFile
-    ? {
-        supervisorSnapshot: async () =>
-          JSON.parse(await readFile(config.runtimeTopology.supervisorStateFile, "utf8")),
-      }
-    : {}),
-});
-const redisResilienceService = new RedisResilienceService(
-  {
-    snapshot: async () => {
-      const probeClient = createRedisProbeConnection(config);
-      probeClient.on("error", () => {});
-      try {
-        await probeClient.connect();
-        return await inspectRedisResilience(probeClient);
-      } catch {
-        return unavailableRedisResilienceSnapshot();
-      } finally {
-        if (probeClient.isOpen)
-          await probeClient.quit().catch(() => {
-            probeClient.destroy();
-          });
-      }
-    },
-  },
-  new MySqlRedisResilienceRepository(pool),
-  config.redisResilience,
-);
-const mysqlResilienceService = new MySqlResilienceService(
-  new MySqlResilienceProbe(pool),
-  new MySqlResilienceRepository(pool),
-  config.mysqlResilience,
-);
-const fileResilienceService = new FileResilienceService(
-  new FileResilienceProbe(
-    pool,
-    config.storage.evidenceRoot,
-    config.storage.exportRoot,
-    config.storage.runtimeTempRoot,
-    config.fileResilience.checksumSampleLimit,
-    config.fileResilience.maximumRecoveryDrillAgeDays,
-  ),
-  new FileResilienceRepository(pool),
-  {
-    usageWarningBasisPoints: config.fileResilience.usageWarningBasisPoints,
-    usageStopBasisPoints: config.fileResilience.usageStopBasisPoints,
-    maximumRecoveryDrillAgeDays: config.fileResilience.maximumRecoveryDrillAgeDays,
-  },
-);
-const crawlerSchedulerService = new CrawlerSchedulerService(
-  new CrawlerSchedulerRepository(pool),
-  new CrawlerSchedulerHostProbe(config.storage.evidenceRoot),
-  config.crawlerScheduler,
-);
-const capacityBoundaryService = new CapacityBoundaryService(new CapacityBoundaryRepository(pool), {
-  readP95StopMs: config.capacityBoundary.readP95StopMs,
-  writeP95StopMs: config.capacityBoundary.writeP95StopMs,
-  errorRateStopBasisPoints: config.capacityBoundary.errorRateStopBasisPoints,
-  asyncLagStopSeconds: config.capacityBoundary.asyncLagStopSeconds,
-  maximumLoadBasisPoints: config.crawlerScheduler.maximumLoadBasisPoints,
-  minimumAvailableMemoryMb: config.crawlerScheduler.minimumAvailableMemoryMb,
-  minimumFreeDiskMb: config.crawlerScheduler.minimumFreeDiskMb,
-  maximumEvidenceAgeMinutes: config.capacityBoundary.maximumEvidenceAgeMinutes,
-});
+const {
+  runtimeTopologyRepository,
+  runtimeHealthProbeMonitor,
+  runtimeTopologyService,
+  redisResilienceService,
+  mysqlResilienceService,
+  fileResilienceService,
+  crawlerSchedulerService,
+  capacityBoundaryService,
+} = createOperationsRuntime(pool, config, accountApiMode);
 const { localAuth, mfa, idempotency, passwordHasher } = createAuthRuntime(pool, config);
 const resourceGrants = accountReadRehearsal
   ? undefined

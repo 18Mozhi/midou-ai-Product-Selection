@@ -195,9 +195,15 @@ test("platform management keeps orchestration and message views in bounded compo
   assert.equal(prior(parent).split("\n").length, 1068);
   assert.ok((await readFile(parent, "utf8")).split(/\r?\n/).length < 1068);
   const unrelatedList = "apps/web/src/components/PlatformManagementRecordList.vue";
+  const { format } = await import("prettier");
+  const listSource = (await readFile(unrelatedList, "utf8")).replaceAll("\r\n", "\n");
+  assert.equal((listSource.match(/v-if="!accountRehearsal"/g) ?? []).length, 4);
+  const legacyList = listSource
+    .replace("  accountRehearsal?: boolean;\n", "")
+    .replaceAll(' v-if="!accountRehearsal"', "");
   assert.equal(
-    (await readFile(unrelatedList, "utf8")).replaceAll("\r\n", "\n"),
-    prior(unrelatedList),
+    await format(legacyList, { parser: "vue" }),
+    await format(prior(unrelatedList), { parser: "vue" }),
   );
   const limits = new Map([
     ["apps/web/src/components/PlatformManagementFilter.vue", 100],

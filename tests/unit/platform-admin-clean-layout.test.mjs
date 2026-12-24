@@ -37,14 +37,47 @@ test("business handlers and request contracts remain identical to parent", () =>
     const path = `apps/web/src/components/${name}.vue`;
     const old = execFileSync("git", ["show", `${parent}:${path}`], { encoding: "utf8" });
     const current = read(path);
-    const funcs = (s) => {
-      const script = parse(s).descriptor.scriptSetup?.content || "";
+    const funcs = (s, vue = true) => {
+      const script = vue ? parse(s).descriptor.scriptSetup?.content || "" : s;
       return ts
         .createSourceFile("x.ts", script, ts.ScriptTarget.Latest, true)
         .statements.filter(ts.isFunctionDeclaration)
         .map((n) => n.getText().replace(/\s+/g, ""));
     };
-    assert.deepEqual(funcs(current), funcs(old), path);
+    const actual = funcs(current);
+    if (name === "NavigationShell") {
+      const compact = (value) => value.replace(/\s+/g, "");
+      const drawer = funcs(read("apps/web/src/use-navigation-shell-drawer.ts"), false);
+      const scrollbar = drawer.find((body) =>
+        body.startsWith("exportfunctionhasClassicScrollbar("),
+      );
+      assert.ok(scrollbar);
+      const menu = read("apps/web/src/components/NavigationAccountMenu.vue");
+      const handlers = funcs(menu);
+      assert.equal(handlers.length, 1);
+      assert.equal(
+        actual[1],
+        "functioncloseAccountMenu(restoreFocus=false){accountMenu.value?.close(restoreFocus);}",
+      );
+      assert.match(
+        current,
+        /import \{ hasClassicScrollbar, useNavigationShellDrawer \} from "\.\.\/use-navigation-shell-drawer"/,
+      );
+      assert.match(current, /import NavigationAccountMenu from "\.\/NavigationAccountMenu.vue"/);
+      assert.match(current, /ref<InstanceType<typeof NavigationAccountMenu> \| null>\(null\)/);
+      assert.match(current, /<NavigationAccountMenu\s+ref="accountMenu"/);
+      assert.ok(compact(menu).includes("constmenu=ref<HTMLDetailsElement|null>(null);"));
+      assert.ok(compact(menu).includes("defineExpose({close:closeAccountMenu});"));
+      assert.match(
+        menu,
+        /<details ref="menu"[^>]*@keydown.esc.stop.prevent="closeAccountMenu\(true\)"/,
+      );
+      // Reassemble the same functions across their explicit imports, preserving
+      // the old inventory/order and checking the delegating bridge separately.
+      actual[1] = handlers[0].replace(/\bmenu\b/g, "accountMenu");
+      actual.splice(1, 0, scrollbar.replace(/^export/, ""));
+    }
+    assert.deepEqual(actual, funcs(old), path);
   }
 });
 test("help is explicit, keyboard-capable, mobile-capable, dismissible and has native fallback", () => {

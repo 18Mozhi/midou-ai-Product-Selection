@@ -289,8 +289,11 @@ function contractClaim(record) {
     .at(-1);
 }
 
-export function buildP57ActionReview() {
-  const sourceText = Object.fromEntries(sourceFiles.map((file) => [file, readSource(file)]));
+export function buildP57ActionReview({
+  readSource: sourceReader = readSource,
+  audit = runContractAudit,
+} = {}) {
+  const sourceText = Object.fromEntries(sourceFiles.map((file) => [file, sourceReader(file)]));
   const sourceHashes = Object.fromEntries(
     Object.entries(sourceText).map(([file, source]) => [
       file,
@@ -330,7 +333,7 @@ export function buildP57ActionReview() {
   );
   assert.equal(candidates.length, 32, "P57 current page-component source scope changed");
   const candidateById = new Map(candidates.map((candidate) => [candidate.candidateId, candidate]));
-  const records = runContractAudit().records.filter(
+  const records = audit().records.filter(
     (record) =>
       record.document === contract &&
       sourceFiles.includes(record.sourceFile) &&
@@ -425,7 +428,7 @@ export function buildP57ActionReview() {
     const surfaces = scanReviewSurfaces(sourceText[file], file);
     if (surfaces.inputs.length) inputs[file] = surfaces.inputs.map((input) => input.binding);
   }
-  const parentCandidates = scanSource(readSource(parentSourceFile), parentSourceFile).candidates;
+  const parentCandidates = scanSource(sourceReader(parentSourceFile), parentSourceFile).candidates;
   const exclusions = parentCandidates
     .filter(
       (candidate) =>
@@ -441,7 +444,7 @@ export function buildP57ActionReview() {
       return { candidateId: candidate.candidateId, reason: record[1] };
     });
   assert.equal(exclusions.length, parentExclusions.length);
-  const parentContractRecords = runContractAudit().records.filter(
+  const parentContractRecords = audit().records.filter(
     (record) => record.document === contract && record.sourceFile === parentSourceFile,
   );
   const sharedParentCandidates = sharedParentSignatures.map((signature) => {

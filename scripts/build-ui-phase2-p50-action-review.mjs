@@ -273,12 +273,15 @@ function readSource(file) {
   return readFileSync(file, "utf8").replaceAll("\r\n", "\n");
 }
 
-export function buildP50ActionReview() {
-  const source = readSource(sourceFile);
+export function buildP50ActionReview({
+  readSource: sourceReader = readSource,
+  audit = runContractAudit,
+} = {}) {
+  const source = sourceReader(sourceFile);
   const sourceHash = createHash("sha256").update(source).digest("hex");
   const candidates = scanSource(source, sourceFile).candidates;
   const candidateById = new Map(candidates.map((candidate) => [candidate.candidateId, candidate]));
-  const records = runContractAudit().records.filter(
+  const records = audit().records.filter(
     (record) =>
       record.document === contract &&
       record.sourceFile === sourceFile &&

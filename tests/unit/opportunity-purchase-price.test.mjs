@@ -46,6 +46,8 @@ test("a page reads only current automatic evidence-backed 1688 purchase inputs i
     "MySQL 5.7 outer references belong in subquery WHERE, not JOIN ON",
   );
   for (const proof of [
+    "JOIN opportunities op ON op.id=ci.opportunity_id",
+    "op.organization_id=? AND op.workspace_id=?",
     "ci.platform='amazon'",
     "ci.input_type='purchase_price'",
     "ci.is_current=1",
@@ -57,8 +59,8 @@ test("a page reads only current automatic evidence-backed 1688 purchase inputs i
     "ss.input_ref=ci.opportunity_id",
     "ss.deleted_at IS NULL",
     "l.raw_evidence_id=n.raw_evidence_id",
-    "n.organization_id=ci.organization_id",
-    "n.workspace_id=ci.workspace_id",
+    "n.organization_id=op.organization_id",
+    "n.workspace_id=op.workspace_id",
   ])
     assert.ok(calls[0].sql.includes(proof), proof);
   assert.deepEqual(result.get("one"), {

@@ -46,11 +46,11 @@ export const responsiveFocusRevision = Object.freeze({
     "apps/web/src/components/TableViewControls.vue":
       "f77a6b5b32f2eb850c50987e942ef4e81404e7d36fb4d7cb1f879ff60dc93122",
     "apps/web/src/components/ConfirmDialog.vue":
-      "3fbdb1841fe1426ecb6a4d808d05d9da8216e501c251b5bf3704b5680af35424",
+      "119e1e1504943377a42540c00f2e635b80a1b5c7cc3e44a099cad96d7aecc8dd",
     "apps/web/src/components/AuditedReasonDialog.vue":
       "431e13431dcfbaff643d17d7c708edb4c5e2c5e6cddc743b76144f0fd94ccd24",
     "apps/web/src/use-modal-dialog.ts":
-      "c9d4ddd1f2e1839169edd6bae5f5e6f0cf81af4fb0d9ffb85287805cd7796957",
+      "df61e09f82df7a24176a1c71873e8d1cd9a4f72500659f9e8b6fbd93a6b9d745",
     "apps/web/src/ui/state-contract.ts":
       // 0711899a only renamed the not-found return action to the selection workspace.
       "42b528ffdc2a267624971f65b972fca61aac7d6d87c44e843f83a15cd297e1e5",
@@ -135,6 +135,15 @@ export function verifyResponsiveFocusDependencies(source = read) {
     manifest = "output/playwright/responsive-data-view-focus/evidence.json",
     evidence = JSON.parse(read(manifest));
   assert.deepEqual(evidence, JSON.parse(at(revision.focusCapture, manifest)));
+  for (const [file, commit] of [
+    ["apps/web/src/components/ConfirmDialog.vue", "af70b4344c4a"],
+    ["apps/web/src/use-modal-dialog.ts", "c11b2d3ee3cf"],
+  ])
+    assert.equal(
+      hash(at(commit, file)),
+      revision.currentDependencyHashes[file],
+      file + ": reviewed source revision",
+    );
   for (const [file, fingerprint] of Object.entries(evidence.sourceHashes)) {
     assert.equal(hash(at(revision.focusCapture, file)), fingerprint, `${file}: capture source`);
     const currentExpected =

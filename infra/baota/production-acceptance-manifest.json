@@ -13,11 +13,11 @@
   },
   "baseline": {
     "openapiFile": "docs/openapi.yaml",
-    "pathCount": 229,
-    "operationCount": 262,
+    "pathCount": 240,
+    "operationCount": 277,
     "apiReportSchemaVersion": 3,
     "operationIdPolicy": "method_path_v1",
-    "protectedRouteCount": 60,
+    "protectedRouteCount": 55,
     "roleCount": 6,
     "realCoreScreenshotCount": 4
   },

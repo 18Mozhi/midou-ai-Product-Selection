@@ -1331,16 +1331,16 @@ onActivated(() => {
 <style scoped>
 /* The simplified production route uses one responsive record tree, not two copies. */
 .collection-task-center--simple {
-  color: var(--so-text, #172b4d);
+  color: var(--so-text);
   background: transparent;
 }
 .task-workspace {
   container: task-workspace / inline-size;
   min-width: 0;
   padding: 20px;
-  border: 1px solid var(--so-border, #dce3eb);
+  border: 1px solid var(--so-border);
   border-radius: 8px;
-  background: var(--so-panel, #fff);
+  background: var(--so-panel);
 }
 .task-workspace-heading {
   display: flex;
@@ -1354,7 +1354,7 @@ onActivated(() => {
 }
 .task-workspace p {
   margin: 6px 0 0;
-  color: var(--so-text-muted, #52637c);
+  color: var(--so-text-muted);
   font-size: 13px;
 }
 .task-workspace h2,
@@ -1370,19 +1370,19 @@ onActivated(() => {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1px;
   margin: 20px 0 0;
-  border: 1px solid var(--so-border, #dce3eb);
+  border: 1px solid var(--so-border);
   border-radius: 6px;
   overflow: hidden;
-  background: var(--so-border, #dce3eb);
+  background: var(--so-border);
 }
 .task-page-summary > div {
   padding: 12px 16px;
-  background: var(--so-panel-soft, #f5f7fb);
+  background: var(--so-panel-soft);
 }
 .task-page-summary dt,
 .task-record dt {
-  font-size: 12px;
-  color: var(--so-text-muted, #52637c);
+  font-size: 13px;
+  color: var(--so-text-muted);
 }
 .task-page-summary dd {
   margin: 4px 0 0;
@@ -1391,7 +1391,7 @@ onActivated(() => {
   font-variant-numeric: tabular-nums;
 }
 .task-page-summary small {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
 }
 .task-workspace-filters {
@@ -1412,10 +1412,10 @@ onActivated(() => {
   min-width: 0;
   min-height: 40px;
   padding: 8px 12px;
-  border: 1px solid var(--so-border-strong, #cbd5e1);
+  border: 1px solid var(--so-border-strong, var(--so-border));
   border-radius: 6px;
   color: inherit;
-  background: var(--so-panel, #fff);
+  background: var(--so-panel);
   font: inherit;
 }
 .task-records {
@@ -1427,7 +1427,7 @@ onActivated(() => {
   align-items: center;
   gap: 20px;
   padding: 18px 0;
-  border-top: 1px solid var(--so-border, #dce3eb);
+  border-top: 1px solid var(--so-border);
   min-width: 0;
 }
 .task-record-identity {
@@ -1439,10 +1439,10 @@ onActivated(() => {
 }
 .task-state {
   padding: 3px 8px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   border-radius: 4px;
-  background: var(--so-panel-soft, #f5f7fb);
+  background: var(--so-panel-soft);
 }
 .task-record-results {
   display: grid;
@@ -1461,9 +1461,9 @@ onActivated(() => {
   padding: 8px 12px;
   font: inherit;
   font-size: 13px;
-  color: var(--so-primary, #155eab);
-  background: var(--so-panel, #fff);
-  border: 1px solid var(--so-border-strong, #cbd5e1);
+  color: var(--so-primary);
+  background: var(--so-panel);
+  border: 1px solid var(--so-border-strong, var(--so-border));
   border-radius: 6px;
   cursor: pointer;
 }
@@ -1560,7 +1560,7 @@ onActivated(() => {
     width: 100%;
     min-height: 44px;
     padding: 16px;
-    border: 1px solid var(--so-border, #dce3eb);
+    border: 1px solid var(--so-border);
     border-radius: 12px;
     text-align: left;
     color: var(--so-text);

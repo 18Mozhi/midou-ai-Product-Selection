@@ -1,6 +1,7 @@
 import {
   readPreSelectionRebuild,
   preSelectionRebuildSourceFiles,
+  preSelectionRebuildPageSpecIds,
 } from "../fixtures/pre-selection-rebuild-snapshot.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -41,7 +42,11 @@ test("P41 archived action map covers the current wizard route without promoting 
       files.add(reference.file);
     }
 
-  const contracts = runContractAudit(readPreSelectionRebuild, preSelectionRebuildSourceFiles());
+  const contracts = runContractAudit(
+    readPreSelectionRebuild,
+    preSelectionRebuildSourceFiles(),
+    preSelectionRebuildPageSpecIds(),
+  );
   const summary = validateActionReview(review, {
     candidates,
     sourceHashes,
