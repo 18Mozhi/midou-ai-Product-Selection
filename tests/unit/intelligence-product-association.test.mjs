@@ -213,7 +213,9 @@ test("missing original source text stops legacy result projection before candida
     let reads = 0;
     const worker = new MySqlTrendProjectionWorker(
       {
-        query: async () => {
+        query: async (sql) => {
+          const legacy = legacyProjectionReads(sql);
+          if (legacy) return legacy;
           reads++;
           return [[{ id: sourceId, payload_json: payload }]];
         },
@@ -248,18 +250,22 @@ test("an unsupported legacy query cannot select a matching candidate without ori
   };
   const worker = new MySqlTrendProjectionWorker(
     {
-      query: async () => [
-        reads++ === 0
-          ? [{ id: sourceId, payload_json: source }]
-          : [
-              {
-                id: "actual-cover",
-                provider_id: "amazon",
-                raw_evidence_id: "raw-cover",
-                payload_json: { title: "Waterproof car cover", asin: "B000000001" },
-              },
-            ],
-      ],
+      query: async (sql) => {
+        const legacy = legacyProjectionReads(sql);
+        if (legacy) return legacy;
+        return [
+          reads++ === 0
+            ? [{ id: sourceId, payload_json: source }]
+            : [
+                {
+                  id: "actual-cover",
+                  provider_id: "amazon",
+                  raw_evidence_id: "raw-cover",
+                  payload_json: { title: "Waterproof car cover", asin: "B000000001" },
+                },
+              ],
+        ];
+      },
     },
     "worker",
     120,
@@ -310,6 +316,22 @@ test("model failures preserve retry classification and cap response bytes", asyn
   );
 });
 
+// Legacy-workspace projection fixtures explicitly model the schema and enabled all-source policy.
+function legacyProjectionReads(sql) {
+  if (
+    /^SHOW COLUMNS FROM (normalized_records|trend_topics|trend_monitoring_rules|opportunities|competitors|collection_tasks|sourcing_searches|sourcing_events|sourcing_outbox|trend_events|trend_outbox|opportunity_events|opportunity_outbox|score_rules|cost_rules) /.test(
+      sql,
+    )
+  )
+    return [[{ Field: "organization_id" }, { Field: "workspace_id" }]];
+  if (sql.startsWith("SELECT cut.primary_account_id")) return [[]];
+  if (sql.startsWith("SELECT ") && sql.includes("FROM trend_monitoring_rules")) return [[]];
+  if (sql.startsWith("SELECT control_schedule.id"))
+    return [[{ id: "legacy-enabled", intake_scope: "all" }]];
+  if (sql.startsWith("SHOW COLUMNS")) throw new Error("fixture_unmodeled_schema:" + sql);
+  return null;
+}
+
 const now = new Date("2026-10-17T01:00:00Z");
 const sourceId = "00000000-0000-4000-8000-000000000001";
 const baseJob = {
@@ -343,6 +365,8 @@ test("news hypotheses schedule scoped Amazon tasks atomically; unrelated news sc
       rollback: async () => calls.push(["rollback"]),
       release() {},
       query: async (sql, params) => {
+        const legacy = legacyProjectionReads(sql);
+        if (legacy) return legacy;
         calls.push([sql, params]);
         if (sql.startsWith("SELECT id FROM trend_projection_jobs")) return [[{ id: "job" }]];
         if (
@@ -369,12 +393,15 @@ test("news hypotheses schedule scoped Amazon tasks atomically; unrelated news sc
     const tasks = calls.filter(([sql]) => sql.startsWith("INSERT INTO collection_subqueries"));
     assert.equal(tasks.length, related ? 1 : 0);
     if (related) {
-      assert.deepEqual(JSON.parse(tasks[0][1][6]), {
+      assert.deepEqual(JSON.parse(tasks[0][1][3]), {
         query: "portable fan",
         projection_type: "intelligence_product_discovery",
         intelligence_source_record_id: sourceId,
       });
-      assert.deepEqual(tasks[0][1].slice(2, 5), ["org", "ws", "amazon"]);
+      assert.equal(tasks[0][1][1], "amazon");
+      assert.match(tasks[0][0], /SELECT \?,t.id,t.organization_id,t.workspace_id,/);
+      const parent = calls.find(([sql]) => sql.startsWith("INSERT INTO collection_tasks"));
+      assert.equal(tasks[0][1].at(-1), parent[1][0]);
     }
     assert.ok(calls.some(([sql]) => sql.startsWith("INSERT INTO trend_events")));
     assert.equal(calls.at(-1)[0], "commit");
@@ -419,6 +446,8 @@ test("search results choose exactly one actual product before projection and ret
   const worker = new MySqlTrendProjectionWorker(
     {
       query: async (sql, params) => {
+        const legacy = legacyProjectionReads(sql);
+        if (legacy) return legacy;
         calls.push([sql, params]);
         return sql.startsWith("SELECT n.id,n.payload_json FROM normalized_records")
           ? [[{ id: sourceId, payload_json: { title: input.title, summary: input.summary } }]]
@@ -458,13 +487,18 @@ test("search results choose exactly one actual product before projection and ret
   assert.match(sourceSql, /JSON_CONTAINS/);
   assert.match(sourceSql, /BINARY n.id/);
   const candidatesSql = calls.find(([sql]) => sql.startsWith("SELECT n.id,n.provider_id"))[0];
+  assert.match(candidatesSql, /link_task.id=l.collection_task_id/);
+  assert.match(
+    candidatesSql,
+    /n.organization_id=link_task.organization_id AND n.workspace_id=link_task.workspace_id/,
+  );
   assert.match(candidatesSql, /n.status IN \('active','superseded'\)/);
   assert.match(
     candidatesSql,
-    /l.collection_task_id=\? AND l.organization_id=\? AND l.workspace_id=\?/,
+    /l.collection_task_id=\? AND link_task.organization_id=\? AND link_task.workspace_id=\?/,
   );
   assert.match(calls[0][0], /e.organization_id=n.organization_id/);
-  assert.match(calls[1][0], /l.organization_id=\? AND l.workspace_id=\?/);
+  assert.match(calls[1][0], /link_task.organization_id=\? AND link_task.workspace_id=\?/);
 });
 
 test("selected Amazon primary links original news and schedules the existing detail, competitor and sourcing chain", async () => {
@@ -476,6 +510,8 @@ test("selected Amazon primary links original news and schedules the existing det
     rollback: async () => {},
     release() {},
     query: async (sql, params) => {
+      const legacy = legacyProjectionReads(sql);
+      if (legacy) return legacy;
       calls.push([sql, params]);
       const primaryResult = primaryQuery(sql, params);
       if (primaryResult) return primaryResult;
@@ -514,25 +550,32 @@ test("selected Amazon primary links original news and schedules the existing det
   });
   const targets = calls
     .filter(([sql]) => sql.startsWith("INSERT INTO collection_subqueries"))
-    .map(([, params]) => JSON.parse(params[6]));
+    .map(([, params]) => JSON.parse(params[3]));
   assert.deepEqual(
     targets.map((target) => target.projection_type),
-    ["sourcing_search", "opportunity_competitors", "competitor_snapshot"],
+    ["opportunity_competitors", "competitor_snapshot", "sourcing_search"],
   );
-  assert.equal(targets[1].main_asin, "B000000001");
+  assert.equal(
+    targets.find((target) => target.projection_type === "opportunity_competitors").main_asin,
+    "B000000001",
+  );
   const supplierQuery = calls.find(
     ([sql, params]) =>
       sql.startsWith("INSERT INTO collection_subqueries") &&
-      JSON.parse(params[6]).projection_type === "sourcing_search",
+      JSON.parse(params[3]).projection_type === "sourcing_search",
   );
   assert.equal(
-    Boolean(supplierQuery[1][7]),
-    true,
+    supplierQuery[1][4],
+    1,
     "automatic product sourcing is required and must wait for a paused source",
   );
-  const newsLink = calls.find(([sql]) =>
-    sql.includes("FROM trend_signals s WHERE s.normalized_record_id=?"),
+  const newsLink = calls.find(
+    ([sql]) =>
+      sql.startsWith("INSERT IGNORE INTO opportunity_evidence_links") &&
+      sql.includes("s.normalized_record_id=?"),
   );
+  assert.match(newsLink[0], /JOIN trend_topics st ON st.id=s.topic_id/);
+  assert.match(newsLink[0], /st.organization_id=\? AND st.workspace_id=\?/);
   assert.deepEqual(newsLink[1].slice(2), [sourceId, "org", "ws"]);
   assert.ok(
     calls.some(
@@ -554,7 +597,7 @@ test("forged intelligence lineage and no relevant matches cannot project product
   };
   const job = { ...baseJob, intelligenceSourceRecordId: sourceId, intelligenceQuery: "fan" };
   const invalid = new MySqlTrendProjectionWorker(
-    { query: async () => [[]] },
+    { query: async (sql) => legacyProjectionReads(sql) ?? [[]] },
     "worker",
     120,
     () => now,
@@ -564,7 +607,10 @@ test("forged intelligence lineage and no relevant matches cannot project product
   assert.equal(selected, false);
   let index = 0;
   const empty = new MySqlTrendProjectionWorker(
-    { query: async () => [index++ ? [] : [{ id: sourceId, payload_json: input }]] },
+    {
+      query: async (sql) =>
+        legacyProjectionReads(sql) ?? [index++ ? [] : [{ id: sourceId, payload_json: input }]],
+    },
     "worker",
     120,
     () => now,
@@ -577,33 +623,37 @@ test("observed numeric advertising flags are excluded before selecting the prima
   let reads = 0;
   const worker = new MySqlTrendProjectionWorker(
     {
-      query: async () => [
-        reads++ === 0
-          ? [{ id: sourceId, payload_json: JSON.stringify(input) }]
-          : [
-              {
-                id: "ad",
-                provider_id: "amazon",
-                raw_evidence_id: "raw-ad",
-                payload_json: {
-                  asin: "B000000001",
-                  canonical_url: "https://www.amazon.com/dp/B000000001",
-                  title: "Portable Fan Ad",
-                  sponsored: 1,
+      query: async (sql) => {
+        const legacy = legacyProjectionReads(sql);
+        if (legacy) return legacy;
+        return [
+          reads++ === 0
+            ? [{ id: sourceId, payload_json: JSON.stringify(input) }]
+            : [
+                {
+                  id: "ad",
+                  provider_id: "amazon",
+                  raw_evidence_id: "raw-ad",
+                  payload_json: {
+                    asin: "B000000001",
+                    canonical_url: "https://www.amazon.com/dp/B000000001",
+                    title: "Portable Fan Ad",
+                    sponsored: 1,
+                  },
                 },
-              },
-              {
-                id: "organic",
-                provider_id: "amazon",
-                raw_evidence_id: "raw-organic",
-                payload_json: {
-                  asin: "B000000002",
-                  canonical_url: "https://www.amazon.com/dp/B000000002",
-                  title: "Portable Fan",
+                {
+                  id: "organic",
+                  provider_id: "amazon",
+                  raw_evidence_id: "raw-organic",
+                  payload_json: {
+                    asin: "B000000002",
+                    canonical_url: "https://www.amazon.com/dp/B000000002",
+                    title: "Portable Fan",
+                  },
                 },
-              },
-            ],
-      ],
+              ],
+        ];
+      },
     },
     "worker",
     120,
@@ -673,6 +723,8 @@ function automaticChannelProjection(enabled = true) {
     rollback: async () => {},
     release() {},
     query: async (sql, params) => {
+      const legacy = legacyProjectionReads(sql);
+      if (legacy) return legacy;
       calls.push([sql, params]);
       const primaryResult = primaryQuery(sql, params);
       if (primaryResult) return primaryResult;
@@ -720,22 +772,28 @@ test("an actual Amazon product from an automatic product channel enters analysis
     false,
   );
   const event = f.calls.find(
-    ([sql]) =>
+    ([sql, params]) =>
       sql.startsWith("INSERT INTO opportunity_events") &&
-      sql.includes("'opportunity.candidate.discovered'"),
+      params[3] === "opportunity.candidate.discovered",
   );
   const payload = JSON.parse(event[1].at(-2));
   assert.deepEqual(payload.matched_rule_ids, []);
   assert.equal(payload.recommendation_status, "insufficient_data");
   const targets = f.calls
     .filter(([sql]) => sql.startsWith("INSERT INTO collection_subqueries"))
-    .map(([, params]) => JSON.parse(params[6]));
+    .map(([, params]) => JSON.parse(params[3]));
   assert.deepEqual(
     targets.map((t) => t.projection_type),
-    ["sourcing_search", "opportunity_competitors", "competitor_snapshot"],
+    ["opportunity_competitors", "competitor_snapshot", "sourcing_search"],
   );
-  assert.equal(targets[1].main_asin, channelProduct.asin);
-  assert.equal(targets[1].opportunity_id, insert[1][0]);
+  assert.equal(
+    targets.find((target) => target.projection_type === "opportunity_competitors").main_asin,
+    channelProduct.asin,
+  );
+  assert.equal(
+    targets.find((target) => target.projection_type === "opportunity_competitors").opportunity_id,
+    insert[1][0],
+  );
   assert.equal(
     f.calls.some(([sql]) => sql.startsWith("INSERT INTO automatic_selection_evaluations")),
     true,

@@ -4,11 +4,12 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { chromium } from "@playwright/test";
+import { builtWebFixtureDirectory, startBuiltWebFixture } from "../helpers/built-web-fixture.mjs";
 import { securityReviewFixtures } from "../../scripts/lib/security-review-fixtures.mjs";
 import { openReviewFixtures } from "../../scripts/lib/open-review-fixtures.mjs";
 import { statusReviewFixtures } from "../../scripts/lib/status-review-fixtures.mjs";
 import { logReviewFixtures } from "../../scripts/lib/log-review-fixtures.mjs";
-const dist = resolve(process.env.ADMIN_UI_DIST || "apps/web/dist-ai-native");
+const dist = await builtWebFixtureDirectory(process.env.ADMIN_UI_DIST);
 const preview = process.env.ADMIN_UI_PREVIEW;
 const catalog = JSON.parse(await readFile("config/route-catalog.json", "utf8"));
 const entries = catalog.routes.filter((r) => r.shell === "platform_admin");
@@ -119,13 +120,7 @@ async function openBrowser(t) {
       res.end();
     }
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise((r) => server.close(r));
-  });
-  return { browser, base: `http://127.0.0.1:${server.address().port}` };
+  return startBuiltWebFixture(t, server, () => chromium.launch({ headless: true }));
 }
 async function geometry(page, label) {
   const measured = await page.evaluate(() => ({

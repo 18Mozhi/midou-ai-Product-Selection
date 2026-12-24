@@ -38,13 +38,18 @@ test("preflight makes the compiled production target guard a read-only check", a
   const db = testDb();
   const production = bundle.map((item) => ({
     ...item,
-    statements: item.statements?.map((sql) => sql.replace(
-      "SELECT 1 WHERE DATABASE() NOT REGEXP '^product_scout_[a-z0-9_]+rehearsal$'",
-      "SELECT 1 WHERE BINARY DATABASE() <> BINARY 'product_scout'",
-    )),
+    statements: item.statements?.map((sql) =>
+      sql.replace(
+        "SELECT 1 WHERE DATABASE() NOT REGEXP '^product_scout_[a-z0-9_]+rehearsal$'",
+        "SELECT 1 WHERE BINARY DATABASE() <> BINARY 'product_scout'",
+      ),
+    ),
   }));
   await preflightAccountRehearsalForward(db, production);
-  assert.match(db.reads[1], /^SELECT 1 FROM DUAL WHERE BINARY DATABASE\(\) <> BINARY 'product_scout'/);
+  assert.match(
+    db.reads[1],
+    /^SELECT 1 FROM DUAL WHERE BINARY DATABASE\(\) <> BINARY 'product_scout'/,
+  );
 });
 
 test("forward reads every receipt before mutation, including drift or gaps later in the bundle", async () => {
@@ -56,6 +61,31 @@ test("forward reads every receipt before mutation, including drift or gaps later
     await assert.rejects(preflightAccountRehearsalForward(db, bundle), error);
     assert.equal(db.reads.length, 1);
   }
+});
+
+test("LF and CRLF guard text yield the same read-only checks without weakening drift rejection", async () => {
+  const reads = [];
+  for (const ending of ["\n", "\r\n"]) {
+    const input = bundle.map((item) => ({
+      ...item,
+      statements: item.statements?.map((sql) => sql.replace(/\r?\n/g, ending)),
+    }));
+    const db = testDb();
+    await preflightAccountRehearsalForward(db, input);
+    assert.ok(db.reads.every((sql) => sql.startsWith("SELECT ")));
+    reads.push(db.reads);
+    const changed = input.map((item) => ({
+      ...item,
+      statements: item.statements?.map((sql) =>
+        sql.replace("HAVING COUNT(*)>1", "HAVING COUNT(*)>2"),
+      ),
+    }));
+    await assert.rejects(
+      preflightAccountRehearsalForward(testDb(), changed),
+      /competitor_forward_guard_changed/,
+    );
+  }
+  assert.deepEqual(reads[0], reads[1]);
 });
 
 test("forward preflights original 0194 checks in read-only form, and skips them once 0194 is applied", async () => {

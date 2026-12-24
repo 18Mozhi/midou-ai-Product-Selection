@@ -878,15 +878,18 @@ export async function preflightAccountRehearsalForward(db, bundle) {
   const name = "0194_competitor_account_scope.up.sql";
   if (receipts.has(name)) return;
   const guard = "scoutops_competitor_scope_guard";
-  const [create, seed, target, owner, keys, drop, ddl] =
-    bundle.find((item) => item.name === name)?.statements ?? [];
+  const [create, seed, target, owner, keys, drop, ddl] = (
+    bundle.find((item) => item.name === name)?.statements ?? []
+  ).map((statement) => statement.replace(/\r\n/g, "\n"));
   const prefix = `INSERT INTO ${guard}\n`;
   if (
     create !== `CREATE TEMPORARY TABLE ${guard} (id INT PRIMARY KEY) ENGINE=InnoDB` ||
     seed !== `INSERT INTO ${guard} VALUES (1)` ||
     drop !== `DROP TEMPORARY TABLE ${guard}` ||
-    !(target?.startsWith(`${prefix}SELECT 1 WHERE DATABASE()`) ||
-      target?.startsWith(`${prefix}SELECT 1 WHERE BINARY DATABASE() <> BINARY 'product_scout'`)) ||
+    !(
+      target?.startsWith(`${prefix}SELECT 1 WHERE DATABASE()`) ||
+      target?.startsWith(`${prefix}SELECT 1 WHERE BINARY DATABASE() <> BINARY 'product_scout'`)
+    ) ||
     !target.includes("0075_competitor_opportunity_identity.up.sql") ||
     !owner?.startsWith(`${prefix}SELECT 1 FROM competitors c\nJOIN account_ownership_cutover`) ||
     !owner.includes("snap.id=c.latest_snapshot_id") ||

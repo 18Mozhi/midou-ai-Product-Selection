@@ -58,8 +58,21 @@ export function registerCollectionIntakeRoutes(
           b.reason.length > 500 ||
           (b.intake_scope !== undefined &&
             (!b.enabled || !["all", "amazon_product"].includes(String(b.intake_scope)))) ||
+          (b.resume_account_scope !== undefined &&
+            (!b.enabled ||
+              !["original", "primary_account"].includes(String(b.resume_account_scope)))) ||
+          (b.resume_account_id !== undefined &&
+            (!b.enabled || b.resume_account_scope !== "primary_account")) ||
           Object.keys(b).some(
-            (k) => !["enabled", "reason", "resume_operation_id", "intake_scope"].includes(k),
+            (k) =>
+              ![
+                "enabled",
+                "reason",
+                "resume_operation_id",
+                "intake_scope",
+                "resume_account_scope",
+                "resume_account_id",
+              ].includes(k),
           )
         )
           throw new ApiError(
@@ -77,10 +90,19 @@ export function registerCollectionIntakeRoutes(
           properties: {
             enabled: { type: "boolean" },
             intake_scope: { type: "string", enum: ["all", "amazon_product"] },
+            resume_account_scope: { type: "string", enum: ["original", "primary_account"] },
+            resume_account_id: { type: "string", format: "uuid" },
             reason: { type: "string", minLength: 2, maxLength: 500, pattern: "\\S.*\\S" },
             resume_operation_id: { type: "string", format: "uuid" },
           },
           allOf: [
+            {
+              if: {
+                required: ["resume_account_scope"],
+                properties: { resume_account_scope: { const: "primary_account" } },
+              },
+              then: { required: ["resume_account_id"] },
+            },
             {
               if: { properties: { enabled: { const: true } } },
               then: { required: ["resume_operation_id", "intake_scope"] },

@@ -55,6 +55,14 @@ const latestResume = async (c: PoolConnection) => {
   return r;
 };
 
+function primaryResume(resume: ResumeReceipt, accountId: string): ResumeReceipt {
+  return {
+    operation_id: resume.operation_id,
+    previous_schedules: resume.previous_schedules.filter((row) => row.account_id === accountId),
+    previous_rules: resume.previous_rules.filter((row) => row.account_id === accountId),
+  };
+}
+
 export class CollectionIntakeService {
   constructor(private readonly pool: Pick<Pool, "getConnection">) {}
 
@@ -69,6 +77,13 @@ export class CollectionIntakeService {
           "(SELECT GROUP_CONCAT(DISTINCT intake_scope ORDER BY intake_scope) FROM automatic_source_schedules WHERE is_enabled=1) intake_scopes",
       );
       const resume = await latestResume(c);
+      const [primary] = resume
+        ? await c.query<RowDataPacket[]>(
+            "SELECT cut.primary_account_id FROM account_ownership_cutover cut JOIN users u ON u.id=cut.primary_account_id AND u.status='active' WHERE cut.slot='current' AND cut.contract_version=25",
+          )
+        : [[]];
+      const selected =
+        resume && primary[0] ? primaryResume(resume, String(primary[0].primary_account_id)) : null;
       return {
         automatic_enabled: Number(state!.enabled_schedules) > 0,
         intake_scope:
@@ -83,6 +98,16 @@ export class CollectionIntakeService {
         resume_operation_id: resume?.operation_id ?? null,
         restorable_schedules: resume?.previous_schedules.length ?? 0,
         restorable_rules: resume?.previous_rules.length ?? 0,
+        primary_account_restore: {
+          account_id: primary[0]?.primary_account_id ?? null,
+          available: Boolean(selected?.previous_schedules.length),
+          schedules: selected?.previous_schedules.length ?? 0,
+          rules: selected?.previous_rules.length ?? 0,
+          skipped_schedules:
+            (resume?.previous_schedules.length ?? 0) - (selected?.previous_schedules.length ?? 0),
+          skipped_rules:
+            (resume?.previous_rules.length ?? 0) - (selected?.previous_rules.length ?? 0),
+        },
       };
     } finally {
       await c.rollback();
@@ -96,14 +121,22 @@ export class CollectionIntakeService {
       reason: string;
       resume_operation_id?: string;
       intake_scope?: "all" | "amazon_product";
+      resume_account_scope?: "original" | "primary_account";
+      resume_account_id?: string;
     },
     context: { actorId: string; requestId: string; traceId: string; idempotencyKey: string },
   ) {
     const scope = body.intake_scope ?? "all";
+    const resumeScope = body.resume_account_scope ?? "original";
     if (
       (body.enabled && body.intake_scope === undefined) ||
       !["all", "amazon_product"].includes(scope) ||
-      (!body.enabled && body.intake_scope !== undefined)
+      (!body.enabled && body.intake_scope !== undefined) ||
+      !["original", "primary_account"].includes(resumeScope) ||
+      (!body.enabled && body.resume_account_scope !== undefined) ||
+      (resumeScope === "primary_account" &&
+        (!body.enabled || !uuid.test(body.resume_account_id ?? ""))) ||
+      (resumeScope !== "primary_account" && body.resume_account_id !== undefined)
     )
       throw new ApiError(
         400,
@@ -127,6 +160,14 @@ export class CollectionIntakeService {
             "SELECT primary_account_id FROM account_ownership_cutover WHERE slot='current' AND contract_version=25 FOR UPDATE",
           );
           if (!owners[0]) throw conflict("collection_intake_account_mode_required");
+          if (
+            resumeScope === "primary_account" &&
+            owners[0].primary_account_id !== body.resume_account_id
+          )
+            throw conflict(
+              "collection_intake_primary_account_changed",
+              "当前保留账号已变化，本次未开启。重新读取并核对账号恢复范围后再确认。",
+            );
           const [previous] = await c.query<RowDataPacket[]>(
             "SELECT actor_id,action,metadata FROM platform_audit_events WHERE id=?",
             [operationId],
@@ -138,15 +179,27 @@ export class CollectionIntakeService {
               previous[0].action !== "platform.collection.automatic_enabled" ||
               prior.reason !== input.reason ||
               prior.source_operation_id !== body.resume_operation_id ||
-              (prior.intake_scope ?? "all") !== scope
+              (prior.intake_scope ?? "all") !== scope ||
+              (prior.resume_account_scope ?? "original") !== resumeScope ||
+              (resumeScope === "primary_account" &&
+                prior.resumed_account_id !== owners[0].primary_account_id)
             )
               throw conflict("collection_intake_idempotency_conflict");
             await c.commit();
             return { ...prior, replayed: true };
           }
-          const resume = await latestResume(c);
-          if (!resume || resume.operation_id !== body.resume_operation_id)
+          const originalResume = await latestResume(c);
+          if (!originalResume || originalResume.operation_id !== body.resume_operation_id)
             throw conflict("collection_intake_resume_receipt_changed");
+          const resume =
+            resumeScope === "primary_account"
+              ? primaryResume(originalResume, String(owners[0].primary_account_id))
+              : originalResume;
+          if (!resume.previous_schedules.length)
+            throw conflict(
+              "collection_intake_primary_schedule_missing",
+              "原恢复清单没有当前保留账号的调度，本次未开启；不会新建、转移或恢复其他账号的配置。",
+            );
           const [actors] = await c.query<RowDataPacket[]>(
             "SELECT id FROM users WHERE id=? AND status='active'",
             [input.actorId],
@@ -197,7 +250,11 @@ export class CollectionIntakeService {
               "SELECT s.id FROM automatic_source_schedules s JOIN users u ON u.id=s.account_id AND u.status='active' WHERE s.id=? AND s.account_id=? AND s.is_enabled=0 FOR UPDATE",
               [s.id, s.account_id],
             );
-            if (!rows[0]) throw conflict("collection_intake_schedule_changed");
+            if (!rows[0])
+              throw conflict(
+                "collection_intake_schedule_changed",
+                "原恢复清单中的调度已变化或所属账号已停用，本次未开启。请核对恢复范围；刷新或反复提交不会恢复停用账号。",
+              );
           }
           for (const r of resume.previous_rules) {
             const [rows] = await c.query<RowDataPacket[]>(
@@ -208,7 +265,11 @@ export class CollectionIntakeService {
                 " FOR UPDATE",
               [r.id, r.account_id, r.paused_version],
             );
-            if (!rows[0]) throw conflict("collection_intake_rule_changed");
+            if (!rows[0])
+              throw conflict(
+                "collection_intake_rule_changed",
+                "原规则的账号、暂停版本或关键词条件已变化，本次未开启。请核对原规则；不会覆盖编辑结果或重新启用停用账号。",
+              );
             if (scope === "amazon_product") {
               const market = String(rows[0].market).toUpperCase();
               if (
@@ -243,6 +304,11 @@ export class CollectionIntakeService {
             operation_id: operationId,
             automatic_enabled: true,
             intake_scope: scope,
+            resume_account_scope: resumeScope,
+            resumed_account_id:
+              resumeScope === "primary_account" ? owners[0].primary_account_id : null,
+            skipped_schedules: originalResume.previous_schedules.length - schedules.length,
+            skipped_rules: originalResume.previous_rules.length - resume.previous_rules.length,
             enabled_schedules: schedules.length,
             resumed_rules: resume.previous_rules.length,
             source_operation_id: resume.operation_id,

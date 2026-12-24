@@ -13,6 +13,14 @@ interface State {
   resume_operation_id: string | null;
   restorable_schedules: number;
   restorable_rules: number;
+  primary_account_restore?: {
+    account_id: string | null;
+    available: boolean;
+    schedules: number;
+    rules: number;
+    skipped_schedules: number;
+    skipped_rules: number;
+  };
 }
 const state = ref<State | null>(null),
   loading = ref(false),
@@ -28,6 +36,8 @@ const pending = ref<{
   reason: string;
   resume_operation_id?: string;
   intake_scope?: "all" | "amazon_product";
+  resume_account_scope?: "primary_account";
+  resume_account_id?: string;
 } | null>(null);
 let key = "";
 let controller: AbortController | undefined;
@@ -51,7 +61,22 @@ async function load() {
         r.data.restorable_schedules,
         r.data.restorable_rules,
       ].every((n) => Number.isSafeInteger(n) && n >= 0) ||
-      !(r.data.resume_operation_id === null || typeof r.data.resume_operation_id === "string")
+      !(r.data.resume_operation_id === null || typeof r.data.resume_operation_id === "string") ||
+      (r.data.primary_account_restore !== undefined &&
+        (!r.data.primary_account_restore ||
+          typeof r.data.primary_account_restore.available !== "boolean" ||
+          !(
+            r.data.primary_account_restore.account_id === null ||
+            typeof r.data.primary_account_restore.account_id === "string"
+          ) ||
+          (r.data.primary_account_restore.available &&
+            !r.data.primary_account_restore.account_id) ||
+          ![
+            r.data.primary_account_restore.schedules,
+            r.data.primary_account_restore.rules,
+            r.data.primary_account_restore.skipped_schedules,
+            r.data.primary_account_restore.skipped_rules,
+          ].every((n) => Number.isSafeInteger(n) && n >= 0)))
     )
       throw new Error("collection_intake_state_invalid");
     state.value = r.data;
@@ -69,6 +94,11 @@ async function load() {
 }
 function confirmChange() {
   if (!state.value || !readable.value || busy.value) return;
+  if (!state.value.automatic_enabled && !state.value.primary_account_restore?.available) {
+    notice.value =
+      "当前保留账号没有可恢复的原调度，或服务端尚未提供账号恢复范围。请核对配置，不会回退为恢复全部账号。";
+    return;
+  }
   if (!pending.value) {
     key = crypto.randomUUID();
     reason.value = state.value.automatic_enabled ? "管理员关闭自动采集" : "管理员开启自动采集";
@@ -93,6 +123,8 @@ async function save() {
         ? {
             resume_operation_id: state.value.resume_operation_id!,
             intake_scope: selectedScope.value,
+            resume_account_scope: "primary_account",
+            resume_account_id: state.value.primary_account_restore!.account_id!,
           }
         : {}),
     };
@@ -111,6 +143,7 @@ async function save() {
         ? "仅 Amazon 自动采集已开启；1688 及历史恢复链未开启。"
         : "所有来源自动采集已开启。未恢复受阻来源，也未重放历史任务。"
       : "自动采集已关闭，排队和等待开始的任务已取消。历史记录仍保留。";
+    if (pending.value.enabled) notice.value += " 仅恢复当前保留账号，其他账号保持关闭。";
     pending.value = null;
     open.value = false;
     busy.value = false;
@@ -177,7 +210,9 @@ onBeforeUnmount(() => {
           !readable ||
           loading ||
           busy ||
-          (!pending && !state.automatic_enabled && !state.resume_operation_id)
+          (!pending &&
+            !state.automatic_enabled &&
+            (!state.resume_operation_id || !state.primary_account_restore?.available))
         "
         @click="confirmChange"
       >
@@ -187,6 +222,12 @@ onBeforeUnmount(() => {
     <p v-if="state && !state.automatic_enabled && !state.resume_operation_id" class="intake-help">
       没有可恢复的原调度，请先联系管理员核对采集配置。
     </p>
+    <p
+      v-else-if="state && !state.automatic_enabled && !state.primary_account_restore?.available"
+      class="intake-help"
+    >
+      尚无当前保留账号的可恢复调度，或服务端尚未提供账号恢复范围；不会恢复其他账号。
+    </p>
     <p v-if="notice && !open" role="status">
       {{ notice }}<span v-if="requestId"> 回执：{{ requestId }}</span>
     </p>
@@ -195,7 +236,7 @@ onBeforeUnmount(() => {
       :title="(pending?.enabled ?? !state?.automatic_enabled) ? '开启自动采集？' : '关闭自动采集？'"
       :description="
         (pending?.enabled ?? !state?.automatic_enabled)
-          ? `${(pending?.intake_scope ?? selectedScope) === 'amazon_product' ? '仅允许 Amazon 新建任务；1688 和历史自动恢复链保持关闭。' : '恢复所有原有来源的自动链（包含符合条件的 1688）。'} 恢复原调度 ${state?.restorable_schedules ?? 0} 项及规则 ${state?.restorable_rules ?? 0} 项；仅 Amazon 模式使用原有关键词规则。`
+          ? `${(pending?.intake_scope ?? selectedScope) === 'amazon_product' ? '仅允许 Amazon 新建任务；1688 和历史自动恢复链保持关闭。' : '恢复所有原有来源的自动链（包含符合条件的 1688）。'} 仅恢复当前保留账号：调度 ${state?.primary_account_restore?.schedules ?? 0} 项、规则 ${state?.primary_account_restore?.rules ?? 0} 项；跳过其他账号调度 ${state?.primary_account_restore?.skipped_schedules ?? 0} 项、规则 ${state?.primary_account_restore?.skipped_rules ?? 0} 项。不重新启用账号或转移归属；仅 Amazon 模式使用原有关键词规则。`
           : '停止自动创建，并取消当前排队和等待开始的任务；正在执行的任务需先自然结束。'
       "
       impact="不删除任务历史、商品结果、证据或审计。不修改来源熔断、Cookie 和并发。"

@@ -1,4 +1,38 @@
 {
+  "platformUsabilityRepair20261224": {
+    "sourceFiles": [
+      "apps/api/src/collection-intake-service.ts",
+      "apps/api/src/collection-intake-routes.ts",
+      "apps/web/src/components/CollectionIntakeControl.vue",
+      "apps/web/src/automatic-selection-readiness.ts",
+      "scripts/apply-deployment-migrations.mjs",
+      "apps/web/src/App.vue",
+      "apps/web/src/components/AccountShell.vue",
+      "apps/web/src/components/NavigationShell.vue"
+    ],
+    "testFiles": [
+      "tests/unit/collection-intake-toggle.test.mjs",
+      "tests/integration/collection-intake-toggle-ui.test.mjs",
+      "tests/unit/automatic-selection-readiness.test.mjs",
+      "tests/unit/account-migration-forward-preflight.test.mjs",
+      "tests/unit/built-web-fixture.test.mjs",
+      "tests/unit/admin-ai-native-navigation.test.mjs",
+      "tests/unit/admin-ai-settings-layout.test.mjs",
+      "tests/unit/admin-ai-draft-model-flow.test.mjs",
+      "tests/unit/platform-admin-clean-browser.test.mjs",
+      "tests/unit/automatic-sourcing-recovery.test.mjs",
+      "tests/unit/opportunity-blocking-filter.test.mjs",
+      "tests/unit/intelligence-product-association.test.mjs",
+      "tests/unit/ui-phase2-account-app-lifecycle.test.mjs"
+    ],
+    "docs": [
+      "docs/platform-usability-status.md",
+      "docs/collection-automatic-intake-control.md",
+      "docs/openapi.yaml",
+      "docs/runbooks/m07-01-release-matrix.md"
+    ],
+    "contract": "Local repairs only. Explicit primary_account restore pins the GET account ID against the locked current primary, filters only original receipt members and preserves original ID/version/ownership/audit; original default remains strict. Idempotency includes account mode and target; drift fails closed. UI confirmation shows restored/skipped counts, no silent legacy fallback. Source status, lease, backlog, keyword, concurrent capacity and source isolation gates remain. Cost setup readiness uses independent explicit-market policies and never asserts single-product profit. CRLF guard validation remains read-only and rejects changed guards. Browser regressions use the current standard build and always close test processes. No production write/restart/migration/replay/1688/AI-node action. Full functional acceptance is not declared."
+  },
   "amazonOnlyAutomaticIntakeLocal20261209": {
     "sourceFiles": [
       "apps/api/src/collection-intake-service.ts",
@@ -20,10 +54,7 @@
       "tests/unit/collection-intake-toggle.test.mjs",
       "tests/integration/collection-intake-toggle-ui.test.mjs"
     ],
-    "docs": [
-      "docs/collection-automatic-intake-control.md",
-      "docs/openapi.yaml"
-    ],
+    "docs": ["docs/collection-automatic-intake-control.md", "docs/openapi.yaml"],
     "contract": "LOCAL ONLY. Explicit all/amazon_product enable intent; UI defaults Amazon; current locked source policy intersects same-account historical cursors. Original rule keywords and exact paused versions; source status/terms/circuit/ownership/capacity/lease gates unchanged. No pending wave before Amazon enable. Source-ID final guards, no1688 task/sourcing graph/fake empty result, no history/deadletter recovery scans in Amazon-only mode. Existing pending-wave backpressure retained. MySQL57 column migration0198 is a separate future production gate;missing schema fails closed. No production operation,restart,concurrency/Cookie/source-state change in this task. No rollback to unscoped old Worker while restricted intake is enabled.",
     "release": {
       "cli": "--amazon-intake-only",
@@ -54,10 +85,7 @@
       "tests/integration/amazon-administrator-cookie.test.mjs",
       "tests/unit/amazon-delivery-context.test.mjs"
     ],
-    "docs": [
-      "docs/amazon-administrator-cookie.md",
-      "docs/openapi.yaml"
-    ],
+    "docs": ["docs/amazon-administrator-cookie.md", "docs/openapi.yaml"],
     "contract": "Approved10001 observation ZIP;bound administrator Cookie proves identity,prepares only mismatching current collection session through existing provider modal/CSRF LOCATION_INPUT chain,then rereads exact original URL and strictly proves ZIP.Same context and original saved credential unchanged;no address-book/address-ID writes,no anonymous-cache reuse,one attempt,no new permissions/proxy/TLS relaxation.No Cookie/profile identity fallback;captcha/login/HTTP/origin and dual-transport same-product gates retained.Only postal wait TimeoutError becomes nonretryable amazon_delivery_postal_unverified,not a network or Cookie expiry claim.Production region publication is separately bound by the pinned release scope below;no1688/concurrency/DB/replay action.",
     "release": {
       "command": "--amazon-region-only",
@@ -67,12 +95,8 @@
         "scripts/baota-amazon-region-release.py",
         "scripts/baota-account-trend-release.py"
       ],
-      "testFiles": [
-        "tests/unit/test_baota_amazon_region_release.py"
-      ],
-      "docs": [
-        "docs/amazon-region-release.md"
-      ],
+      "testFiles": ["tests/unit/test_baota_amazon_region_release.py"],
+      "docs": ["docs/amazon-region-release.md"],
       "scope": "Pinned five modules, existing ZIP key10001 and Vue assets only; original owner pause/four zeros/project lock/BaoTa Node restart; Python/helper/1688/DB/concurrency/replay unchanged; exact source SHA overlay receipt separate from runtime base; formal dual-transport gate before audited recovery."
     }
   },

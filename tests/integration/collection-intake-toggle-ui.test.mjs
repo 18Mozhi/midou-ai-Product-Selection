@@ -16,6 +16,14 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
     deny = false;
   let state = {
     automatic_enabled: false,
+    primary_account_restore: {
+      account_id: "00000000-0000-4000-8000-000000000001",
+      available: true,
+      schedules: 2,
+      rules: 1,
+      skipped_schedules: 1,
+      skipped_rules: 1,
+    },
     intake_scope: "disabled",
     enabled_schedules: 0,
     enabled_rules: 0,
@@ -161,12 +169,19 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
       .waitFor({ timeout: 8000 });
     assert.equal(writes.length, 0);
     await page.getByRole("button", { name: "开启自动采集", exact: true }).click();
+    await page
+      .getByText("仅恢复当前保留账号：调度 2 项、规则 1 项；跳过其他账号调度 1 项、规则 1 项。", {
+        exact: false,
+      })
+      .waitFor();
     await page.getByLabel("操作原因").fill("管理员开启自动采集");
     await page.getByRole("button", { name: "确认执行", exact: true }).click();
     await page.getByRole("button", { name: "关闭自动采集", exact: true }).waitFor();
     assert.equal(writes.length, 1);
     assert.equal(writes[0].body.enabled, true);
     assert.equal(writes[0].body.intake_scope, "amazon_product");
+    assert.equal(writes[0].body.resume_account_scope, "primary_account");
+    assert.equal(writes[0].body.resume_account_id, state.primary_account_restore.account_id);
     await page.getByText("已开启", { exact: true }).waitFor();
     assert.match(await page.locator(".intake-control").innerText(), /仅 Amazon/);
     if (process.env.SCOUTOPS_INTAKE_SCREENSHOT_PATH)
@@ -211,6 +226,21 @@ test("administrator can explicitly enable and disable intake; unknown writes reu
         assert.ok(box.height >= 44 && box.width >= 44);
       }
     }
+    const previousSummary = state.primary_account_restore;
+    delete state.primary_account_restore;
+    const writesBeforeLegacyRead = writes.length;
+    await page.getByRole("button", { name: "刷新状态", exact: true }).click();
+    await page.getByText("尚无当前保留账号的可恢复调度", { exact: false }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "开启自动采集", exact: true }).isDisabled(),
+      true,
+    );
+    assert.equal(
+      writes.length,
+      writesBeforeLegacyRead,
+      "an old server must not trigger all-account fallback",
+    );
+    state.primary_account_restore = previousSummary;
     deny = true;
     await page.getByRole("button", { name: "刷新状态", exact: true }).click();
     await page.getByText("当前无权操作", { exact: false }).waitFor();

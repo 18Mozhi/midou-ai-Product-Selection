@@ -27,6 +27,7 @@ interface ScoreRuleLike {
 interface StatusRuleLike {
   status: string;
   platform?: string;
+  market?: string;
   fee_lines?: Array<{ type: string; currency?: string | null }>;
   conversion_rates?: Array<{ base_currency: string; quote_currency: string }>;
   automatic_scope?: { product_family?: string } | null;
@@ -49,13 +50,15 @@ export async function loadAutomaticSelectionReadiness(
     request<ScoreRuleLike[]>("/opportunity-score-rules", { signal }),
     request<StatusRuleLike[]>("/cost-rules", { signal }),
   ]);
-  if (scoreRules.status !== "fulfilled" || costRules.status !== "fulfilled") {
+  if (
+    scoreRules.status !== "fulfilled" ||
+    costRules.status !== "fulfilled" ||
+    !Array.isArray(scoreRules.value.data) ||
+    !Array.isArray(costRules.value.data)
+  ) {
     return unavailableAutomaticSelectionReadiness();
   }
-  return resolveAutomaticSelectionReadiness(
-    Array.isArray(scoreRules.value.data) ? scoreRules.value.data : [],
-    Array.isArray(costRules.value.data) ? costRules.value.data : [],
-  );
+  return resolveAutomaticSelectionReadiness(scoreRules.value.data, costRules.value.data);
 }
 
 export function resolveAutomaticSelectionReadiness(
@@ -69,20 +72,30 @@ export function resolveAutomaticSelectionReadiness(
     hasEvidenceGroup = (group: string) =>
       activeDimensions.some((dimension) => dimension.evidence_group === group),
     hasRiskDimension = activeDimensions.some((dimension) => dimension.code === "risk"),
-    activeCostRule = costRules.find(
-      (rule) =>
-        rule.status === "active" &&
-        rule.platform === "amazon" &&
-        rule.automatic_scope?.product_family === "phone_case",
-    ),
-    hasActiveCostRule = Boolean(activeCostRule),
-    logisticsLine = activeCostRule?.fee_lines?.find((item) => item.type === "logistics"),
-    hasAutomaticCostPolicy = Boolean(
-      logisticsLine &&
-      activeCostRule?.conversion_rates?.some(
-        (item) => item.base_currency === "CNY" && item.quote_currency === logisticsLine.currency,
+    automaticCostMarkets = [
+      ...new Set(
+        costRules
+          .filter(
+            (rule) =>
+              rule.status === "active" &&
+              rule.platform === "amazon" &&
+              typeof rule.market === "string" &&
+              rule.market.trim().length > 0 &&
+              rule.market !== "GLOBAL" &&
+              rule.automatic_scope?.product_family === "phone_case" &&
+              rule.fee_lines?.some(
+                (line) =>
+                  line.type === "logistics" &&
+                  Boolean(line.currency) &&
+                  rule.conversion_rates?.some(
+                    (rate) => rate.base_currency === "CNY" && rate.quote_currency === line.currency,
+                  ),
+              ),
+          )
+          .map((rule) => rule.market!),
       ),
-    ),
+    ].sort(),
+    hasAutomaticCostPolicy = automaticCostMarkets.length > 0,
     steps: SelectionSetupStep[] = [
       {
         code: "score",
@@ -115,14 +128,10 @@ export function resolveAutomaticSelectionReadiness(
         code: "cost",
         label: "成本质量门",
         description:
-          hasEvidenceGroup("cost") && hasActiveCostRule && hasAutomaticCostPolicy
-            ? "成本维度、费用、物流和换算依据均已生效。"
+          hasEvidenceGroup("cost") && hasAutomaticCostPolicy
+            ? `仅覆盖 ${automaticCostMarkets.join("、")} 的 Amazon 手机壳；范围外仍可按真实证据评分，不代表单品利润已通过。`
             : "启用成本维度，并发布含物流与换算依据的费用规则。",
-        ready:
-          Boolean(activeScoreRule) &&
-          hasEvidenceGroup("cost") &&
-          hasActiveCostRule &&
-          hasAutomaticCostPolicy,
+        ready: Boolean(activeScoreRule) && hasEvidenceGroup("cost") && hasAutomaticCostPolicy,
         route: "/sourcing/cost-rules",
       },
       {

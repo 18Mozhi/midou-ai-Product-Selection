@@ -2631,6 +2631,7 @@ paths:
   /cost-rules:
     get:
       summary: List versioned cost rules and pending assigned decisions
+      x-client-readiness: Configuration readiness names only explicit non-GLOBAL markets with an active Amazon phone_case rule containing its own logistics currency and matching CNY conversion. It must not combine facts across markets or treat malformed list data as an empty successful read. This is configuration readiness, not single-product profit acceptance.
       description: In retired account mode, the verified session sees its own rules and pending unsigned manager work only where both the exact rule grant and read permission exist. The native rule account must agree with the sealed owner. Other accounts' history is not exposed. In legacy mode the active workspace still scopes the list.
       security: [{ HttpOnlySession: [] }]
       responses:
@@ -4280,10 +4281,22 @@ paths:
                       resume_operation_id: { type: string, format: uuid, nullable: true }
                       restorable_schedules: { type: integer, minimum: 0 }
                       restorable_rules: { type: integer, minimum: 0 }
+                      primary_account_restore:
+                        type: object
+                        required: [account_id, available, schedules, rules, skipped_schedules, skipped_rules]
+                        description: Read-only selection from the unchanged receipt for the current active primary. This is not final write preflight or source health. Missing support must not cause all-account fallback.
+                        properties:
+                          account_id: { type: string, format: uuid, nullable: true }
+                          available: { type: boolean }
+                          schedules: { type: integer, minimum: 0 }
+                          rules: { type: integer, minimum: 0 }
+                          skipped_schedules: { type: integer, minimum: 0 }
+                          skipped_rules: { type: integer, minimum: 0 }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
     post:
       summary: Explicit audited administrator enable or disable of automatic collection
+      x-account-resume-selection: Enable may explicitly set resume_account_scope=primary_account with resume_account_id from GET. Under the existing cutover lock that ID must still equal the current primary. Restore only that account's original receipt members; skip all others without changing users, ownership or the original receipt. No eligible schedule is a conflict; selected row/version drift still rejects the whole transaction. Mode and bound account are part of idempotent intent and the new audit receipt. Omitted scope retains original exact-set semantics. Disable forbids both account selection fields.
       description: Requires platform:superadmin, exact configured Origin and Idempotency-Key. False disables existing schedules, pauses enabled rules and cancels queued/scheduled tasks only after existing work drains. True additionally requires explicit intake_scope (all or amazon_product); omitted scope is rejected. Amazon-only requires no unfinished task wave, no enabled schedule, original nonempty keyword rules and an enabled approved non-circuit-open Amazon source. Its fresh automatic tasks are source-isolated and historical recovery scans remain off. True requires the current nonempty shutdown resume_operation_id and restores only that receipt's schedule IDs and exact paused rule versions with active owners; changed/deleted rows reject atomically. Same actor/key replays its receipt; changed intent is a conflict. Rehearsal writes fail closed. Never changes concurrency, source circuits, Cookie, schema or evidence; never replays dead letters or deletes task history. This is not the separately gated permanent purge.
       security: [{ HttpOnlySession: [] }]
       parameters:
@@ -4302,14 +4315,29 @@ paths:
               type: object
               additionalProperties: false
               required: [enabled, reason]
+              allOf:
+                - oneOf:
+                    - required: [resume_account_scope, resume_account_id]
+                      properties: { resume_account_scope: { enum: [primary_account] } }
+                    - not:
+                        anyOf:
+                          - required: [resume_account_id]
+                          - required: [resume_account_scope]
+                            properties: { resume_account_scope: { enum: [primary_account] } }
               oneOf:
                 - properties: { enabled: { enum: [true] } }
                   required: [resume_operation_id, intake_scope]
                 - properties: { enabled: { enum: [false] } }
-                  not: { required: [intake_scope] }
+                  not:
+                    anyOf:
+                      - required: [intake_scope]
+                      - required: [resume_account_scope]
+                      - required: [resume_account_id]
               properties:
                 enabled: { type: boolean }
                 intake_scope: { type: string, enum: [all, amazon_product], description: Required for enable; forbidden for disable. }
+                resume_account_scope: { type: string, enum: [original, primary_account], description: Enable only; omitted retains original exact-set restoration. }
+                resume_account_id: { type: string, format: uuid, description: Required only with primary_account; use the GET ID and reject target drift. }
                 reason: { type: string, minLength: 2, maxLength: 500 }
                 resume_operation_id:
                   {
@@ -4339,6 +4367,10 @@ paths:
                       replayed: { type: boolean }
                       enabled_schedules: { type: integer }
                       resumed_rules: { type: integer }
+                      resume_account_scope: { type: string, enum: [original, primary_account] }
+                      resumed_account_id: { type: string, format: uuid, nullable: true }
+                      skipped_schedules: { type: integer, minimum: 0 }
+                      skipped_rules: { type: integer, minimum: 0 }
                       source_operation_id: { type: string, format: uuid }
                       replayed_tasks: { type: integer, enum: [0] }
                       recovered_sources: { type: integer, enum: [0] }

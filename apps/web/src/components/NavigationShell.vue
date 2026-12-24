@@ -720,11 +720,7 @@ onUnmounted(() => {
             >{{ item.label }}</RouterLink
           >
         </nav>
-        <slot
-          v-if="account"
-          :organization-name="guard?.organization_name"
-          :workspace-name="guard?.workspace_name"
-        />
+        <slot v-if="account" />
         <KeepAlive :max="12">
           <component
             :is="selectedSurfaceComponent"

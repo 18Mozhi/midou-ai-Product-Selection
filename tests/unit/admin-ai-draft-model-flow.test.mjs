@@ -4,8 +4,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
+import { builtWebFixtureDirectory, startBuiltWebFixture } from "../helpers/built-web-fixture.mjs";
 
-const dist = resolve(process.env.AI_DRAFT_UI_DIST || "apps/web/dist-ai-native");
+const dist = await builtWebFixtureDirectory(process.env.AI_DRAFT_UI_DIST);
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const navigation = {
   shell: "platform_admin",
@@ -40,13 +41,9 @@ test("native draft model selection and automatic discovery", async (t) => {
       res.end();
     }
   });
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  const browser = await chromium.launch({ headless: true });
-  t.after(async () => {
-    await browser.close();
-    await new Promise((done) => server.close(done));
-  });
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const { browser, base } = await startBuiltWebFixture(t, server, () =>
+    chromium.launch({ headless: true }),
+  );
   async function fixture(
     modelResponse,
     initialConfigurations = [],

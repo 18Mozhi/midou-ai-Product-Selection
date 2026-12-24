@@ -195,14 +195,12 @@ test("current account keeps the captured section routing without legacy scope or
   const priorLifecycle = current
     .replace(/import ThemeStudio from "\.\/ThemeStudio.vue";\s*/, "")
     .replace(/\{ key: "appearance", label: "外观偏好", description: "主题与密度" \},?\s*/, "")
-    .replace(
-      'import PersonalCenter from "./PersonalCenter.vue";',
-      'import PersonalCenter from "./PersonalCenter.vue";\nimport SessionLogout from "./SessionLogout.vue";',
-    )
     .replace(/;\s*organizationName\?: string \| null;\s*workspaceName\?: string \| null;/, "");
   const compact = (value) => value.replace(/\s+/g, "").replace(/,\]/g, "]");
   const captured = script(readPreSelectionRebuild(file));
   assert.match(captured, /import SessionLogout from/);
+  assert.doesNotMatch(current, /import SessionLogout from/);
+  assert.doesNotMatch(currentSource, /<SessionLogout\b/);
   assert.equal(
     compact(priorLifecycle),
     compact(captured.replace(/import SessionLogout from "\.\/SessionLogout.vue";\s*/, "")),

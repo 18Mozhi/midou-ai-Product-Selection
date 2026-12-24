@@ -120,12 +120,8 @@ const isNotFoundRoute = computed(
     :account="selectedView === 'account'"
     :api-base-url="apiBase"
   >
-    <template #default="{ organizationName, workspaceName }"
-      ><AccountShell
-        v-if="selectedView === 'account'"
-        :api-base-url="apiBase"
-        :organization-name="organizationName"
-        :workspace-name="workspaceName"
+    <template #default
+      ><AccountShell v-if="selectedView === 'account'" :api-base-url="apiBase"
     /></template>
   </NavigationShell>
   <component :is="UiStateShowcase" v-else-if="UiStateShowcase && isUiStatesView" />

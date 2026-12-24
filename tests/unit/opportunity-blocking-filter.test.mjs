@@ -12,6 +12,20 @@ const scope = {
   scope: "all",
 };
 
+// This fixture is the original workspace schema; model introspection explicitly.
+function legacyScopeColumns(sql) {
+  if (sql.startsWith("SHOW COLUMNS FROM notifications "))
+    return [
+      ["organization_id", "workspace_id", "source_event_id", "recipient_id"].map((Field) => ({
+        Field,
+      })),
+      [],
+    ];
+  if (/^SHOW COLUMNS FROM (opportunities|normalized_records) /.test(sql))
+    return [["organization_id", "workspace_id"].map((Field) => ({ Field })), []];
+  return null;
+}
+
 const row = {
   id: "00000000-0000-4000-8000-000000000424",
   name: "证据待补机会",
@@ -54,6 +68,8 @@ for (const status of [
     const statements = [];
     const repository = new MySqlOpportunityRepository({
       query: async (sql) => {
+        const schema = legacyScopeColumns(sql);
+        if (schema) return schema;
         statements.push(sql);
         if (sql.includes("FROM opportunities o")) return [[row], []];
         if (sql.includes("FROM automatic_selection_evaluations"))
@@ -72,7 +88,7 @@ for (const status of [
         ? "已进入自动分析队列，可稍后刷新查看证据状态。"
         : "证据尚未齐备；请检查采集来源和自动分析状态。",
     );
-    assert.ok(statements.every((sql) => sql.startsWith("SELECT")));
+    assert.ok(statements.every((sql) => /^(SELECT|SHOW COLUMNS FROM notifications )/.test(sql)));
   });
 }
 
@@ -83,6 +99,8 @@ for (const [errorCode, guidance] of [
   test(`evidence blocker explains the actual automatic failure ${errorCode}`, async () => {
     const repository = new MySqlOpportunityRepository({
       query: async (sql) => {
+        const schema = legacyScopeColumns(sql);
+        if (schema) return schema;
         if (sql.includes("FROM opportunities o")) return [[row], []];
         if (sql.includes("FROM automatic_selection_evaluations"))
           return [
@@ -106,6 +124,8 @@ for (const [errorCode, guidance] of [
 test("completed historical work is not an active evidence job without pending analysis", async () => {
   const repository = new MySqlOpportunityRepository({
     query: async (sql) => {
+      const schema = legacyScopeColumns(sql);
+      if (schema) return schema;
       if (sql.includes("FROM opportunities o")) return [[row], []];
       if (sql.includes("FROM tasks WHERE"))
         return [
@@ -131,6 +151,8 @@ test("completed historical work is not an active evidence job without pending an
 test("existing evidence releases its blocker independently of the automatic queue state", async () => {
   const repository = new MySqlOpportunityRepository({
     query: async (sql) => {
+      const schema = legacyScopeColumns(sql);
+      if (schema) return schema;
       if (sql.includes("FROM opportunities o"))
         return [[{ ...row, evidence_count: 2, coverage_status: "partial" }], []];
       if (sql.includes("FROM automatic_selection_evaluations"))
@@ -188,6 +210,8 @@ test("opportunity blocker filters reuse the persisted adoption guard facts", asy
 test("opportunity detail centralizes persisted blocker release progress", async () => {
   const repository = new MySqlOpportunityRepository({
     query: async (sql) => {
+      const schema = legacyScopeColumns(sql);
+      if (schema) return schema;
       if (sql.includes("FROM opportunities o")) return [[row], []];
       if (sql.includes("FROM tasks WHERE"))
         return [
@@ -236,6 +260,8 @@ test("opportunity detail requests primary evidence instead of old rule source th
   };
   const repository = new MySqlOpportunityRepository({
     query: async (sql) => {
+      const schema = legacyScopeColumns(sql);
+      if (schema) return schema;
       if (sql.includes("COUNT(DISTINCT m.monitoring_rule_id)")) return [[ruleRow], []];
       if (sql.includes("FROM opportunities o")) return [[{ ...row, source_count: 1 }], []];
       return [[], []];

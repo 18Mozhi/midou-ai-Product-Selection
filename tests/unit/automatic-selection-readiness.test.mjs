@@ -86,6 +86,43 @@ test("automatic selection readiness reports an independent read failure", () => 
   });
 });
 
+test("cost readiness never combines logistics and conversion facts across markets", () => {
+  const result = resolveAutomaticSelectionReadiness(
+    [activeScoreRule],
+    [
+      { ...activeCostRule, conversion_rates: [] },
+      { ...activeCostRule, market: "DE", fee_lines: [] },
+      { ...activeCostRule, market: "GLOBAL" },
+      { ...activeCostRule, market: undefined },
+    ],
+  );
+  assert.equal(result.steps.find((step) => step.code === "cost").ready, false);
+  assert.equal(result.allReady, false);
+});
+
+test("cost readiness names and deduplicates only independently configured markets", () => {
+  const result = resolveAutomaticSelectionReadiness(
+    [activeScoreRule],
+    [
+      { ...activeCostRule, market: "DE" },
+      activeCostRule,
+      activeCostRule,
+      { ...activeCostRule, market: "JP", conversion_rates: [] },
+    ],
+  );
+  const cost = result.steps.find((step) => step.code === "cost");
+  assert.equal(cost.ready, true);
+  assert.match(cost.description, /仅覆盖 DE、US/);
+  assert.doesNotMatch(cost.description, /JP/);
+});
+
+test("malformed successful reads are unavailable rather than empty configuration", async () => {
+  for (const payload of [null, {}, "not-a-list"]) {
+    const result = await loadAutomaticSelectionReadiness(async () => ({ data: payload }));
+    assert.deepEqual(result, unavailableAutomaticSelectionReadiness());
+  }
+});
+
 test("automatic selection readiness loads only scoring and cost configuration and fails closed", async () => {
   const paths = [];
   const loaded = await loadAutomaticSelectionReadiness(async (path) => {

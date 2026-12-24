@@ -81,7 +81,9 @@ function setup(
     {
       getConnection: async () => connection,
       query: async (sql) => [
-        sql.startsWith("SELECT control_schedule.id") ? [{ id: "enabled" }] : [],
+        sql.startsWith("SELECT control_schedule.id")
+          ? [{ id: "enabled", intake_scope: "all" }]
+          : [],
       ],
     },
     "worker-1",

@@ -6,8 +6,9 @@ import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { chromium } from "@playwright/test";
+import { builtWebFixtureDirectory, startBuiltWebFixture } from "../helpers/built-web-fixture.mjs";
 
-const dist = resolve(process.env.AI_LAYOUT_DIST || "apps/web/dist-ai-native");
+const dist = await builtWebFixtureDirectory(process.env.AI_LAYOUT_DIST);
 const screenshots = process.env.AI_LAYOUT_SCREENSHOTS;
 const label = process.env.AI_LAYOUT_LABEL || "candidate";
 const navigation = {
@@ -155,10 +156,9 @@ test("AI settings layout uses the actual native Vue shell with scoped responsive
       res.end();
     }
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  t.after(() => new Promise((r) => server.close(r)));
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
+  const { browser } = await startBuiltWebFixture(t, server, () =>
+    chromium.launch({ headless: true }),
+  );
   if (screenshots) await mkdir(screenshots, { recursive: true });
   const cases = [
     ...[1440, 1280, 1024, 768, 390, 320].map((width) => ({

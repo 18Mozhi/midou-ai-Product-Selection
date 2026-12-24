@@ -4,8 +4,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
+import { builtWebFixtureDirectory, startBuiltWebFixture } from "../helpers/built-web-fixture.mjs";
 
-const dist = resolve("apps/web/dist-ai-native");
+const dist = await builtWebFixtureDirectory();
 const navigation = {
   shell: "platform_admin",
   roles: [],
@@ -38,11 +39,9 @@ test("native AI navigation uses the real built Vue router and shell", async (t) 
       res.end();
     }
   });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
-  t.after(() => new Promise((r) => server.close(r)));
-  const browser = await chromium.launch({ headless: true });
-  t.after(() => browser.close());
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const { browser, base } = await startBuiltWebFixture(t, server, () =>
+    chromium.launch({ headless: true }),
+  );
   for (const width of [1440, 390])
     await t.test(
       `normal menu, refresh, browser navigation and configuration save width=${width}`,
