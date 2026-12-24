@@ -1,4 +1,15 @@
 {
+  "cssRegressionControlledRelease20261225": {
+    "status": "implemented",
+    "sourceFiles": [
+      "scripts/deploy-account-baota.py",
+      "scripts/baota-css-regression-release.py",
+      "scripts/baota-account-trend-release.py"
+    ],
+    "testFiles": ["tests/unit/test_css_regression_release.py"],
+    "docs": ["docs/local-css-regression-release.md"],
+    "contract": "Exact official --css-regression-only path for verified feature 6c16c34e509dbcbdef7b1c301c911aaee05cd21f. Clean approved main, original source/build/budget gates, pinned SSH, exact five Node modules, owned four-zero drain, BaoTa Node-only restart, index-last static install and strict available postcheck. Full backend/config/old-assets and Python PID/start preservation; no migration, SQL write, 1688/AI/concurrency/credential/source/replay operation, backups or lowered gates. Stage journal is exclusive and non-replayable on unknown result."
+  },
   "localCssRegressionRepair20261225": {
     "status": "implemented",
     "sourceFiles": [

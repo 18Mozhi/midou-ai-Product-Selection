@@ -828,6 +828,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--execute", action="store_true")
+    action.add_argument("--css-regression-only", action="store_true")
     action.add_argument("--ai-settings-route-only", action="store_true")
     action.add_argument("--ai-settings-navigation-only", action="store_true")
     action.add_argument("--ai-settings-independent", action="store_true")
@@ -936,6 +937,16 @@ def main():
     parser.add_argument("--task-cleanup-dba-receipt-templates-sha256")
     scripts = pathlib.Path(__file__).resolve().parent
     args = parser.parse_args()
+    if args.css_regression_only:
+        css = runpy.run_path(str(scripts / "baota-css-regression-release.py"))
+        allowed = {"css_regression_only", "expected_previous_sha"}
+        if (args.expected_previous_sha != css["BASE"]
+                or any(value for key, value in vars(args).items() if key not in allowed)):
+            parser.error("CSS regression requires exact runtime base; no migration or other action")
+        print(json.dumps(css["publish"](scripts.parent,
+            runpy.run_path(str(scripts / "deploy-baota.py")), project_ssh, transfer_exclusive)))
+        return
+
     if args.amazon_intake_only:
         region = runpy.run_path(str(pathlib.Path(__file__).resolve().parent / "baota-amazon-intake-release.py"))
         allowed = {"amazon_intake_only", "expected_previous_sha", "expected_module_sha256"}
